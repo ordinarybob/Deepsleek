@@ -274,9 +274,6 @@
     - id: commands
       name: '@deepseek-ai/dsh-commands'
 
-    - id: command-feedback
-      name: '@deepseek-ai/dsh-command-feedback'
-
     - id: goal
       name: '@deepseek-ai/dsh-goal'
 
@@ -410,33 +407,16 @@
 
     # The shared base enables the stable model-facing web_search and web_fetch
     # tools. The Web app disables this host row and composes both tools per agent
-    # preset; products with a stricter network policy override tool-web. DeepSeek
-    # search resolves the same DEEPSEEK_API_KEY
-    # credential the Models page manages for chat, at each search; its Messages
-    # endpoint is configured independently from the model route, so it takes its own
-    # base-URL override. Anonymous fetch accepts only public HTTP(S) destinations,
-    # resolves and validates every destination, and pins every actual connection.
-    # Search is a full auxiliary model request with server-side retrieval, so this
-    # shipped DeepSeek route gets 60s while the provider-neutral tool default
-    # remains 30s. The DeepSeek Search and Fetch APIs register as
-    # deepseek-search-api and deepseek-fetch-api with the same credential; the Web
-    # search settings page lists every registered provider and selects one for
-    # search and one for fetch in place of these defaults.
+    # preset; products with a stricter network policy override tool-web. No
+    # search provider is named here: a plugin that adds one selects it. Fetch
+    # defaults to the anonymous HTTP provider, which accepts only public HTTP(S)
+    # destinations, resolves and validates every destination, and pins every
+    # actual connection. The Web search settings page lists every registered
+    # provider and selects one for search and one for fetch.
     - id: web
       name: '@deepseek-ai/dsh-web'
       config:
-        searchProvider: deepseek-official
         fetchProvider: http
-
-    - id: web-search-deepseek
-      name: '@deepseek-ai/dsh-web-search-deepseek'
-      config:
-        apiKeyEnv: DEEPSEEK_API_KEY
-
-    - id: web-deepseek-api
-      name: '@deepseek-ai/dsh-web-deepseek-api'
-      config:
-        apiKeyEnv: DEEPSEEK_API_KEY
 
     - id: web-fetch-http
       name: '@deepseek-ai/dsh-web-fetch-http'

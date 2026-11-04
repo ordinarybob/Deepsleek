@@ -4,83 +4,42 @@ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives'
 
 /** Locale keys the page renders. */
 export type WebSearchSettingsLocaleKey =
-  | 'title' | 'description' | 'searchProvider' | 'fetchProvider' | 'providersHint' | 'searchGuide' | 'searchGuideUrl'
-  | 'providerAutomatic' | 'providerNotReady' | 'providerNotLoaded' | 'noProviderSettings'
-  | 'apiKey' | 'apiKeyHint' | 'apiKeySet' | 'apiKeyUnset'
-  | 'baseUrl' | 'baseUrlHint' | 'searchApiBaseUrl' | 'searchApiBaseUrlHint' | 'maxUses' | 'maxUsesHint' | 'count' | 'countHint'
-  | 'overridden' | 'reset' | 'readOnly' | 'unavailable'
-  | 'save' | 'saving' | 'saveFailed' | 'invalidNumber' | 'invalidCount'
+  | 'title' | 'description' | 'searchProvider' | 'fetchProvider' | 'providersHint'
+  | 'providerAutomatic' | 'providerNotReady' | 'providerNotLoaded'
+  | 'readOnly' | 'unavailable' | 'save' | 'saving' | 'saveFailed'
 
 /** English copy. */
 export const en: Record<WebSearchSettingsLocaleKey, string> = {
   title: 'Web search',
-  description: 'Choose the web search and fetch providers, and set up DeepSeek search.',
+  description: 'Choose the web search and fetch providers.',
   searchProvider: 'Search provider',
   fetchProvider: 'Fetch provider',
-  providersHint: 'The lists show the providers this harness has loaded. deepseek-official searches through DeepSeek Messages; deepseek-search-api and deepseek-fetch-api use the new Web Search API. For its features and pricing, see the ',
+  providersHint: 'The lists show the providers this harness has loaded. A provider marked "cannot run now" usually lacks its key.',
   providerAutomatic: 'Automatic: the one provider that can run',
   providerNotReady: 'cannot run now, for example no key',
   providerNotLoaded: 'not loaded',
-  noProviderSettings: 'The selected providers have no settings on this page.',
-  searchGuide: 'Search & Fetch guide',
-  searchGuideUrl: 'https://api-docs.deepseek.com/guides/search',
-  apiKey: 'API key',
-  apiKeyHint: 'Stored outside the settings file. Leave blank to keep the current key.',
-  apiKeySet: 'A key is configured.',
-  apiKeyUnset: 'No key is configured; only conversations using a DeepSeek Account model can search, through the default endpoint.',
-  baseUrl: 'Messages API base URL',
-  baseUrlHint: 'Include the API prefix, such as https://api.deepseek.com/anthropic/v1. The provider appends /messages. Leave blank to restore the default.',
-  searchApiBaseUrl: 'Search / Fetch API base URL',
-  searchApiBaseUrlHint: 'Include the API prefix, such as https://api.deepseek.com/v1/tools. The provider appends /search or /fetch. Leave blank to restore the default.',
-  maxUses: 'Max searches per request',
-  maxUsesHint: 'How many searches the auxiliary model may run within one Messages request. Applies only to the Messages API.',
-  count: 'Results per search',
-  countHint: 'Results returned per query: an integer from 1 to 50, default 10. This controls result count, not search calls. web_search keeps no more sources than its own result limit.',
-  overridden: 'Overridden',
-  reset: 'Reset to default',
   readOnly: 'This deployment stores settings read-only.',
   unavailable: 'This plugin is not loaded, so it cannot be configured right now.',
   save: 'Save',
   saving: 'Saving…',
   saveFailed: 'The deployment did not accept these values; they were left for you to correct.',
-  invalidNumber: 'Enter a number, or leave blank to use the default.',
-  invalidCount: 'Enter an integer from 1 to 50, or leave blank to use the default.',
 }
 
 /** Simplified Chinese copy. */
 export const zh: Record<WebSearchSettingsLocaleKey, string> = {
   title: '网页搜索',
-  description: '选择网页搜索与抓取提供方，并设置 DeepSeek 搜索。',
+  description: '选择网页搜索与抓取提供方。',
   searchProvider: '搜索提供方',
   fetchProvider: '抓取提供方',
-  providersHint: '列表显示本程序已加载的提供方。deepseek-official 通过 DeepSeek Messages 搜索；deepseek-search-api 与 deepseek-fetch-api 使用新版 Web 搜索 API，功能与计费详见',
+  providersHint: '列表显示本程序已加载的提供方。标记为“当前无法运行”的提供方通常缺少密钥。',
   providerAutomatic: '自动：唯一可运行的提供方',
   providerNotReady: '当前无法运行，例如缺少密钥',
   providerNotLoaded: '未加载',
-  noProviderSettings: '所选提供方在本页没有设置项。',
-  searchGuide: '网页搜索与抓取指南',
-  searchGuideUrl: 'https://api-docs.deepseek.com/zh-cn/guides/search',
-  apiKey: 'API Key',
-  apiKeyHint: '不写入设置文件。留空表示保持当前密钥。',
-  apiKeySet: '已配置密钥。',
-  apiKeyUnset: '未配置密钥；仅使用 DeepSeek 账号模型的对话可以通过默认接口地址搜索。',
-  baseUrl: 'Messages API 基础地址',
-  baseUrlHint: '填写含 API 前缀的地址，例如 https://api.deepseek.com/anthropic/v1；程序追加 /messages，留空恢复默认。',
-  searchApiBaseUrl: 'Search / Fetch API 基础地址',
-  searchApiBaseUrlHint: '填写含 API 前缀的地址，例如 https://api.deepseek.com/v1/tools；程序追加 /search 或 /fetch，留空恢复默认。',
-  maxUses: '单次请求最多搜索次数',
-  maxUsesHint: '辅助模型在一次 Messages 请求内最多可执行的搜索次数，仅适用于 Messages API。',
-  count: '每次搜索结果数',
-  countHint: '每个查询返回的结果条数，须为 1–50 的整数，默认 10；不控制搜索调用次数。web_search 保留的来源数不超过其自身的结果上限。',
-  overridden: '已覆盖',
-  reset: '恢复默认',
   readOnly: '本部署的设置为只读。',
   unavailable: '该插件当前未加载，暂时无法配置。',
   save: '保存',
   saving: '保存中…',
   saveFailed: '本部署没有接受这些值，已保留供你修改。',
-  invalidNumber: '请填数字；留空表示使用默认值。',
-  invalidCount: '请填 1–50 的整数；留空表示使用默认值。',
 }
 
 /**

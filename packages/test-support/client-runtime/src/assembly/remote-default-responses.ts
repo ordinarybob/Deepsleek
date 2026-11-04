@@ -30,7 +30,7 @@ export const remoteDefaultResponses: RemoteTable = {
     'dynamicCordisRunner/syncInspectManifest': ok(null),
     // ui-cordis inventory at apply and on `connection/reset`.
     'dynamicCordisRunner/inventory': ok([]),
-    // ui-settings-plugins web-search card `readCredential()` when the settings mirror first publishes.
+    // ui-settings-models credential detection for the references a Models page reads.
     'credentials/describe': ok({}),
     // ui-settings-web-search card `readProviders()` when it mounts: the registered web providers.
     'web/providers': ok({ search: [], fetch: [] }),

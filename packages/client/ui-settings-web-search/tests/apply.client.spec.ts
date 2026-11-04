@@ -1,4 +1,4 @@
-/** What the browser half registers, when, which credential it watches, and that it all leaves with the fiber. */
+/** What the browser half registers, when, and that it all leaves with the fiber. */
 
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
@@ -23,22 +23,18 @@ async function bench(served?: string[]) {
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
-  const describeCredentials = vi.fn(() => Promise.resolve({
-    ok: false, error: new RemoteError('gateway/internal', 'no provider', {}),
-  }))
   const describeSettings = vi.fn(() => Promise.resolve(served === undefined
     ? { ok: false, error: new RemoteError('gateway/internal', 'no provider', {}) }
     : { ok: true, value: { writable: true, hasDocument: true, namespaces: served.map(ns => view(ns)) } }))
   const providers = vi.fn(() => Promise.resolve({
-    ok: true, value: { search: [{ id: 'deepseek-official', available: true }], fetch: [{ id: 'http', available: true }] },
+    ok: true, value: { search: [{ id: 'exa', available: true }], fetch: [{ id: 'http', available: true }] },
   }))
-  const remote = new TestRemote(ctx, {
-    credentials: { describe: describeCredentials, set: vi.fn() },
+  new TestRemote(ctx, {
     settings: { describe: describeSettings },
     web: { providers },
   })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, describeCredentials, describeSettings, providers, remote }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, describeSettings, providers }
 }
 
 /** The Plugins page's item slot, as its owner declares it. */
@@ -55,11 +51,11 @@ describe('ui-settings-web-search apply', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.credentials', 'remote.web', 'configForms'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.web', 'configForms'])
   })
 
-  it('registers the page while the Host serves the namespace, titled in the active locale', async () => {
-    const { ctx, slots } = await bench(['web-search-deepseek'])
+  it('registers the page while the Host serves web, titled in the active locale', async () => {
+    const { ctx, slots } = await bench(['web'])
     declareRoot(slots)
 
     await ctx.plugin({ inject: [...inject], apply }).await()
@@ -74,13 +70,13 @@ describe('ui-settings-web-search apply', () => {
   })
 
   it('reads the registered providers from the web namespace', async () => {
-    const { ctx, slots, providers } = await bench(['web-search-deepseek', 'web'])
+    const { ctx, slots, providers } = await bench(['web'])
     declareRoot(slots)
     await ctx.plugin({ inject: [...inject], apply }).await()
     await vi.waitFor(() => { expect(providers).toHaveBeenCalled() })
   })
 
-  it('registers nothing while the namespace is not served', async () => {
+  it('registers nothing while web is not served', async () => {
     const { ctx, slots, describeSettings } = await bench(['shell'])
     declareRoot(slots)
     await ctx.plugin({ inject: [...inject], apply }).await()
@@ -89,25 +85,8 @@ describe('ui-settings-web-search apply', () => {
     expect(slots.entries('plugins.item')).toHaveLength(0)
   })
 
-  it('re-reads the credential when the Host reports the watched reference changed, and ignores another', async () => {
-    const { ctx, slots, describeCredentials, remote } = await bench()
-    declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
-    await vi.waitFor(() => { expect(describeCredentials).toHaveBeenCalled() })
-    describeCredentials.mockClear()
-
-    remote.emit('credentials/reference-updated', ['SOME_OTHER_KEY'])
-    await Promise.resolve()
-    expect(describeCredentials).not.toHaveBeenCalled()
-
-    // A key written on another surface changes no settings section, so this
-    // event is the only thing that reaches the page.
-    remote.emit('credentials/reference-updated', ['DEEPSEEK_API_KEY'])
-    await vi.waitFor(() => { expect(describeCredentials).toHaveBeenCalledTimes(1) })
-  })
-
   it('collapses the page on teardown', async () => {
-    const { ctx, slots } = await bench(['web-search-deepseek'])
+    const { ctx, slots } = await bench(['web'])
     declareRoot(slots)
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()

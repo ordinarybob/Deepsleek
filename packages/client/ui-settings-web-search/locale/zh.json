@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "网页搜索设置",
-    "description": "选择网页搜索与抓取提供方，并配置 DeepSeek 搜索的密钥、服务地址和请求预算。"
+    "description": "选择网页搜索与抓取提供方。"
   }
 }
