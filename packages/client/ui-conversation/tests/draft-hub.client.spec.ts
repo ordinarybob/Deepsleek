@@ -15,6 +15,7 @@ import { TextRefNode } from '../src/client/input/editor/text-ref.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
 import { InputHub } from '../src/client/input/hub.ts'
 import { zh } from '../src/client/locales.ts'
+import { readConversationDraft } from '../src/client/stores.ts'
 
 const mention = '@src/main.ts'
 const saved: DraftSnapshot = {
@@ -307,4 +308,37 @@ it('unsubscribes the lexicon and refuses the old binding after Session disposal'
   expect(b.shell.draftSnapshot).toBe(draft)
   expect(b.shell.requestDraftInitialization({ prompt: 'late edit', clearPreviousDraft: true })).toBe('blocked')
   expect(() => b.hub.requestDraftInitialization(b.binding, { prompt: 'late edit' })).toThrow('retained Session binding')
+})
+
+it('clears the saved draft when a restored draft is sent with no view bound', async () => {
+  const b = await storedSession({ text: 'old', references: [] })
+  const sendSession = vi.fn(() => Promise.resolve({ kind: 'success' as const }))
+  b.ctx.provide('conversation', {
+    sendSession,
+    serializeDraftAttachments: () => Promise.resolve({ attachments: [] }),
+    releaseDraftAttachment: () => {},
+  } as never)
+  const shell = b.hub.shellFor(b.binding)
+  expect(shell.draftSnapshot).toEqual({ text: 'old', references: [] })
+  shell.submit()
+  expect(readConversationDraft(b.id)).toEqual({ text: '', references: [] })
+  await vi.waitFor(() => { expect(sendSession).toHaveBeenCalledOnce() })
+  expect(shell.draftSnapshot).toEqual({ text: '', references: [] })
+  expect(readConversationDraft(b.id)).toEqual({ text: '', references: [] })
+})
+
+it('persists edits made on the shell of a newer binding', async () => {
+  const b = await storedSession({ text: 'old', references: [] })
+  const first = b.hub.shellFor(b.binding)
+  b.reference.release()
+  expect(b.sessions.binding(b.id)).toBeUndefined()
+  const next = b.sessions.retain(b.id)
+  onTestFinished(() => { next.release() })
+  await next.ready
+  expect(next.binding).not.toBe(b.binding)
+  const shell = b.hub.shellFor(next.binding)
+  expect(shell).not.toBe(first)
+  expect(shell.draftSnapshot).toEqual({ text: 'old', references: [] })
+  shell.setDraft('typed on the newer binding')
+  expect(readConversationDraft(b.id)).toEqual({ text: 'typed on the newer binding', references: [] })
 })

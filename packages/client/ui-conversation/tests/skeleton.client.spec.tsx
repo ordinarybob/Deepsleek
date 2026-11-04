@@ -57,8 +57,9 @@ Range.prototype.getBoundingClientRect = () => ({
 
 function fakeWiring() {
   const sink = vi.fn(() => Promise.resolve({ kind: 'success' as const }))
-  const shell = new SessionInputShell({ actx: {} as Context, defaultSink: sink, commandAttachments: { serialize: () => Promise.resolve([]), release: () => {}, unsupportedNotice: (token: string) => `${token.trim()} attachments-unsupported` } })
-  return { wiring: shell, sink, shell }
+  const persisted = vi.fn<(draft: { text: string }) => void>()
+  const shell = new SessionInputShell({ actx: {} as Context, persistDraft: (draft) => { persisted(draft) }, defaultSink: sink, commandAttachments: { serialize: () => Promise.resolve([]), release: () => {}, unsupportedNotice: (token: string) => `${token.trim()} attachments-unsupported` } })
+  return { wiring: shell, sink, shell, persisted }
 }
 
 /** jsdom has no ResizeObserver; the root publishes its width and the composer
@@ -183,9 +184,8 @@ function mount(
     createSnapshotStore<SessionStatusSnapshot>(new Map()),
   )
   const store = createConversationStore().create()
-  store.actions.setDraft('ordinary draft')
-  const { wiring, sink } = fakeWiring()
-  wiring.setDraft(store.store.getSnapshot().draft)
+  const { wiring, sink, persisted } = fakeWiring()
+  wiring.setDraft('ordinary draft')
   const useInput = bindSnapshotSelector(wiring.state)
   const inputActions = wiring.actions
   const stop = vi.fn()
@@ -276,7 +276,6 @@ function mount(
           useStore={bindSnapshotSelector(store)}
           actions={store.actions}
           renderSlot={renderSlot as never}
-          bindDraftPersistence={write => wiring.bindDraftPersistence(write)}
           openView={(view, focus) => { store.actions.openView(view, focus) }}
         />
       )
@@ -396,7 +395,7 @@ function mount(
   const props: ConversationSlotProps = { ...runtimeProps, renderSlot, renderFactorySlot }
   const view = render(<ConversationMainPanel {...props} />)
   return {
-    view, store, wiring, sink, retargetWorkspace, session, conversation, slotCalls, lineageOwners, seatOwners, open,
+    view, store, wiring, sink, persisted, retargetWorkspace, session, conversation, slotCalls, lineageOwners, seatOwners, open,
     pickerOwner: () => pickerOwner,
     setPinned,
     actionsOwner: () => {
@@ -490,12 +489,12 @@ describe('ConversationRoot resident composer', () => {
     expect(modelSeat).toEqual({ locked: true })
   })
 
-  it('keeps composer text in the machine, mirrors to the Conversation store, and submits through the sink', () => {
+  it('keeps composer text in the machine, saves it as the draft, and submits through the sink', () => {
     const b = mount(sessionSnapshotOf())
     const box = b.view.getByRole('textbox')
     expect(b.wiring.snapshot.draft).toBe('ordinary draft')
     act(() => { b.wiring.setDraft('ordinary revised') })
-    expect(b.store.store.getSnapshot().draft).toEqual({ text: 'ordinary revised', references: [] })
+    expect(b.persisted).toHaveBeenLastCalledWith({ text: 'ordinary revised', references: [] })
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(b.sink).toHaveBeenCalledWith('ordinary revised', [], 'queue', expect.any(AbortSignal))
     // The current crumb is plain text (a drag surface on darwin), not a button.
@@ -578,13 +577,12 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByText('探索未至之境')).toBeTruthy()
     expect(b.view.getByText('预览版')).toBeTruthy()
     expect(b.view.queryByTestId('view-chat')).toBeNull()
-    // The same machine-backed textarea is live in the hero, and the
-    // persistence mirror stays bound (ConversationSession mounts chrome-hidden
-    // for blank sessions): hero typing reaches the Conversation store.
+    // The same machine-backed textarea is live in the hero, and the input
+    // shell saves its own draft: hero typing is saved with no view bound.
     const box = b.view.getByRole('textbox')
     expect(host?.contains(box)).toBe(true)
     act(() => { b.wiring.setDraft('draft in hero') })
-    expect(b.store.store.getSnapshot().draft).toEqual({ text: 'draft in hero', references: [] })
+    expect(b.persisted).toHaveBeenLastCalledWith({ text: 'draft in hero', references: [] })
     // Picker: open through the chip; a pick switches to the other
     // workspace's blank session (draft carry is apply-layer wiring).
     fireEvent.click(b.view.getByRole('button', { name: '选择工作区' }))
@@ -657,7 +655,7 @@ describe('ConversationRoot resident composer', () => {
     const after = b.view.getByRole('textbox')
     expect(after).toBe(before)
     expect(b.wiring.snapshot.draft).toBe('kept across flip')
-    expect(b.store.store.getSnapshot().draft).toEqual({ text: 'kept across flip', references: [] })
+    expect(b.persisted).toHaveBeenLastCalledWith({ text: 'kept across flip', references: [] })
     expect(b.view.container.querySelector('[data-conversation-scroll]')?.contains(after)).toBe(true)
     expect(b.view.queryByTestId('hero-headline')).toBeNull()
     expect(b.view.getByTestId('view-chat')).toBeTruthy()

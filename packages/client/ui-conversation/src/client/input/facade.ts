@@ -56,6 +56,11 @@ export interface SessionInputDeps {
    * order (the empty-draft accelerated-Enter gesture); absent = unsupported.
    */
   steerQueue?: (() => void) | undefined
+  /**
+   * Saved-draft writer for this Session. The shell writes every changed
+   * document through it, including the cleared draft when a send commits.
+   */
+  persistDraft?: ((draft: DraftSnapshot) => void) | undefined
   /** The plain-message sink (send choreography / materialize fork — the hub owns it). */
   defaultSink(
     text: string,
@@ -148,8 +153,6 @@ export class SessionInputShell implements SessionInput {
   private draftSnapshotCache: { revision: number; value: DraftSnapshot } | undefined
   private attachmentIds: readonly DraftAttachmentId[] = []
   private disposed = false
-  /** Conversation store writer for the current semantic document. */
-  private persistDraft: ((draft: DraftSnapshot) => void) | undefined
   /** A restored draft's command token waiting for the trigger pipeline, with the revision its restore produced. */
   private pendingCommand: { readonly token: string; readonly rev: number } | undefined
   /** The in-flight claim resolution for a restored command chip. */
@@ -277,9 +280,9 @@ export class SessionInputShell implements SessionInput {
     return value
   }
 
-  /** Persist the latest document without changing the editor or binding a writer. */
+  /** Persist the latest document without changing the editor. */
   persistCurrentDraft(): void {
-    this.persistDraft?.(this.draftSnapshot)
+    this.deps.persistDraft?.(this.draftSnapshot)
   }
 
   /**
@@ -635,18 +638,6 @@ export class SessionInputShell implements SessionInput {
   }
 
   /**
-   * Bind the Conversation store writer without importing or saving content.
-   * @param write - semantic draft writer; persistCurrentDraft flushes the initial value.
-   * @returns the unbind disposer.
-   */
-  bindDraftPersistence(write: (draft: DraftSnapshot) => void): () => void {
-    this.persistDraft = write
-    return () => {
-      if (this.persistDraft === write) this.persistDraft = undefined
-    }
-  }
-
-  /**
    * Bind the mounted composer's file action and live intake availability.
    * @param picker - availability query and native file-dialog opener.
    * @returns the unbind disposer.
@@ -947,7 +938,7 @@ export class SessionInputShell implements SessionInput {
     const draft = this.draftSnapshot
     if (draft !== this.lastPublishedDraft) {
       this.lastPublishedDraft = draft
-      this.persistDraft?.(draft)
+      this.deps.persistDraft?.(draft)
     }
   }
 }

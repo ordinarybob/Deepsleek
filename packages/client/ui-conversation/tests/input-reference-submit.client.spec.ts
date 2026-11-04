@@ -37,10 +37,10 @@ describe('reference submission', () => {
     const mirror = vi.fn()
     const first = new SessionInputShell({
       actx: {} as Context,
+      persistDraft: (draft) => { mirror(draft.text) },
       defaultSink: vi.fn(),
       commandAttachments,
     })
-    first.bindDraftPersistence((draft) => { mirror(draft.text) })
     first.setDraft('@res')
     expect(first.insertReference({
       source: 'reference',
