@@ -16,7 +16,8 @@ const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github
 it('confines signed Mac packaging to manual dispatch and a dedicated Apple Silicon runner', () => {
   expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
   expect(workflow.jobs.package).not.toHaveProperty('name')
-  expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: { test_release_id: { type: 'string', default: '', required: false } } })
+  expect(workflow.on.workflow_dispatch).not.toHaveProperty('inputs.test_release_id')
+  expect(workflow.on.workflow_dispatch).not.toHaveProperty('inputs.update_channel')
   expect(workflow.on.workflow_dispatch).not.toHaveProperty('inputs.publish')
   expect(workflow.permissions).toEqual({ contents: 'read' })
   expect(workflow.concurrency).toEqual({ group: 'macos-desktop-package', 'cancel-in-progress': false })
@@ -34,7 +35,7 @@ it('confines signed Mac packaging to manual dispatch and a dedicated Apple Silic
 it('defaults to notarization and labels the explicit debugging option', () => {
   expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: { skip_notarization: {
     type: 'boolean', default: false,
-    description: '跳过公证和 stapling：仅限内部调试，禁止发布到 test / production 或用于自动更新；需要发布请勿勾选',
+    description: '跳过公证和 stapling：仅限内部调试，不能用于分发；需要分发请勿勾选',
   } } })
   const steps = workflow.jobs.package!.steps
   expect(steps.filter(step => step.run?.includes('args+=(--skip-notarization)'))).toHaveLength(2)

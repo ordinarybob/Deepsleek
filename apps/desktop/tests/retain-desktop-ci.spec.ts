@@ -4,14 +4,13 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { desktopReleasesRoot, retainDesktopCi } from '../scripts/retain-desktop-ci.ts'
 import { verifyRetainedDesktopRelease } from '../scripts/desktop-release-store.ts'
-import { prepareDesktopPublication } from '../scripts/publish-desktop-ci.ts'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 it.each([
   ['mac-arm64', 'notarized'], ['win-x64', 'signed'], ['mac-arm64', 'unnotarized'], ['win-x64', 'unsigned'],
-] as const)('retains the complete %s %s release without signing or upload credentials', async (target, qualification) => {
+] as const)('retains the complete %s %s release without signing credentials', async (target, qualification) => {
   const root = await mkdtemp(join(tmpdir(), 'retain-ci-'))
   roots.push(root)
   const appRoot = join(root, 'checkout')
@@ -21,11 +20,11 @@ it.each([
   await mkdir(artifacts, { recursive: true })
   await mkdir(join(config, 'presets'), { recursive: true })
   await writeFile(join(appRoot, 'package.json'), '{"version":"1.0.0"}')
-  await writeFile(join(config, 'presets/test.env'), `DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDOWNLOAD_TEST_RELEASE_ID=${'a'.repeat(32)}\n`)
+  await writeFile(join(config, 'presets/test.env'), 'DSH_DESKTOP_APP_ID=com.example.desktop\n')
   const names = debug ? (target === 'win-x64' ? [`deepseek-harness-1.0.0-win-x64-${qualification}.exe`]
     : [`deepseek-harness-1.0.0-mac-arm64-${qualification}.dmg`, `deepseek-harness-1.0.0-mac-arm64-${qualification}.zip`]) : target === 'win-x64'
-    ? ['deepseek-harness-1.0.0-win-x64.exe', 'deepseek-harness-1.0.0-win-x64.exe.blockmap', 'win-x64-release.json', 'nightly.yml']
-    : ['deepseek-harness-1.0.0-mac-arm64.dmg', 'deepseek-harness-1.0.0-mac-arm64.zip', 'deepseek-harness-1.0.0-mac-arm64.zip.blockmap', 'mac-arm64-release.json', 'nightly-mac.yml']
+    ? ['deepseek-harness-1.0.0-win-x64.exe', 'deepseek-harness-1.0.0-win-x64.exe.blockmap']
+    : ['deepseek-harness-1.0.0-mac-arm64.dmg', 'deepseek-harness-1.0.0-mac-arm64.zip', 'deepseek-harness-1.0.0-mac-arm64.zip.blockmap']
   await Promise.all(names.map(name => writeFile(join(artifacts, name), 'fixture')))
   const env = {
     DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_TARGET_PLATFORM: target === 'win-x64' ? 'win32' : 'darwin',
@@ -38,14 +37,7 @@ it.each([
   const manifest = await verifyRetainedDesktopRelease(desktopReleasesRoot(env), '123', '2')
   expect(manifest.files.map(file => file.name)).toEqual(names)
   expect(manifest.source).toMatchObject({ target, qualification })
-  expect(manifest.source.publishRequested).toBeUndefined()
-  const summary = await readFile(env.GITHUB_STEP_SUMMARY, 'utf8')
-  if (debug) {
-    expect(summary).toContain('不能发布到 test 或 production')
-    expect(summary).not.toContain('Publish separately')
-    await expect(prepareDesktopPublication({ ...env, DESKTOP_PUBLISH_ROUTE: JSON.stringify({
-      runId: '123', attempt: '2', commit: env.GITHUB_SHA, runnerName: env.RUNNER_NAME, target, preset: 'test', sourceRef: 'master', channel: 'nightly',
-    }) })).rejects.toThrow('重跑当前发布任务无效')
-    await expect(summary).toMatchFileSnapshot(`./expected/retained-${qualification}.md`)
-  } else expect(summary).toContain('Publish separately with package_run_id=123 and package_run_attempt=2')
+  expect(manifest.source).not.toHaveProperty('channel')
+  expect(manifest.source).not.toHaveProperty('testReleaseId')
+  expect(await readFile(env.GITHUB_STEP_SUMMARY, 'utf8')).toBe('\nRetained package: 123/2\n')
 })

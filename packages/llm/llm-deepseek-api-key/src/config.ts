@@ -52,10 +52,13 @@ export function resolveAdapterOptions(config: Options, environment?: LaunchEnvir
   const { modelsTimeoutMs: _timeout, modelsMaxAgeMs: _maxAge, apiKeyEnv, ...messages } = config
   const timing = resolveListingTiming(config, 'llm-deepseek-api-key')
   const connection = resolveProtocolOptions(messages, environment)
-  const listed = new URL(connection.baseURL).origin === OFFICIAL_ORIGIN && isBuiltInCatalog(connection.models)
+  const { baseURL } = connection
+  const listing = baseURL !== undefined && new URL(baseURL).origin === OFFICIAL_ORIGIN && isBuiltInCatalog(connection.models)
+    ? { url: modelListingURL(baseURL), ...timing }
+    : undefined
   return {
     ...connection,
     apiKeyEnv: credentialRef(apiKeyEnv ?? 'DEEPSEEK_API_KEY'),
-    ...listed ? { listing: { url: modelListingURL(connection.baseURL), ...timing } } : {},
+    ...listing === undefined ? {} : { listing },
   }
 }

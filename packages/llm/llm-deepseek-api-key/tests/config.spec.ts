@@ -4,18 +4,20 @@ import { resolveAdapterOptions as resolveProtocolOptions } from '@deepseek-ai/ds
 import { Config, plainOptions, resolveAdapterOptions } from '../src/config.ts'
 
 const LISTING = { url: 'https://api.deepseek.com/models', timeoutMs: 5_000, maxAgeMs: 600_000 }
+const OFFICIAL = { baseURL: 'https://api.deepseek.com/anthropic' }
 
 it('follows the official listing while the catalog is the built-in one', () => {
-  expect(resolveAdapterOptions({}).listing).toEqual(LISTING)
-  expect(resolveAdapterOptions(plainOptions(Config({}))).listing).toEqual(LISTING)
-  expect(resolveAdapterOptions({ models: [...resolveProtocolOptions({}).models] }).listing).toEqual(LISTING)
+  expect(resolveAdapterOptions(OFFICIAL).listing).toEqual(LISTING)
+  expect(resolveAdapterOptions(plainOptions(Config(OFFICIAL))).listing).toEqual(LISTING)
+  expect(resolveAdapterOptions({ ...OFFICIAL, models: [...resolveProtocolOptions({}).models] }).listing).toEqual(LISTING)
   expect(resolveAdapterOptions({ baseURL: 'https://api.deepseek.com/anthropic/v1', modelsTimeoutMs: 7, modelsMaxAgeMs: 0 }).listing)
     .toEqual({ url: 'https://api.deepseek.com/models', timeoutMs: 7, maxAgeMs: 0 })
 })
 
 it.each([
-  [{ models: [{ id: 'custom' }] }],
-  [{ models: [] }],
+  [{}],
+  [{ ...OFFICIAL, models: [{ id: 'custom' }] }],
+  [{ ...OFFICIAL, models: [] }],
   [{ baseURL: 'https://gateway.example/anthropic' }],
   [{ baseURL: 'http://api.deepseek.com/anthropic' }],
 ])('keeps its own catalog for %j', (options) => {

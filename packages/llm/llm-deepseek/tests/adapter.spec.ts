@@ -249,13 +249,13 @@ describe('direct Messages HTTP', () => {
 
   it('classifies a transport failure', async () => {
     vi.stubGlobal('fetch', async () => { throw new TypeError('network down') })
-    await expect(chunks(adapter().stream(options()))).rejects.toMatchObject({ code: 'TRANSPORT' })
+    await expect(chunks(adapter({ baseURL: 'https://provider.invalid' }).stream(options()))).rejects.toMatchObject({ code: 'TRANSPORT' })
   })
 
   it('preserves the transport failure when a provider error callback rejects', async () => {
     vi.stubGlobal('fetch', async () => new Response('Unauthorized', { status: 401 }))
     const llm = new DeepSeekAdapter({
-      options: () => Messages.resolveAdapterOptions({}),
+      options: () => Messages.resolveAdapterOptions({ baseURL: 'https://provider.invalid' }),
       resolveAuth: () => Promise.resolve({ headers: { 'x-api-key': 'fixture-key' },
         onRequestError: async () => { throw new Error('credential storage unavailable') },
       }),
@@ -267,7 +267,7 @@ describe('direct Messages HTTP', () => {
 
   it('rejects a successful response with no readable body', async () => {
     vi.stubGlobal('fetch', async () => new Response(null, { status: 200 }))
-    await expect(chunks(adapter().stream(options()))).rejects.toMatchObject({ code: 'EMPTY_RESPONSE' })
+    await expect(chunks(adapter({ baseURL: 'https://provider.invalid' }).stream(options()))).rejects.toMatchObject({ code: 'EMPTY_RESPONSE' })
   })
 })
 

@@ -4,7 +4,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { isVolatile } from '@deepseek-ai/cosmokit'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
-import { resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
+import { LlmError, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
 import type { ModelModality, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import type { LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
@@ -17,7 +17,7 @@ const MODEL_MODALITIES = ['text', 'image'] as const satisfies readonly ModelModa
 
 /** Shared Messages request configuration, without provider credential selection. */
 export interface Config {
-  /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer, then the public API. */
+  /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer. There is no built-in endpoint. */
   baseURL: Volatile<string | undefined>
   /** Deployment thinking policy; `disabled` limits every conversation request to `off`. */
   thinking: Volatile<'enabled' | 'disabled' | undefined>
@@ -112,7 +112,11 @@ export const deepSeekConfigFields = {
 
 export const Config = z.object(deepSeekConfigFields)
 
-/** Public API default; the internal endpoint comes from $DEEPSEEK_BASE_URL. */
+/**
+ * Root of DeepSeek's official API. It is never a default: a profile reaches it
+ * only by naming it. The API-key route recognizes its origin to follow the
+ * official model listing.
+ */
 export const PUBLIC_BASE_URL = 'https://api.deepseek.com/anthropic'
 
 /** Environment variable naming this provider's endpoint, honored only from trusted layers. */
@@ -120,6 +124,21 @@ const BASE_URL_ENV = 'DEEPSEEK_BASE_URL'
 
 /** Complete protocol settings captured for one request operation. */
 export type ResolvedDeepSeekOptions = DeepSeekConnectionOptions
+
+/**
+ * The endpoint a request must use. A connection without one fails here, before
+ * any request is sent, because this provider has no built-in endpoint.
+ * @param connection - connection facts resolved by {@link resolveAdapterOptions}.
+ * @returns the configured Messages `baseURL`.
+ * @throws LlmError `INVALID_CONFIG` naming the missing `baseURL` setting and `$DEEPSEEK_BASE_URL`.
+ */
+export function requireEndpoint(connection: Pick<DeepSeekConnectionOptions, 'baseURL'>): string {
+  if (connection.baseURL !== undefined) return connection.baseURL
+  throw new LlmError(
+    `llm-deepseek: no endpoint configured; set baseURL in this provider's settings, or ${BASE_URL_ENV} in the launch environment`,
+    'INVALID_CONFIG',
+  )
+}
 
 /**
  * Whether a resolved catalog is the built-in one, which is what a `models`
@@ -308,13 +327,16 @@ export function resolveAdapterOptions(config: Options, environment?: LaunchEnvir
     || fileQuotaCleanupBatch > 1_000) {
     throw new Error('llm-deepseek: fileQuotaCleanupBatch must be an integer from 1 through 1000')
   }
-  const baseURL = config.baseURL ?? environment?.get(BASE_URL_ENV)?.value ?? PUBLIC_BASE_URL
-  const parsed = new URL(baseURL)
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
-    throw new Error('llm-deepseek: Messages baseURL must be an HTTP(S) root without credentials, query, or fragment')
+  // No built-in endpoint: without one, requests fail in requireEndpoint before any I/O.
+  const baseURL = config.baseURL ?? environment?.get(BASE_URL_ENV)?.value
+  if (baseURL !== undefined) {
+    const parsed = new URL(baseURL)
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new Error('llm-deepseek: Messages baseURL must be an HTTP(S) root without credentials, query, or fragment')
+    }
   }
   return {
-    baseURL,
+    ...baseURL === undefined ? {} : { baseURL },
     defaults: {
       thinking: config.thinking,
       reasoningEffort: config.reasoningEffort,

@@ -48,8 +48,11 @@ export interface DeepSeekCatalogModel {
  * makes a configuration change reach the next request without re-registration.
  */
 export interface DeepSeekConnectionOptions {
-  /** Messages API root; custom paths remain unchanged. */
-  baseURL: string
+  /**
+   * Messages API root; custom paths remain unchanged. Absent when neither the
+   * configuration nor the environment names one; requests then fail before any I/O.
+   */
+  baseURL?: string
   /** Request defaults applied to every call (thinking mode, effort). */
   defaults: RequestDefaults
   /** Default per-request output cap; explicit request values win. */

@@ -7,8 +7,7 @@ import { resolveWindowsPackageSettings } from '../scripts/windows-package-settin
 
 const WINDOWS = { platform: 'win32', arch: 'x64' } as const
 const MACOS = { platform: 'darwin', arch: 'arm64' } as const
-const RELEASE = { DSH_DESKTOP_APP_ID: 'com.example.desktop', DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
-  DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef' }
+const RELEASE = { DSH_DESKTOP_APP_ID: 'com.example.desktop' }
 const MAC_IDENTITY = { DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Example Company (TEAMID1234)', DSH_DESKTOP_MACOS_TEAM_ID: 'TEAMID1234' }
 
 async function withDirectory(action: (directory: string) => Promise<void>): Promise<void> {
@@ -87,20 +86,13 @@ describe('Desktop local packaging configuration', () => {
     })
   })
 
-  it.each(['win32', 'darwin'] as const)('owns the %s release ID in its platform file', async (platform) => {
+  it.each(['win32', 'darwin'] as const)('ignores retired update and upload settings in the %s platform file', async (platform) => {
     await withDirectory(async (directory) => {
-      const settings = Object.entries(RELEASE).map(([name, value]) => `${name}='${value}'`).join('\n') + '\n'
-      const file = join(directory, platform === 'win32' ? '.env.windows' : '.env.macos')
-      const parent = { DOWNLOAD_TEST_RELEASE_ID: 'a'.repeat(32) }
-      await writeFile(file, settings)
-      expect(loadDesktopPackageEnvironment(platform, parent, directory).DOWNLOAD_TEST_RELEASE_ID).toBe(RELEASE.DOWNLOAD_TEST_RELEASE_ID)
-      await writeFile(file, settings.replace(`DOWNLOAD_TEST_RELEASE_ID='${RELEASE.DOWNLOAD_TEST_RELEASE_ID}'\n`, ''))
-      const missing = loadDesktopPackageEnvironment(platform, parent, directory)
-      expect(missing.DOWNLOAD_TEST_RELEASE_ID).toBeUndefined()
-      expect(() => {
-        validateDesktopPackageEnvironment(missing, platform === 'win32' ? WINDOWS : MACOS)
-      }).toThrow(/DOWNLOAD_TEST_RELEASE_ID/u)
-      expect(parent.DOWNLOAD_TEST_RELEASE_ID).toBe('a'.repeat(32))
+      await writeFile(join(directory, platform === 'win32' ? '.env.windows' : '.env.macos'), [
+        `DSH_DESKTOP_APP_ID=${RELEASE.DSH_DESKTOP_APP_ID}`, 'DSH_DESKTOP_AUTO_UPDATE_ENV=test', 'DSH_DESKTOP_UPDATE_CHANNEL=latest',
+        'DOWNLOAD_TEST_ORIGIN=https://updates.example.com', `DOWNLOAD_TEST_RELEASE_ID=${'a'.repeat(32)}`, 'DOWNLOAD_PROD_COS_BUCKET=bucket',
+      ].join('\n'))
+      expect(loadDesktopPackageEnvironment(platform, { PATH: 'build-tools' }, directory)).toEqual({ PATH: 'build-tools', ...RELEASE })
     })
   })
 
@@ -113,16 +105,13 @@ describe('Desktop local packaging configuration', () => {
     })
   })
 
-  it('checks application and update configuration before Windows credentials while preserving unsigned and preparation modes', () => {
+  it('checks application configuration before Windows credentials while preserving unsigned and preparation modes', () => {
     expect(() => {
       validateDesktopPackageEnvironment({}, WINDOWS, { unsigned: true })
     }).toThrow(/DSH_DESKTOP_APP_ID/u)
     expect(() => {
       validateDesktopPackageEnvironment({ DSH_DESKTOP_APP_ID: 'invalid' }, WINDOWS)
     }).toThrow(/reverse-DNS/u)
-    expect(() => {
-      validateDesktopPackageEnvironment({ DSH_DESKTOP_APP_ID: RELEASE.DSH_DESKTOP_APP_ID }, WINDOWS)
-    }).toThrow(/DOWNLOAD_TEST_ORIGIN/u)
     expect(() => {
       validateDesktopPackageEnvironment(RELEASE, WINDOWS)
     }).toThrow(/DSH_DESKTOP_WINDOWS_CER_FILE/u)
@@ -134,11 +123,9 @@ describe('Desktop local packaging configuration', () => {
     }).not.toThrow()
   })
 
-  it('accepts unsigned macOS configuration without Apple or upload settings while keeping release validation', () => {
+  it('accepts unsigned macOS configuration without Apple settings while keeping release validation', () => {
     const local = localMacOSPackageEnvironment({})
     expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
-    expect(() => { validateDesktopPackageEnvironment(local, MACOS) })
-      .toThrow('DOWNLOAD_TEST_ORIGIN')
     expect(() => { validateDesktopPackageEnvironment(RELEASE, MACOS) }).toThrow('DSH_DESKTOP_MACOS_SIGNING_IDENTITY')
   })
 

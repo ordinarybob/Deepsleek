@@ -14,15 +14,15 @@ const sourceSchema = z.strictObject({
   commit: z.string().regex(/^[a-f0-9]{40}$/u),
   workflowCommit: z.string().regex(/^[a-f0-9]{40}$/u),
   sourceRef: z.string().min(1),
-  channel: z.enum(['nightly', 'latest']),
   runnerName: z.string().min(1),
   // Storage accepts every Desktop target; CI routing separately limits currently provisioned platforms.
   target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']),
   preset: z.enum(['test', 'production']),
   productVersion: z.string().min(1),
   version: z.string().min(1),
-  testReleaseId: z.string().regex(/^[a-f0-9]{32}$/u).nullable(),
-  // Older retained manifests carry this flag; manual publication does not depend on it.
+  // Older retained manifests carry these update-feed and publication fields; nothing reads them.
+  channel: z.enum(['nightly', 'latest']).optional(),
+  testReleaseId: z.string().regex(/^[a-f0-9]{32}$/u).nullable().optional(),
   publishRequested: z.boolean().optional(),
   qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized']),
 }).refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),

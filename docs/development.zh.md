@@ -130,10 +130,10 @@ pnpm run build
 
 ```sh
 DEEPSEEK_API_KEY=sk-...
-DEEPSEEK_BASE_URL=https://... # optional
+DEEPSEEK_BASE_URL=https://... # required unless the profile sets baseURL
 ```
 
-`DEEPSEEK_BASE_URL` 可选，默认为公开 API。请勿提交真实凭证。未设置 `DEEPSEEK_API_KEY` 时，真实 API 的 e2e 套件会自动跳过。
+profile 未设置 `baseURL` 时，由 `DEEPSEEK_BASE_URL` 指定端点；没有内置端点，两者都没有时请求会在发出前失败。请勿提交真实凭证。未设置 `DEEPSEEK_API_KEY` 时，真实 API 的 e2e 套件会自动跳过。
 
 ### Git 集成
 

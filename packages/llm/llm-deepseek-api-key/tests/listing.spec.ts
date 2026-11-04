@@ -15,6 +15,8 @@ const FLASH = {
 const PRO = { id: 'deepseek-v4-pro', name: 'DeepSeek-V4-Pro', context_window: 1_048_576, input_modalities: ['text'], ...MESSAGES }
 const requires = (version: string) => ({ client_requirements: { 'deepseek-harness': { min_version: version } } })
 const BUILT_IN = ['deepseek-flash', 'deepseek-v4-pro']
+/** The official endpoint, which a profile must name: the provider has no built-in endpoint. */
+const OFFICIAL = { baseURL: 'https://api.deepseek.com/anthropic' }
 
 const contexts: Context[] = []
 afterEach(async () => {
@@ -50,7 +52,7 @@ const ids = async (ctx: Context) => (await ctx.llm.listModels('deepseek-official
 it('follows the official listing while the catalog is the built-in one', async () => {
   const requests = officialListing(listing(FLASH, { ...PRO, id: 'deepseek-v5', ...requires('0.0.1') }, PRO))
   const { ctx, diagnostics } = await host()
-  await ctx.plugin(ApiKey, {})
+  await ctx.plugin(ApiKey, OFFICIAL)
   expect(await ids(ctx)).toEqual(['deepseek-flash', 'deepseek-v5', 'deepseek-v4-pro'])
   await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-flash')).resolves.toMatchObject({
     context: { contextWindow: 1_048_576 }, systemPromptUpdate: 'in-history', toolUpdate: 'addition-only', inputModalities: ['text', 'image'],
@@ -76,10 +78,19 @@ it('serves the built-in catalog on another endpoint without requesting a listing
   expect(requests).toEqual([])
 })
 
+it('serves the built-in catalog without an endpoint and requests nothing', async () => {
+  vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
+  const requests = officialListing(listing(FLASH))
+  const { ctx } = await host()
+  await ctx.plugin(ApiKey, {})
+  expect(await ids(ctx)).toEqual(BUILT_IN)
+  expect(requests).toEqual([])
+})
+
 it('falls back to the built-in catalog when the listing fails', async () => {
   officialListing(() => new Response('down', { status: 503 }))
   const { ctx, warn } = await host()
-  await ctx.plugin(ApiKey, {})
+  await ctx.plugin(ApiKey, OFFICIAL)
   expect(await ids(ctx)).toEqual(BUILT_IN)
   expect(warn).toHaveBeenCalledExactlyOnceWith('[llm-deepseek-api-key]', expect.stringContaining('using the bundled catalog') as string)
 })
@@ -89,7 +100,7 @@ it('refuses listed models this build cannot serve before any inference request',
     FLASH, { ...PRO, id: 'deepseek-v5' }, { ...PRO, id: 'deepseek-v5-next', ...requires('99.0.0-alpha.1') }, { id: 'deepseek-v4-pro' },
   ))
   const { ctx, warn } = await host()
-  await ctx.plugin(ApiKey, {})
+  await ctx.plugin(ApiKey, OFFICIAL)
   expect(await ids(ctx)).toEqual(['deepseek-flash'])
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v4-pro' })).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v5' })).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
@@ -103,7 +114,7 @@ it("leaves a malformed replacement key to the request instead of refusing by the
   const requests = officialListing(listing(FLASH, PRO, { ...PRO, id: 'deepseek-v5-next', ...requires('99.0.0-alpha.1') }))
   const { ctx } = await host()
   vi.stubEnv('MALFORMED_DEEPSEEK_API_KEY', 'invalid\nheader')
-  const live = await liveConfig(ctx, ApiKey, {})
+  const live = await liveConfig(ctx, ApiKey, OFFICIAL)
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v5-next' })).rejects.toMatchObject({ code: 'CLIENT_UPGRADE_REQUIRED' })
   await live.update({ apiKeyEnv: 'MALFORMED_DEEPSEEK_API_KEY' })
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v5-next' })).resolves.toBeDefined()
@@ -119,7 +130,7 @@ it('lets a caller abandon the first listing wait', async () => {
     }, { once: true })
   }))
   const { ctx } = await host()
-  await ctx.plugin(ApiKey, {})
+  await ctx.plugin(ApiKey, OFFICIAL)
   const caller = new AbortController()
   const pending = ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-flash', caller.signal)
   await started.promise
@@ -138,12 +149,12 @@ it.each([[{}], [{ models: [{ id: 'custom' }] }]])('hides the route without a key
 it('reloads the listing once when the catalog returns to the built-in one', async () => {
   const requests = officialListing((_request, index) => (index === 0 ? listing(FLASH, PRO) : listing(FLASH, PRO, { ...PRO, id: 'deepseek-v5', ...requires('0.0.1') }))())
   const { ctx } = await host()
-  const live = await liveConfig(ctx, ApiKey, {})
+  const live = await liveConfig(ctx, ApiKey, OFFICIAL)
   expect(await ids(ctx)).toEqual(BUILT_IN)
   await live.update({ models: [{ id: 'custom' }] })
   expect(await ids(ctx)).toEqual(['custom'])
   expect(requests).toHaveLength(1)
-  await live.replace({})
+  await live.replace(OFFICIAL)
   expect(await ids(ctx)).toEqual([...BUILT_IN, 'deepseek-v5'])
   expect(requests).toHaveLength(2)
 })
@@ -151,11 +162,11 @@ it('reloads the listing once when the catalog returns to the built-in one', asyn
 it('keeps following the listing across an update the adapter rejects', async () => {
   const requests = officialListing(listing(FLASH, PRO))
   const { ctx } = await host()
-  const live = await liveConfig(ctx, ApiKey, {})
+  const live = await liveConfig(ctx, ApiKey, OFFICIAL)
   expect(await ids(ctx)).toEqual(BUILT_IN)
   await live.update({ thinking: 'disabled', reasoningEffort: 'high' })
   await expect(ctx.llm.listModels('deepseek-official')).rejects.toThrow(/only reasoningEffort "off"/)
-  await live.replace({})
+  await live.replace(OFFICIAL)
   expect(await ids(ctx)).toEqual(BUILT_IN)
   expect(requests).toHaveLength(1)
 })

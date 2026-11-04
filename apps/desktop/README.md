@@ -213,7 +213,6 @@ Use the dedicated guides for build and release operations. Shared Windows runner
 
 - [Desktop packaging](packaging/README.md): local and Actions builds, versions, deployment settings, artifacts, logs and verification.
 - [Windows signing and runner operations](windows-signing/README.md): machine setup, accepted isolation risks, signing credentials, token failures and cache maintenance.
-- [Desktop publication](publishing/README.md): upload credentials, release identity, fixed downloads, update feeds and upload recovery.
 
 <a id="windows-uninstall-rules"></a>
 
@@ -237,7 +236,7 @@ Use `node apps/desktop/scripts/test-windows-installer.mjs --uninstall-only --com
 
 ## Updates
 
-Desktop has no in-app updater. Release publishing still produces the update feeds that the [publication guide](publishing/README.md) uploads; the application does not read them.
+Desktop has no in-app updater, and its builds produce no update feed.
 
 Native update overlays wait for a ready document and a visible parent, and reappear when that parent is shown again. Closing an overlay releases its input interception and parent listeners. The [local window qualification](tests/README.md#verification-overlay) exercises these transitions without starting a workspace.
 

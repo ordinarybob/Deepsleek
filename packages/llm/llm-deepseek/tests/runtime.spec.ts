@@ -1714,7 +1714,7 @@ describe('DeepSeekAdapter against a mock server', () => {
 
 describe('plugin registration and config', () => {
   it('resolves the Messages endpoint without rewriting overrides', () => {
-    expect(resolveAdapterOptions({}).baseURL).toBe('https://api.deepseek.com/anthropic')
+    expect(resolveAdapterOptions({})).not.toHaveProperty('baseURL')
     for (const baseURL of ['https://example.com', 'https://example.com/custom']) {
       expect(resolveAdapterOptions({ baseURL }).baseURL).toBe(baseURL)
     }
@@ -2286,14 +2286,20 @@ describe('plugin registration and config', () => {
     ])
     expect(resolveAdapterOptions({ baseURL: 'https://gateway.internal' }, shell).baseURL).toBe('https://gateway.internal')
   })
-  it('uses the public Messages base URL without an endpoint override', async () => {
+  it('registers without an endpoint and fails each request before any I/O', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'k')
     vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
+    const fetch = vi.spyOn(globalThis, 'fetch')
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
-    // Registration succeeds; no call is made (would hit api.deepseek.com).
+    // Registration succeeds so settings can still name an endpoint; there is no built-in one.
     await ctx.plugin(LlmDeepSeek, {})
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
+    expect(adapterOf().endpoint('deepseek-official')).toEqual({})
+    const failure = { code: 'INVALID_CONFIG', message: expect.stringMatching(/^llm-deepseek: no endpoint configured; set baseURL .*DEEPSEEK_BASE_URL/u) as string }
+    await expect(drain(adapterOf().stream({ provider: 'deepseek-official', model: 'm', messages: [] }))).rejects.toMatchObject(failure)
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockRestore()
   })
 
   it('adapter is constructible directly for embedding over the shared resolver', async () => {

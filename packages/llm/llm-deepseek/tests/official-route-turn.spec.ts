@@ -26,7 +26,7 @@ it('records the prompt and fails the request when the official endpoint has a ma
     await ctx.plugin(plugin)
   }
   await ctx.plugin(AgentLoop, { agents: [] })
-  await ctx.plugin(DeepSeek, {})
+  await ctx.plugin(DeepSeek, { baseURL: 'https://api.deepseek.com/anthropic' })
   const agent = await ctx.agentLoop.create(SessionId('malformed-official-key'), { provider: 'deepseek-official', model: 'deepseek-flash' })
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } }))
   await agent.whenIdle()
@@ -34,6 +34,31 @@ it('records the prompt and fails the request when the official endpoint has a ma
   expect(events.map(event => event.type)).toContain('user/message')
   expect(events.find(event => event.type === 'assistant/attempt')?.data).toMatchObject({
     stream: [{ chunk: { type: 'finish', reason: { kind: 'error', failure: { code: 'INVALID_CREDENTIAL' } } } }],
+  })
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('records the prompt and fails the request without contacting anything when no endpoint is configured', async () => {
+  vi.stubEnv('DEEPSEEK_API_KEY', 'fixture-api-key')
+  vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
+  const fetch = vi.spyOn(globalThis, 'fetch')
+  const ctx = new Context()
+  contexts.push(ctx)
+  for (const plugin of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry]) {
+    await ctx.plugin(plugin)
+  }
+  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(DeepSeek, {})
+  const agent = await ctx.agentLoop.create(SessionId('no-endpoint'), { provider: 'deepseek-official', model: 'deepseek-flash' })
+  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } }))
+  await agent.whenIdle()
+  const events = agent.session.snapshotEvents()
+  expect(events.map(event => event.type)).toContain('user/message')
+  expect(events.find(event => event.type === 'assistant/attempt')?.data).toMatchObject({
+    stream: [{ chunk: { type: 'finish', reason: { kind: 'error', failure: {
+      code: 'INVALID_CONFIG',
+      message: expect.stringMatching(/no endpoint configured; set baseURL .*DEEPSEEK_BASE_URL/u) as string,
+    } } } }],
   })
   expect(fetch).not.toHaveBeenCalled()
 })
