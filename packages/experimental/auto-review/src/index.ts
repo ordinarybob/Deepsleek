@@ -124,7 +124,7 @@ interface ScopedPtcStart {
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'experimental-auto-review'
 /** Complete host services required before Auto may be advertised. */
-export const inject = ['approval', 'llm', 'permissionPresets', 'sessions', 'tools', 'workingDirectory']
+export const inject = ['approval', 'llm', 'permissionPresets', 'tools', 'workingDirectory']
 
 /** Return JSON text for one immutable logged value. */
 function json(value: unknown): string {
@@ -722,17 +722,12 @@ export function apply(ctx: Context): void {
       if (!accepting) throw new Error('auto-review: integration is closing')
     })
     yield stopContribution
+    // Live Sessions keep their Auto identity: without the integration, permission-presets asks before
+    // each of their tool calls (a `never` child is refused), so no switch to Full access is needed.
     yield async () => {
       accepting = false
-      try {
-        for (const session of ctx.sessions.list()) {
-          if (permissionPresets.current(session) !== AUTO_PRESET) continue
-          permissionPresets.set(session, 'danger-full-access')
-        }
-      } finally {
-        lifecycle.abort(new Error('auto-review integration disposed'))
-        await Promise.allSettled([...active])
-      }
+      lifecycle.abort(new Error('auto-review integration disposed'))
+      await Promise.allSettled([...active])
     }
   }, 'auto-review lifecycle')
 }

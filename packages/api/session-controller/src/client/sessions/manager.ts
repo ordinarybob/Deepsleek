@@ -646,7 +646,7 @@ export class SessionManager {
       this.replaceControlBaseline(frame.value)
       return
     }
-    this.projectionStore(frame.sessionId).apply(frame.key, frame.value, SessionSeq(frame.seq))
+    this.projectionStore(frame.sessionId).applyFrame(frame.key, frame.value, SessionSeq(frame.seq))
     this.notifier.markDirty()
   }
 

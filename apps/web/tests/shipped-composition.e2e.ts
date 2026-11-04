@@ -1058,7 +1058,7 @@ it('rolls back a failed shipped Auto initialization before publishing or interce
   expect(ctx.permissionPresets.names).toContain('auto')
 }, 120_000)
 
-it('withdraws Auto on shipped Loader unload and does not restore migrated live sessions', async () => {
+it('withdraws Auto on shipped Loader unload, reads live Auto sessions as custom, and restores Auto on reinstall', async () => {
   scaffold = await launchWebScaffold(AUTO_REVIEW_FIXTURE)
   const ctx = scaffold.ctx
   const autoEntry = [...ctx.loader.entries()].find(entry => entry.options.id === 'auto-review')
@@ -1079,9 +1079,9 @@ it('withdraws Auto on shipped Loader unload and does not restore migrated live s
     await autoEntry.update({ disabled: true })
     await ctx.loader.await()
     expect(ctx.permissionPresets.names).not.toContain('auto')
-    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('danger-full-access')
+    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('custom')
     expect(ctx.sandboxPolicy.overrideOf(handle.agent.session)).toBe('danger-full-access')
-    expect(ctx.approval.overrideOf(handle.agent.session)).toBe('never')
+    expect(ctx.approval.overrideOf(handle.agent.session)).toBe('ask')
     expect(terminals.list(handle.agent)).toMatchObject([
       { sessionId: terminal.sessionId, pid: terminal.pid, status: { kind: 'running' } },
     ])
@@ -1094,7 +1094,7 @@ it('withdraws Auto on shipped Loader unload and does not restore migrated live s
     await autoEntry.update({ disabled: false })
     await ctx.loader.await()
     expect(ctx.permissionPresets.names).toContain('auto')
-    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('danger-full-access')
+    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('auto')
   } finally {
     await handle.dispose()
   }

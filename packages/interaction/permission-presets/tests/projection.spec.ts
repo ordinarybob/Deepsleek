@@ -114,6 +114,47 @@ describe('permissions projection unit', () => {
     expect(notifications).toEqual([1, 2, 3, 4])
   })
 
+  it('republishes a live Auto Session as custom on unload and as auto on reinstall without a Session event', async () => {
+    const { ctx, session } = await harness()
+    const other = ctx.sessions.create(SessionId('perm-other'))
+    const fiber = await mountAuto(ctx)
+    ctx.permissionPresets.set(session, AUTO_PRESET)
+    const seq = session.seq
+    const otherSeq = other.seq
+    const frames: { sessionId: string; value: unknown; seq: number }[] = []
+    ctx.sessionProjections.onChanged((changed, key, value, frameSeq) => {
+      if (key === 'permissions') frames.push({ sessionId: String(changed.id), value, seq: frameSeq })
+    })
+
+    await fiber.dispose()
+    expect(ctx.permissionPresets.current(session)).toBe('custom')
+    expect(ctx.sessionProjections.snapshot(session).values.permissions).toEqual({ currentValue: 'custom' })
+    expect(frames).toEqual([{ sessionId: String(session.id), value: { currentValue: 'custom' }, seq: seq - 1 }])
+
+    await mountAuto(ctx)
+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
+    expect(ctx.sessionProjections.snapshot(session).values.permissions).toEqual({ currentValue: AUTO_PRESET })
+    expect(frames).toEqual([
+      { sessionId: String(session.id), value: { currentValue: 'custom' }, seq: seq - 1 },
+      { sessionId: String(session.id), value: { currentValue: AUTO_PRESET }, seq: seq - 1 },
+    ])
+    // No preset, sandbox or approval record, and nothing for the unaffected Session.
+    expect(session.seq).toBe(seq)
+    expect(other.seq).toBe(otherSeq)
+  })
+
+  it('withdraws Auto cleanly when the permission service unloads before the integration', async () => {
+    const { ctx, session } = await harness({ withPermission: false })
+    const service = await ctx.plugin(PermissionPresetService, {})
+    await mountAuto(ctx)
+    ctx.permissionPresets.set(session, AUTO_PRESET)
+    const notifications: number[] = []
+    ctx.on('permission-presets/catalog-changed', () => { notifications.push(notifications.length + 1) })
+    await service.dispose()
+    expect(notifications).toEqual([1])
+    expect('permissions' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+  })
+
   it('contains synchronous and asynchronous catalog notification failures', async () => {
     const { ctx } = await harness()
     const warned = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)

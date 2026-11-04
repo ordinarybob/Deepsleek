@@ -19,7 +19,7 @@ import SessionStore, {
 } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import type { ProjectionDefinition, SessionProjectionMap } from '@deepseek-ai/dsh-session-projection'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionStateMap {
@@ -239,6 +239,37 @@ describe('SessionProjectionRegistry drive', () => {
     // Non-matching event: apply returns the same reference — no notification.
     session.append('turn/start', { turn: 1 })
     expect(seen).toEqual([{ key: 'test/marks', value: { marks: ['a'] }, seq: event.seq, sessionId: String(session.id) }])
+  })
+
+  it('republishes a view whose outside input changed at the unchanged watermark, without an event', async () => {
+    const { ctx, session } = await harness()
+    const unbuilt = ctx.sessions.create()
+    let outside = 'before'
+    const unit = marksUnit()
+    ctx.sessionProjections.register({ ...unit, wire: { ...unit.wire, view: state => ({ marks: [...state?.marks ?? [], outside] }) } })
+    const empty = ctx.sessions.create()
+    const seen: { value: unknown; seq: SessionSeq; sessionId: string }[] = []
+    ctx.sessionProjections.onChanged((changedSession, _key, value, seq) => {
+      seen.push({ value, seq, sessionId: String(changedSession.id) })
+    })
+    const event = mark(session, ['a'])
+    const seq = session.seq
+    outside = 'after'
+    ctx.sessionProjections.republish(session, 'test/marks')
+    // No served value yet: a Session without a cell, an empty log, an unregistered key.
+    ctx.sessionProjections.republish(unbuilt, 'test/marks')
+    ctx.sessionProjections.republish(empty, 'test/marks')
+    ctx.sessionProjections.republish(session, 'test/stable-view')
+    ctx.sessionProjections.register(countUnit())
+    // A host-only unit has no client view to publish.
+    ctx.sessionProjections.republish(session, 'test/count' as string as Extract<keyof SessionProjectionMap, string>)
+
+    expect(session.seq).toBe(seq)
+    expect(seen).toEqual([
+      { value: { marks: ['a', 'before'] }, seq: event.seq, sessionId: String(session.id) },
+      { value: { marks: ['a', 'after'] }, seq: event.seq, sessionId: String(session.id) },
+    ])
+    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['a', 'after'] })
   })
 
   it('does not compute a view while no change listener exists', async () => {

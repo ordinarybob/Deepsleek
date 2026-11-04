@@ -310,6 +310,32 @@ export class SessionProjectionRegistry extends Service {
   }
 
   /**
+   * Publish one client-visible unit's view again after an input outside the
+   * Session log changed it (for example a process catalog the view reads).
+   * No event is appended and the Session sequence stays the same. Listeners
+   * receive the recomputed value at the cell's current watermark; a carrier
+   * that receives it in stream order replaces its value for that watermark.
+   * A Session whose cell was never built, or whose log is empty, has served
+   * no value yet and is skipped; an unregistered or host-only key is a no-op.
+   * @param session - the Session whose view changed.
+   * @param key - the client-visible unit key.
+   */
+  republish(session: Session, key: Extract<keyof SessionProjectionMap, string>): void {
+    const registration = this.registrations.get(key)
+    const wire = registration?.def.wire
+    if (registration === undefined || wire === undefined) return
+    const cell = registration.cells.get(session)
+    if (cell === undefined) return
+    this.advanceCell(registration.def, cell, session, cursorBefore(session.seq))
+    if (cell.observedSeq < 0) return
+    const views = cell.views
+    views[0] = views[1]
+    views[1] = wire.view(cell.state)
+    const value = wire.viewSchema.parse(views[1])
+    for (const listener of this.listeners) listener(session, key, value, SessionSeq(cell.observedSeq))
+  }
+
+  /**
    * Read one unit's current host state after materializing every registered
    * unit at the Session cursor. Unrelated wire views are not produced.
    * The returned value is live; callers must not mutate it.

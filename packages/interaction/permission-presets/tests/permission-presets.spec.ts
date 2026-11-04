@@ -6,10 +6,12 @@ import SessionStore, {
 } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import type { ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import PermissionPresetService, {
   AUTO_PRESET, CUSTOM_PRESET,
 } from '@deepseek-ai/dsh-permission-presets'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import ToolRuntime, { defineContentToolFixture, type PreToolDecision, type ToolExecutionInput } from '@deepseek-ai/dsh-tools'
+import ApprovalService, { type ApprovalOutcome, type ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 
 const configurations = new WeakMap<Context, Awaited<ReturnType<typeof liveConfig>>>()
@@ -297,17 +299,41 @@ describe('PermissionPresetService', () => {
 })
 
 describe('new-session default', () => {
-  it('rejects persisted Auto before publication when its integration is absent', async () => {
+  it('publishes persisted Auto unchanged as custom while its integration is absent, and as auto once it registers', async () => {
     const ctx = await mounted()
     const source = freshSession('auto-source')
     source.append('permission/preset', { preset: AUTO_PRESET })
     source.append('sandbox/mode', { mode: 'danger-full-access' })
-    source.append('approval/policy', { policy: 'never' })
+    source.append('approval/policy', { policy: 'ask' })
+    const seed = source.snapshotEvents()
 
     const id = SessionId('auto-without-integration')
-    expect(() => ctx.sessions.create(id, { seed: source.snapshotEvents() })).toThrow(/cannot restore preset "auto"/)
+    const resumed = ctx.sessions.create(id, { seed })
+    expect(ctx.sessions.get(id)).toBe(resumed)
+    expect(resumed.snapshotEvents().map(event => event.type)).toEqual([
+      ...seed.map(event => event.type), 'session/end-seed',
+    ])
+    expect(ctx.permissionPresets.current(resumed)).toBe(CUSTOM_PRESET)
+
+    const republish = vi.spyOn(ctx.sessionProjections, 'republish')
+    let admissions = 0
+    await mountAuto(ctx, () => { admissions += 1 })
+    expect(ctx.permissionPresets.current(resumed)).toBe(AUTO_PRESET)
+    expect(republish).toHaveBeenCalledWith(resumed, 'permissions')
+    expect(admissions).toBe(0)
+    expect(resumed.snapshotEvents()).toHaveLength(seed.length + 1)
+  })
+
+  it('still refuses persisted Auto before publication when the registered integration rejects admission', async () => {
+    const ctx = await mounted()
+    await mountAuto(ctx, () => { throw new Error('auto review is closing') })
+    const source = freshSession('auto-source-closing')
+    source.append('permission/preset', { preset: AUTO_PRESET })
+    source.append('sandbox/mode', { mode: 'danger-full-access' })
+    source.append('approval/policy', { policy: 'ask' })
+    const id = SessionId('auto-closing')
+    expect(() => ctx.sessions.create(id, { seed: source.snapshotEvents() })).toThrow(/closing/)
     expect(ctx.sessions.get(id)).toBeUndefined()
-    expect(source.snapshotEvents().at(-1)).toMatchObject({ type: 'approval/policy' })
   })
 
   it('admits persisted Auto through the live integration without rewriting it', async () => {
@@ -456,5 +482,136 @@ describe('new-session default', () => {
     expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
     await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
     expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+  })
+})
+
+describe('unreviewed Auto guard', () => {
+  /** A host with the real tool runtime and approval service, a `probe` tool, and recorded approval asks. */
+  async function toolHost() {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt, {})
+    await ctx.plugin(ToolRuntime)
+    ctx.provide('shell', {
+      sandboxMode: 'workspace-write',
+      resolve() { throw new Error('permission tests do not execute bash') },
+      run() { throw new Error('permission tests do not execute bash') },
+      start() { throw new Error('permission tests do not execute bash') },
+    })
+    await ctx.plugin(ApprovalService, { policy: 'ask' })
+    await ctx.plugin(PermissionPresetService, {})
+    let runs = 0
+    ctx.tools.register(defineContentToolFixture({
+      name: 'probe',
+      description: 'probe',
+      parameters: { path: { type: 'string' } },
+      async execute() {
+        runs += 1
+        return [{ type: 'text', text: 'ran' }]
+      },
+    }))
+    let answer: ApprovalOutcome = 'allowed-once'
+    const asks: string[] = []
+    ctx.on('approval/request', (request) => {
+      asks.push(request.reason ?? '')
+      return Promise.resolve(answer)
+    })
+    return { ctx, runs: () => runs, asks, answer: (outcome: ApprovalOutcome) => { answer = outcome } }
+  }
+
+  let calls = 0
+  /** Run `probe` for a session inside an open turn. */
+  async function run(ctx: Context, session: Session) {
+    if (!session.snapshotEvents().some(event => event.type === 'turn/start')) session.append('turn/start', { turn: 1 })
+    const agent = { id: session.id, session, options: {} } as unknown as NonNullable<ToolExecutionInput['agent']>
+    return ctx.tools.execute({
+      signal: new AbortController().signal,
+      callId: `guard-call-${++calls}` as ToolExecutionInput['callId'],
+      name: 'probe',
+      arguments: {},
+      agent,
+    })
+  }
+
+  function storedAuto(id: string, policy: ApprovalPolicy): Session {
+    const source = freshSession(id)
+    source.append('permission/preset', { preset: AUTO_PRESET })
+    source.append('sandbox/mode', { mode: 'danger-full-access' })
+    source.append('approval/policy', { policy })
+    return source
+  }
+
+  it.each([
+    { outcome: 'allowed-once', runs: 1, error: undefined },
+    { outcome: 'rejected', runs: 0, error: 'the user rejected tool "probe"' },
+  ] as const)('asks before each call of a main session stored on Auto while Auto is not registered ($outcome)', async ({ outcome, runs, error }) => {
+    const host = await toolHost()
+    host.answer(outcome)
+    const session = host.ctx.sessions.create(SessionId(`guard-main-${outcome}`), {
+      seed: storedAuto(`guard-main-source-${outcome}`, 'ask').snapshotEvents(),
+    })
+    const result = await run(host.ctx, session)
+    expect(host.asks).toEqual(['Auto review is not running for this Auto session; tool "probe" needs approval'])
+    expect(host.runs()).toBe(runs)
+    expect(result).toMatchObject(error === undefined ? { isError: false } : { isError: true, error: { message: error } })
+  })
+
+  it('refuses a call of a never child stored on Auto without asking anyone', async () => {
+    const host = await toolHost()
+    const session = host.ctx.sessions.create(SessionId('guard-child'), {
+      seed: storedAuto('guard-child-source', 'never').snapshotEvents(),
+    })
+    const result = await run(host.ctx, session)
+    expect(host.asks).toEqual([])
+    expect(host.runs()).toBe(0)
+    expect(result).toMatchObject({ isError: true })
+  })
+
+  it('leaves the decision to the Auto gate while Auto is registered, and asks once Auto unregisters', async () => {
+    const host = await toolHost()
+    let reviewed = 0
+    let verdict: PreToolDecision = { kind: 'allow' }
+    const auto = await host.ctx.plugin(Object.assign((pluginCtx: Context) => {
+      pluginCtx.on('tools/pre-execute', async (_exec, next) => {
+        reviewed += 1
+        return verdict.kind === 'allow' ? next() : verdict
+      }, { prepend: true })
+      pluginCtx.permissionPresets.registerAuto(() => {})
+    }, { inject: ['permissionPresets'] }))
+    const session = host.ctx.sessions.create(SessionId('guard-live'))
+    host.ctx.permissionPresets.set(session, AUTO_PRESET)
+
+    expect(await run(host.ctx, session)).toMatchObject({ isError: false })
+    verdict = { kind: 'deny', reason: 'the Auto gate denied it' }
+    expect(await run(host.ctx, session)).toMatchObject({ isError: true, error: { message: 'the Auto gate denied it' } })
+    expect(reviewed).toBe(2)
+    expect(host.asks).toEqual([])
+    expect(host.runs()).toBe(1)
+
+    await auto.dispose()
+    expect(await run(host.ctx, session)).toMatchObject({ isError: false })
+    expect(reviewed).toBe(2)
+    expect(host.asks).toHaveLength(1)
+    expect(host.runs()).toBe(2)
+  })
+
+  it('keeps a downstream denial ahead of asking while Auto is not registered', async () => {
+    const host = await toolHost()
+    host.ctx.on('tools/pre-execute', () => Promise.resolve<PreToolDecision>({ kind: 'deny', reason: 'downstream denied it' }))
+    const session = host.ctx.sessions.create(SessionId('guard-downstream'), {
+      seed: storedAuto('guard-downstream-source', 'ask').snapshotEvents(),
+    })
+    expect(await run(host.ctx, session)).toMatchObject({ isError: true, error: { message: 'downstream denied it' } })
+    expect(host.asks).toEqual([])
+    expect(host.runs()).toBe(0)
+  })
+
+  it('passes a session that does not record Auto straight through', async () => {
+    const host = await toolHost()
+    const session = host.ctx.sessions.create(SessionId('guard-full'))
+    host.ctx.permissionPresets.set(session, 'danger-full-access')
+    expect(await run(host.ctx, session)).toMatchObject({ isError: false })
+    expect(host.asks).toEqual([])
   })
 })

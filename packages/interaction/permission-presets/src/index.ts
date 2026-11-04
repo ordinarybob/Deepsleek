@@ -28,6 +28,7 @@ import { SANDBOX_MODES, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-shell'
 import type { ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { APPROVAL_POLICIES, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
+import { RUN_CODE_NAME, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 // Type-only: resolves the required projection service and optional settings/command children.
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-commands'
@@ -149,6 +150,18 @@ function applyPermissionEvent(
   }
 }
 
+/** The ask a recorded Auto selection gets for each action while Auto review is not registered. */
+function unreviewedAsk(exec: ToolExecution): PreToolDecision {
+  return {
+    kind: 'ask',
+    reason: `Auto review is not running for this Auto session; tool "${exec.name}" needs approval`,
+    displayReason: {
+      en: 'Auto review is not running for this Auto session.',
+      zh: '此 Auto 会话的 Auto review 未在运行。',
+    },
+  }
+}
+
 /** User setting resolved when a new session receives its initial permission. */
 export interface PermissionSettings {
   /** Preset pinned into a newly created session. */
@@ -249,6 +262,19 @@ export class PermissionPresetService extends TypertRemoteService {
       this.pinInitialPermission(session)
     }
 
+    // A session whose recorded selection is Auto keeps Auto's Full access
+    // bundle while Auto is not registered, and nothing else reviews its calls:
+    // each action asks once (a `never` child is refused), after the listeners
+    // behind this one allow it. The exclusions match the Auto review gate.
+    ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
+      const agent = exec.agent
+      if (this.autoAdmit !== undefined || agent === undefined) return next()
+      if (this.ctx.sessionProjections.stateOf(agent.session, 'permissions')?.preset !== AUTO_PRESET) return next()
+      if (exec.parent === undefined && exec.name === RUN_CODE_NAME) return next()
+      const downstream = await next()
+      return downstream.kind === 'allow' ? unreviewedAsk(exec) : downstream
+    }, { prepend: true })
+
     // The /permission command: the one write path a web client uses (the
     // popup contribution submits the picked preset as this line). The child
     // activates only when a command registry is composed.
@@ -307,13 +333,32 @@ export class PermissionPresetService extends TypertRemoteService {
   registerAuto(admit: () => void): () => Promise<void> {
     return this.ctx.effect(() => {
       if (this.autoAdmit !== undefined) throw new Error('permission: preset "auto" is already registered')
-      this.autoAdmit = admit
-      this.emitCatalogChanged()
+      this.changeCatalog(() => { this.autoAdmit = admit })
       return () => {
-        this.autoAdmit = undefined
-        this.emitCatalogChanged()
+        this.changeCatalog(() => { this.autoAdmit = undefined })
       }
     }, 'permissionPresets.registerAuto()')
+  }
+
+  /**
+   * Change the live catalog, publish the `permissions` view again for every
+   * live Session whose current value the change altered, then emit the
+   * catalog notice. No Session event is written: a stored Auto selection
+   * keeps its identity and reads as `custom` until Auto returns.
+   * @param update - the synchronous catalog mutation.
+   */
+  private changeCatalog(update: () => void): void {
+    const projections = this.ctx.sessionProjections
+    // The projection key is already gone when this service unloads before the Auto integration.
+    const live = this.ctx.sessions.list().flatMap((session) => {
+      const state = projections.stateOf(session, 'permissions')
+      return state === undefined ? [] : [{ session, state, before: this.derive(state) }]
+    })
+    update()
+    for (const { session, state, before } of live) {
+      if (this.derive(state) !== before) projections.republish(session, 'permissions')
+    }
+    this.emitCatalogChanged()
   }
 
   /**
@@ -421,19 +466,14 @@ export class PermissionPresetService extends TypertRemoteService {
    * Fill every missing permission fact before a session is published. A
    * genuinely fresh session uses the current user default; seeded or partially
    * initialized sessions preserve their effective knob values and only gain
-   * the missing durable facts. A stored Auto identity requires its live
-   * integration and passes its admission check before
-   * publication.
+   * the missing durable facts. A stored Auto identity passes its admission
+   * check before publication while Auto is registered; without the
+   * integration it publishes unchanged and reads `custom` until Auto registers.
    */
   private pinInitialPermission(session: Session): void {
     const state = this.permissionState(session)
     const { preset, sandbox, approval, seeded } = state
-    if (preset === AUTO_PRESET) {
-      if (this.autoAdmit === undefined) {
-        throw new Error('permission: cannot restore preset "auto" without its active integration')
-      }
-      this.autoAdmit()
-    }
+    if (preset === AUTO_PRESET) this.autoAdmit?.()
     if (preset === null && sandbox === null && approval === null && !seeded) {
       const name = this.defaultPreset
       const spec = this.resolve(name)

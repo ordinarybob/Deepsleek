@@ -72,6 +72,17 @@ describe('Session projection value semantics', () => {
     expect(store.get('test/marks')).toEqual({ marks: ['a', 'b'] })
   })
 
+  it('lets an ordered live frame replace its own watermark, never a newer one', () => {
+    const store = new ProjectionValueStore()
+    store.seed({ asOfSeq: SessionSeq(9), values: { 'test/marks': { marks: ['baseline'] } } })
+    // The Host republishes at an unchanged watermark when an outside view input changes.
+    store.applyFrame('test/marks', { marks: ['republished'] }, SessionSeq(9))
+    expect(store.get('test/marks')).toEqual({ marks: ['republished'] })
+    store.applyFrame('test/marks', { marks: ['stale'] }, SessionSeq(8))
+    expect(store.get('test/marks')).toEqual({ marks: ['republished'] })
+    expect(store.seqOf('test/marks')).toBe(9)
+  })
+
   it('a stale baseline can neither overwrite nor clear a newer frame; a fresh one reseeds and clears', () => {
     const store = new ProjectionValueStore()
     store.apply('test/marks', { marks: ['frame-20'] }, SessionSeq(20))
