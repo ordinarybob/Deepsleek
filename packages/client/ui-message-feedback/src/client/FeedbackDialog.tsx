@@ -117,7 +117,6 @@ export function FeedbackDialog({
         <textarea
           className={css.detail}
           aria-label={t('dialog.detail')}
-          placeholder={t('dialog.hint')}
           value={state.text}
           readOnly={state.submitting}
           onChange={(event) => { edit({ text: event.target.value }) }}

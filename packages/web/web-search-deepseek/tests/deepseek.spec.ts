@@ -4,12 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent } from '@deepseek-ai/dsh-agent'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import WebRuntime, { WebError } from '@deepseek-ai/dsh-web'
 import {
   DeepSeekSearchProvider,
@@ -686,54 +682,5 @@ describe('web-search-deepseek plugin registration', () => {
     } finally {
       if (prev !== undefined) process.env.DEEPSEEK_API_KEY = prev
     }
-  })
-})
-
-describe('web-search-deepseek account route selection', () => {
-  /**
-   * Mount the provider with a signed-in account and run one search inside an
-   * initiator whose latest request context names `provider`.
-   * @param provider - route recorded by the initiating Session's request context; undefined runs the
-   *   search without an initiator while a Session on the account route exists.
-   * @returns the headers the search sent and the URLs the account was asked about.
-   */
-  async function searchAs(provider: string | undefined): Promise<{ headers: Record<string, string>; asked: string[] }> {
-    const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => jsonResponse(searchResponse()))
-    vi.stubGlobal('fetch', fetchMock)
-    const asked: string[] = []
-    const ctx = new Context()
-    try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(WebRuntime, { searchProvider: DEEPSEEK_PROVIDER_ID })
-      ctx.provide('deepseekAccount', {
-        resolveToken: async (url: string) => { asked.push(url); return 'account-token' },
-      } as DeepSeekAccount)
-      await ctx.plugin(deepseekPlugin, { apiKey: 'ds-key' })
-      const session = ctx.sessions.create(SessionId(`web-search-account-${provider ?? 'none'}`))
-      session.append('turn/start', { turn: 1 })
-      session.append('request/context', { provider: provider ?? 'deepseek-account', model: 'deepseek-v4-flash' })
-      const agent = { session } as Agent
-      const search = () => ctx.web.search({ query: 'q' })
-      await (provider === undefined ? search() : ctx.agents.withInitiator(agent, search))
-      const [, init] = fetchMock.mock.calls[0] ?? []
-      return { headers: (init?.headers ?? {}) as Record<string, string>, asked }
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  }
-
-  it('authenticates with the account token when the initiating Session uses the account route', async () => {
-    const { headers, asked } = await searchAs('deepseek-account')
-    expect(asked).toEqual(['https://api.deepseek.com/anthropic/v1/messages'])
-    expect(headers['x-dsh-auth-token']).toBe('account-token')
-    expect(headers).not.toHaveProperty('x-api-key')
-  })
-
-  it.each(['deepseek-official', undefined])('keeps API-key authentication for route %j', async (provider) => {
-    const { headers, asked } = await searchAs(provider)
-    expect(asked).toEqual([])
-    expect(headers['x-api-key']).toBe('ds-key')
-    expect(headers).not.toHaveProperty('x-dsh-auth-token')
   })
 })

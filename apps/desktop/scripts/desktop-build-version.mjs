@@ -15,7 +15,7 @@
  * version reaches electron-builder, the update feed, and the upload validation
  * as one input.
  *
- * `electron-updater` compares feed versions with `semver.gt` against the
+ * Update-feed clients compare feed versions with `semver.gt` against the
  * installed `app.getVersion()`, so validation uses the same library. Sequence
  * numbers order builds within a feed under either form. The forms differ only
  * against the base itself: builds extending a prerelease outrank it, while

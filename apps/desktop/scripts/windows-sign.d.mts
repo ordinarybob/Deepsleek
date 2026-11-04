@@ -17,7 +17,7 @@ export function buildWindowsSigningEnvironment(environment: NodeJS.ProcessEnv, i
 /**
  * Pin updater verification to the release certificate's organization, country, and common name.
  * @param certificateFile Public Windows Code Signing certificate file.
- * @returns Distinguished-name attributes consumed by electron-updater.
+ * @returns Distinguished-name attributes for the update metadata's publisher name.
  */
 export function resolveWindowsUpdatePublisher(certificateFile: string | undefined): string
 

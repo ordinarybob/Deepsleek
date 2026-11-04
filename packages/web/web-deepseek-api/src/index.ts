@@ -2,9 +2,8 @@
  * Register the DeepSeek Search and Fetch APIs in `ctx.web` as `deepseek-search-api`
  * and `deepseek-fetch-api`. Each operation is one direct API request without an
  * auxiliary model request; both providers read this section's credential and API
- * base. `web.searchProvider` and `web.fetchProvider` select them. A Session on the
- * DeepSeek account route authenticates with the account token when the account
- * service allows the endpoint; every other request uses the configured key.
+ * base. `web.searchProvider` and `web.fetchProvider` select them. Every request
+ * uses the configured key.
  * @module @deepseek-ai/dsh-web-deepseek-api
  */
 import type { Context, Volatile } from '@deepseek-ai/cordis'

@@ -272,7 +272,7 @@ An unpacked artifact contains Electron, the materialized dsh production tree, pn
 
 ## Installation and release verification
 
-Keep the generated installer, its version and packaging records together. Review signatures and runtime checks before installation, then follow the [installed-update qualification procedure](../tests/installed-update/README.md) for installed launch and upgrade evidence. The [Desktop test record](../tests/README.md) owns verification limits; a successful workflow alone does not establish production preset, new-workstation or installed-upgrade acceptance.
+Keep the generated installer, its version and packaging records together. Review signatures and runtime checks before installation. A successful workflow alone does not establish production preset, new-workstation or installed-upgrade acceptance.
 
 ## Dev Note
 

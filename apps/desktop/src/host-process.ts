@@ -2,7 +2,6 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
-import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { desktopNodeEnvironment } from './node-environment.ts'
 
 interface ReadyEvent {
@@ -18,17 +17,7 @@ interface FatalEvent {
   readonly diagnostic?: string
 }
 
-interface PlatformSessionEvent {
-  readonly type: 'platform-session'
-  readonly session: PlatformSession | null
-}
-
-type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | { readonly type: 'shutdown-complete' } | {
-  readonly type: 'update-tasks'
-  readonly requestId: number
-  readonly active: boolean
-  readonly error?: string
-} | {
+type DesktopHostEvent = ReadyEvent | FatalEvent | { readonly type: 'shutdown-complete' } | {
   readonly type: 'quit-inspection'
   readonly requestId: number
   readonly activeTasks: boolean
@@ -58,30 +47,8 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
       return true
     case 'ready':
       return typeof candidate.url === 'string'
-    case 'platform-session': {
-      const session = candidate.session
-      if (session === null) return true
-      if (typeof session !== 'object' || !('origin' in session) || !('token' in session)
-        || typeof session.origin !== 'string' || typeof session.token !== 'string' || session.token.length === 0) return false
-      if (!('userId' in session) || (session.userId !== null
-        && (typeof session.userId !== 'string' || session.userId.length === 0))) return false
-      if ('embeddedPageDist' in session && typeof session.embeddedPageDist !== 'string') return false
-      if ('requestHeaders' in session && (typeof session.requestHeaders !== 'object' || session.requestHeaders === null
-        || Array.isArray(session.requestHeaders)
-        || Object.entries(session.requestHeaders).some(([name, value]) => typeof value !== 'string'
-          || name !== name.toLowerCase() || /[\r\n]/.test(value)
-          || ['authorization', 'x-dsh-auth-token', 'host', 'content-length', 'transfer-encoding', 'connection', 'content-type'].includes(name)))) return false
-      try {
-        const url = new URL(session.origin)
-        return url.origin === session.origin && !url.username && !url.password
-          && (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
-      } catch { return false }
-    }
     case 'fatal':
       return typeof candidate.message === 'string' && (candidate.diagnostic === undefined || typeof candidate.diagnostic === 'string')
-    case 'update-tasks':
-      return Number.isSafeInteger(candidate.requestId) && typeof candidate.active === 'boolean'
-        && (candidate.error === undefined || typeof candidate.error === 'string')
     case 'quit-inspection':
       return Number.isSafeInteger(candidate.requestId) && typeof candidate.activeTasks === 'boolean'
         && typeof candidate.scheduledTasks === 'boolean' && (candidate.error === undefined || typeof candidate.error === 'string')
@@ -108,9 +75,6 @@ export interface DesktopHostReady {
   readonly url: string
   readonly injections?: readonly unknown[] | undefined
 }
-
-/** The child has exited, but task teardown did not finish successfully. */
-export class DesktopHostUncleanExitError extends Error {}
 
 /**
  * A Host failure reported over IPC before the process exited. `message` is what
@@ -147,7 +111,6 @@ export class DesktopHostProcess {
   private stderr = ''
   private failureReported = false
   private stopping = false
-  private shutdownCompleted = false
   private nextControlId = 1
   private readonly controlRequests = new Map<number, {
     resolve: (response: DesktopHostControlResponse) => void
@@ -164,7 +127,6 @@ export class DesktopHostProcess {
    * @param primaryRuntime - Optional bundled dependency payload; when supplied, missing sibling
    *   `office-skills` resources fail Host startup.
    * @param packageManager - Bundled pnpm entry and Node launcher directory, scoped to package operations.
-   * @param onPlatformSession - Private credential updates for embedded Platform views.
    */
   constructor(
     private readonly node: string,
@@ -175,8 +137,6 @@ export class DesktopHostProcess {
     private readonly onFailure?: (error: Error) => void,
     private readonly primaryRuntime?: string,
     private readonly packageManager?: { readonly pnpm: string; readonly nodeBin: string },
-
-    private readonly onPlatformSession?: (session: PlatformSession | null) => void,
   ) {}
 
   /**
@@ -210,10 +170,8 @@ export class DesktopHostProcess {
         return
       }
       if (message.type === 'ready') this.readyResolve({ url: message.url, injections: message.injections })
-      else if (message.type === 'platform-session') this.onPlatformSession?.(message.session)
       else if (message.type === 'shutdown-complete') {
-        if (this.stopping) this.shutdownCompleted = true
-        else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
+        if (!this.stopping) this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
       }
       else if (message.type === 'fatal') this.fail(new DesktopHostFatalError(message.message, message.diagnostic))
       else {
@@ -235,35 +193,22 @@ export class DesktopHostProcess {
   }
 
   /**
-   * Inspect active work or lock request admission for update handoff.
-   * @param action - Read-only inspection, admission lock, or recovery unlock.
-   * @returns Whether live tasks would be affected. Locking drains admitted API requests before inspecting tasks;
-   * an unanswered drain fails at the control-request deadline without authorizing installation.
-   */
-  async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
-    const response = await this.control({ type: 'update-tasks', action }, 10_000, 'desktop update: task inspection timed out')
-    if (response.type !== 'update-tasks') throw new Error('desktop update: Host answered with a different control response')
-    return response.active
-  }
-
-  /**
    * Ask the Host what quitting now would interrupt.
    * @returns Active tasks and armed scheduled reminders; rejects when the Host is unavailable or misses
    * {@link QUIT_INSPECTION_DEADLINE_MS}, and the shell then asks before quitting.
    */
   async inspectQuit(): Promise<DesktopQuitInspection> {
     const response = await this.control({ type: 'quit-inspection' }, QUIT_INSPECTION_DEADLINE_MS, 'desktop quit: inspection timed out')
-    if (response.type !== 'quit-inspection') throw new Error('desktop quit: Host answered with a different control response')
     return { activeTasks: response.activeTasks, scheduledTasks: response.scheduledTasks }
   }
 
   private async control(
-    request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' },
+    request: { readonly type: 'quit-inspection' },
     deadlineMs: number, deadlineMessage: string,
   ): Promise<DesktopHostControlResponse> {
     const child = this.child
     if (child === undefined || !child.connected || this.failureReported || this.stopping) {
-      throw new Error(`${request.type === 'update-tasks' ? 'desktop update' : 'desktop quit'}: Host is unavailable`)
+      throw new Error('desktop quit: Host is unavailable')
     }
     const requestId = this.nextControlId++
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -281,15 +226,12 @@ export class DesktopHostProcess {
 
   /**
    * Request teardown and await child exit, escalating termination when needed.
-   * @param requireGraceful - Reject update handoff after forced termination or unsuccessful child exit.
-   * @returns Completion of owned process teardown. DesktopHostUncleanExitError confirms exit but refuses installation;
-   * other failures do not confirm exit.
+   * @returns Completion of owned process teardown; a failure does not confirm exit.
    */
-  async stop(requireGraceful = false): Promise<void> {
+  async stop(): Promise<void> {
     const child = this.child
     if (child === undefined) return
     this.stopping = true
-    this.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, (error) => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
     const graceful = await exitsWithin(exited, 10_000)
@@ -301,14 +243,9 @@ export class DesktopHostProcess {
       }
     }
     this.child = undefined
-    if (requireGraceful && (!graceful || child.exitCode !== 0 || !this.shutdownCompleted)) {
-      // This diagnostic reaches expandable UI; arbitrary plugin stderr can contain credentials.
-      throw new DesktopHostUncleanExitError(`desktop update: Host did not complete graceful task teardown (exit ${String(child.exitCode)}, signal ${String(child.signalCode)}, shutdown acknowledged ${String(this.shutdownCompleted)}, graceful deadline exceeded ${String(!graceful)})`)
-    }
   }
 
   private fail(error: Error): void {
-    this.onPlatformSession?.(null)
     this.readyReject(error)
     for (const request of this.controlRequests.values()) request.reject(error)
     this.controlRequests.clear()

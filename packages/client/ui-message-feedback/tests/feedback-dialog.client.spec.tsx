@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * FeedbackDialog rendering: the modal shows the seven category chips, the
- * detail box, and the hint while a target is open; a chip toggles the
+ * FeedbackDialog rendering: the modal shows the seven category chips and the
+ * detail box while a target is open; a chip toggles the
  * category through the injected verb; Submit routes to the controller and
  * stays enabled with an empty draft; a failure code renders a warning toast;
  * and the acknowledgement toast mounts from the toast sequence and retires
@@ -41,9 +41,7 @@ function mount(overrides: Partial<FeedbackDialogState> = {}) {
 }
 
 describe('FeedbackDialog', () => {
-  it('owns the conversation-log disclosure and stability category in both supported locales', () => {
-    expect(zh['dialog.hint']).toBe('填写详情以帮助我们改进体验，提交内容会包括当前对话的日志')
-    expect(en['dialog.hint']).toBe('Add details to help us improve. Your submission will include the current conversation log.')
+  it('owns the stability category in both supported locales', () => {
     expect(zh['category.service-stability']).toBe('稳定性和速度')
     expect(en['category.service-stability']).toBe('Stability and speed')
   })
@@ -55,7 +53,7 @@ describe('FeedbackDialog', () => {
     expect(ui.queryByRole('alert')).toBeNull()
   })
 
-  it('shows every category, the detail box with the hint, and an enabled Submit for an empty draft', () => {
+  it('shows every category, the detail box, and an enabled Submit for an empty draft', () => {
     const ui = mount()
 
     const dialog = ui.getByRole('dialog', { name: zh['dialog.title'] })
@@ -64,7 +62,7 @@ describe('FeedbackDialog', () => {
     expect([...chips].map(chip => chip.textContent)).toEqual(
       FEEDBACK_CATEGORIES.map(category => zh[`category.${category}`]),
     )
-    expect(ui.getByLabelText(zh['dialog.detail']).getAttribute('placeholder')).toBe(zh['dialog.hint'])
+    expect(ui.getByLabelText(zh['dialog.detail'])).toBeTruthy()
     expect(ui.getByRole('button', { name: commonZh.submit }).hasAttribute('disabled')).toBe(false)
   })
 

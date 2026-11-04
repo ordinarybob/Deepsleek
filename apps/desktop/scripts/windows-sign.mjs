@@ -77,7 +77,7 @@ function resolveCertificateFile(value) {
  * Pin updater verification to the release certificate's organization, country, and common name.
  *
  * @param {string | undefined} certificateFile Public Windows Code Signing certificate file.
- * @returns {string} Distinguished-name attributes consumed by electron-updater.
+ * @returns {string} Distinguished-name attributes for the update metadata's publisher name.
  */
 export function resolveWindowsUpdatePublisher(certificateFile) {
   const { certificate } = resolveCertificateFile(certificateFile)

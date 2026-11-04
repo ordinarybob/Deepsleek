@@ -68,8 +68,6 @@ it('records debugging artifact paths only for an explicit CI selection without n
     await writeFile(join(root, 'certificate.p12'), 'fixture')
     await writeFile(join(root, 'presets/test.env'), [
       'DSH_DESKTOP_APP_ID=com.example.fixture', 'DSH_DESKTOP_AUTO_UPDATE_ENV=test',
-      'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=https://policy.example.com',
-      'DSH_DESKTOP_MANDATORY_UPDATE_CONFIG={"allowedAuthOrigins":["https://login.example.com"]}',
       'DOWNLOAD_TEST_ORIGIN=https://updates.example.com', 'DOWNLOAD_TEST_RELEASE_ID=0123456789abcdef0123456789abcdef',
     ].join('\n'))
     await writeFile(join(root, 'secrets/macos-signing.env'), [

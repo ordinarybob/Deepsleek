@@ -96,7 +96,7 @@ Use `pnpm --dir apps/desktop run cache:windows-signatures --usage` to inspect st
 
 ## Verification limits
 
-Real hardware and installation evidence is owned by the [Desktop qualification record](../tests/README.md) and [installed-update procedure](../tests/installed-update/README.md). This document does not authorize PIN retries, automatic interlock deletion, device initialization or changes to the accepted isolation policy.
+This document does not authorize PIN retries, automatic interlock deletion, device initialization or changes to the accepted isolation policy.
 
 ## Dev Note
 

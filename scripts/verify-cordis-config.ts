@@ -154,7 +154,8 @@ function validatePresetPlaneSeparation(): string[] {
     for (const id of rowIds(file)) overlayRows.add(id)
   }
   // The overlay's own inserts are host-plane too; its disables take them back out.
-  const active = new Set([...rowIds(hostFile), ...overlayRows].filter(id => !disabled.has(id)))
+  // A host row the base inserts already disabled is not active either.
+  const active = new Set([...collectRowIds(loadEntries(hostFile), true), ...overlayRows].filter(id => !disabled.has(id)))
   for (const file of overlayFiles) {
     for (const definition of presetDefinitions(loadEntries(file))) {
       for (const id of collectRowIds(definition.plugins)) {
@@ -181,7 +182,7 @@ function rowIds(file: string): Set<string> {
   return collectRowIds(loadEntries(file))
 }
 
-function collectRowIds(rows: unknown): Set<string> {
+function collectRowIds(rows: unknown, skipDisabled = false): Set<string> {
   const ids = new Set<string>()
   const walk = (value: unknown): void => {
     if (isUnknownArray(value)) {
@@ -189,7 +190,7 @@ function collectRowIds(rows: unknown): Set<string> {
       return
     }
     if (!isRecord(value)) return
-    if (typeof value.id === 'string' && typeof value.name === 'string') ids.add(value.id)
+    if (typeof value.id === 'string' && typeof value.name === 'string' && !(skipDisabled && value.disabled === true)) ids.add(value.id)
     walk(value.insert)
     if (isCordisGroupEntry(value)) walk(value.config)
   }
