@@ -50,7 +50,7 @@ A `models` list that differs from the built-in catalog replaces the catalog and 
 | `modelsTimeoutMs` | `5,000` | Deadline of one listing request and of a first-access wait |
 | `modelsMaxAgeMs` | `600,000` | Listing age after which the next access refreshes it; a failed load retries after the same age |
 
-The settings namespace is the Cordis entry id, or the plugin name without an entry. Product profiles retain the official entry id `llm-deepseek` and use `llm-deepseek-account` for the account route.
+The settings namespace is the Cordis entry id, or the plugin name without an entry. Product profiles retain the official entry id `llm-deepseek`.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

@@ -32,8 +32,6 @@ describe('native Flash translation', () => {
     expect(await b.ctx.translator.availableProviders()).toEqual(['bing', 'google', 'deepseek-official'])
     expect(b.requests).toHaveLength(0)
     expect(b.session?.snapshotEvents()).toEqual([])
-    // The DeepSeek account route has no native owner.
-    await expect(b.translate('deepseek-account')).rejects.toMatchObject({ code: 'TRANSLATION_UNAVAILABLE' })
     expect(await b.translate('deepseek-official')).toBe('翻译结果')
     expect(b.requests).toHaveLength(1)
     expect(b.requests[0]).toMatchObject({ path: '/anthropic/v1/messages', accountAuth: false, officialAuth: true })
