@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/session-telemetry.md
 /sessiontelemetrybackend:
-  en: b82e4db22a4d58aa
-  zh: 439181fa2c27542d
+  en: a780a1c92274d868
+  zh: 81b4bca54e520997
 /sessiontelemetrybackend/the-logical-record:
   en: 9695489076496a76
   zh: 457c54698bc38c2f
@@ -12,8 +12,8 @@
   en: d74b6cd7635d230a
   zh: 3beb7dbf28d83aa6
 /sessiontelemetrybackend/capture-policy:
-  en: 5a52371437ac4261
-  zh: 00fdd38d2e08346e
+  en: af3fc7b7e4f29938
+  zh: cfbb9be05fabade5
 /sessiontelemetrybackend/the-backend-contract:
   en: 6d4467aeab2822be
   zh: 6a874e8014c34683

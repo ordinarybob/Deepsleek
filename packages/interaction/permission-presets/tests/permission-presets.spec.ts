@@ -524,7 +524,7 @@ describe('unreviewed Auto guard', () => {
   /** Run `probe` for a session inside an open turn. */
   async function run(ctx: Context, session: Session) {
     if (!session.snapshotEvents().some(event => event.type === 'turn/start')) session.append('turn/start', { turn: 1 })
-    const agent = { id: session.id, session, options: {} } as unknown as NonNullable<ToolExecutionInput['agent']>
+    const agent: NonNullable<ToolExecutionInput['agent']> = { id: session.id, session, options: {} } as never
     return ctx.tools.execute({
       signal: new AbortController().signal,
       callId: `guard-call-${++calls}` as ToolExecutionInput['callId'],

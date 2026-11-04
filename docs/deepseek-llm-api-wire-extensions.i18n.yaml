@@ -6,29 +6,14 @@
   en: 39729b071744e94b
   zh: f3a1913295e78b5f
 /official-deepseek-llm-api-wire-extensions/wire-namespaces-and-versioning:
-  en: 1da81051addc4b47
-  zh: 3e8d7cd3f8c1cdba
+  en: bad17110bf9538aa
+  zh: d05ed0763aa601da
 /official-deepseek-llm-api-wire-extensions/request-headers:
-  en: 740e92e903ecb594
-  zh: f934d3c9e5c56bfe
+  en: 2b02d9ffd98f72be
+  zh: c18210b59c7b12ff
 /official-deepseek-llm-api-wire-extensions/body-extension-transaction:
-  en: 48001cfd1281a23b
-  zh: d410530ae8aa2823
-/official-deepseek-llm-api-wire-extensions/dsh-plugin-packages:
-  en: f89059050613f3e8
-  zh: da5cf2a4eeb81b75
-/official-deepseek-llm-api-wire-extensions/dsh-session-log:
-  en: de1a3f2c377d74e3
-  zh: 7c803345f71117c5
-/official-deepseek-llm-api-wire-extensions/dsh-session-log/wire-session-header:
-  en: ccd8fcd773df21c4
-  zh: 7ea020068ad093ae
-/official-deepseek-llm-api-wire-extensions/dsh-session-log/canonical-event-envelopes:
-  en: 008a21df5e314154
-  zh: 8855710a37542ec5
-/official-deepseek-llm-api-wire-extensions/dsh-session-log/acceptance-watermark-and-at-least-once-delivery:
-  en: 4d84cb1e61f9cf58
-  zh: 8a63ce3069e2f0b3
+  en: 6317e2e43ad03231
+  zh: 8e63256db1f3204d
 /official-deepseek-llm-api-wire-extensions/exposure-and-receiver-requirements:
-  en: ae93d9a44245b12f
-  zh: 8b95fc66c6e653c2
+  en: f36151eb4f8b6244
+  zh: b080e320b7f707c9

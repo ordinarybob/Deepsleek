@@ -245,7 +245,7 @@ describe('Team identity and provisioning', () => {
 
   it('counts running and provisioning teammates against the limit', async () => {
     const { ctx, lead } = await setup(['hang'], { maxMembers: 1 })
-    const gate = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<undefined>()
     const startActivation = ctx.subagents.startActivation.bind(ctx.subagents)
     vi.spyOn(ctx.subagents, 'startActivation').mockImplementationOnce(async (request) => {
       await gate.promise
@@ -255,7 +255,7 @@ describe('Team identity and provisioning', () => {
     await vi.waitFor(() => { expect(durable(lead).members[0]?.phase).toBe('provisioning') })
     await expect(spawn(ctx, lead, 'waiting-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })
 
-    gate.resolve()
+    gate.resolve(undefined)
     const started = await pending
     await waitRunning(ctx, started.member.id)
     await expect(spawn(ctx, lead, 'second-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })

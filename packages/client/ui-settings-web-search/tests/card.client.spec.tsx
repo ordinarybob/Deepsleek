@@ -88,7 +88,8 @@ describe('WebSearchCard', () => {
     fireEvent.change(search, { target: { value: '' } })
     expect(actions.setProvider.mock.calls).toEqual([['searchProvider', '']])
     // The deployment names a fetch provider, so its list offers no automatic choice.
-    expect((screen.getByLabelText(en.fetchProvider) as HTMLSelectElement).options).toHaveLength(1)
+    const fetchSelect = screen.getByLabelText(en.fetchProvider) as HTMLSelectElement
+    expect(fetchSelect.options).toHaveLength(1)
   })
 
   it('shows the plain list hint without a link', () => {

@@ -2295,7 +2295,6 @@ describe('plugin registration and config', () => {
     // Registration succeeds so settings can still name an endpoint; there is no built-in one.
     await ctx.plugin(LlmDeepSeek, {})
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
-    expect(adapterOf().endpoint('deepseek-official')).toEqual({})
     const failure = { code: 'INVALID_CONFIG', message: expect.stringMatching(/^llm-deepseek: no endpoint configured; set baseURL .*DEEPSEEK_BASE_URL/u) as string }
     await expect(drain(adapterOf().stream({ provider: 'deepseek-official', model: 'm', messages: [] }))).rejects.toMatchObject(failure)
     expect(fetch).not.toHaveBeenCalled()

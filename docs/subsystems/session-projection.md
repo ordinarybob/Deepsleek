@@ -234,6 +234,19 @@ register< K extends Exclude<keyof SessionProjectionStateMap, keyof SessionProjec
 onChanged(listener: ProjectionChangeListener): () => void
 
 /**
+ * Publish one client-visible unit's view again after an input outside the
+ * Session log changed it (for example a process catalog the view reads).
+ * No event is appended and the Session sequence stays the same. Listeners
+ * receive the recomputed value at the cell's current watermark; a carrier
+ * that receives it in stream order replaces its value for that watermark.
+ * A Session whose cell was never built, or whose log is empty, has served
+ * no value yet and is skipped; an unregistered or host-only key is a no-op.
+ * @param session - the Session whose view changed.
+ * @param key - the client-visible unit key.
+ */
+republish(session: Session, key: Extract<keyof SessionProjectionMap, string>): void
+
+/**
  * Read one unit's current host state after materializing every registered
  * unit at the Session cursor. Unrelated wire views are not produced.
  * The returned value is live; callers must not mutate it.

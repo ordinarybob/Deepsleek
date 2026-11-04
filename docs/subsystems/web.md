@@ -161,6 +161,8 @@ Selection semantics (resolved at execution time, never order-dependent):
 - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
 - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
 
+The Remote namespace `web` lists the registered providers, so a settings page offers the providers this deployment actually has.
+
 ```ts cordis-catalog
 /**
  * Register a search provider. Throws {@link WebError} `WEB_DUPLICATE_PROVIDER`
@@ -179,6 +181,13 @@ registerSearchProvider(provider: WebSearchProvider): () => void
  * @returns the disposer that unregisters the provider.
  */
 registerFetchProvider(provider: WebFetchProvider): () => void
+
+/**
+ * List the registered providers of each capability with whether each can run
+ * now. Ids only: no provider option or key crosses.
+ * @returns the search and fetch providers, each list sorted by id.
+ */
+@Remote providers(): WebProviderList
 
 /**
  * Run one search through the selected provider. Resolves the provider at call

@@ -1443,7 +1443,7 @@ describe('cancellation and integration teardown', () => {
 
     const disposal = auto.dispose()
     await until(() => closing(ctx, first.session))
-    expect(() => ctx.permissionPresets.set(third, AUTO_PRESET)).toThrow(new Error('auto-review: integration is closing'))
+    expect(() => { ctx.permissionPresets.set(third, AUTO_PRESET) }).toThrow(new Error('auto-review: integration is closing'))
     expect(ctx.permissionPresets.current(first.session)).toBe(AUTO_PRESET)
     expect(ctx.permissionPresets.current(third)).toBe('workspace-write')
 

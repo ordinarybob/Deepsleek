@@ -49,7 +49,7 @@ export async function startDeepSeekApiStub(): Promise<DeepSeekApiStub> {
       globalThis.fetch = realFetch
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) => {
-        server.close(error => { if (error === undefined) resolve(); else reject(error) })
+        server.close((error) => { if (error === undefined) resolve(); else reject(error) })
       })
     },
   }
