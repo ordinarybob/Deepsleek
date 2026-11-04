@@ -3,14 +3,35 @@
   gap: 6px;
 }
 
-.toggleRow {
+.selectRow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--dsw-alias-label-primary);
+}
+
+.select {
+  height: 30px;
+  min-width: 200px;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  font: inherit;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.select:focus-visible {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+.select:disabled {
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .hint {

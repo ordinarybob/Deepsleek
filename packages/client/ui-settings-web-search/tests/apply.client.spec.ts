@@ -29,12 +29,16 @@ async function bench(served?: string[]) {
   const describeSettings = vi.fn(() => Promise.resolve(served === undefined
     ? { ok: false, error: new RemoteError('gateway/internal', 'no provider', {}) }
     : { ok: true, value: { writable: true, hasDocument: true, namespaces: served.map(ns => view(ns)) } }))
+  const providers = vi.fn(() => Promise.resolve({
+    ok: true, value: { search: [{ id: 'deepseek-official', available: true }], fetch: [{ id: 'http', available: true }] },
+  }))
   const remote = new TestRemote(ctx, {
     credentials: { describe: describeCredentials, set: vi.fn() },
     settings: { describe: describeSettings },
+    web: { providers },
   })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, describeCredentials, describeSettings, remote }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, describeCredentials, describeSettings, providers, remote }
 }
 
 /** The Plugins page's item slot, as its owner declares it. */
@@ -51,7 +55,7 @@ describe('ui-settings-web-search apply', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.credentials', 'configForms'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.credentials', 'remote.web', 'configForms'])
   })
 
   it('registers the page while the Host serves the namespace, titled in the active locale', async () => {
@@ -67,6 +71,13 @@ describe('ui-settings-web-search apply', () => {
     expect(entry.locale).toBe(NS)
     const face = (entry.inject as () => Pick<WebSearchCardFace, 'hooks'>)()
     expect(Object.keys(face.hooks)).toEqual(['webSearchCard'])
+  })
+
+  it('reads the registered providers from the web namespace', async () => {
+    const { ctx, slots, providers } = await bench(['web-search-deepseek', 'web'])
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    await vi.waitFor(() => { expect(providers).toHaveBeenCalled() })
   })
 
   it('registers nothing while the namespace is not served', async () => {

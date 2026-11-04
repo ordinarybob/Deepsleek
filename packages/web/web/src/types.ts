@@ -119,6 +119,22 @@ export interface WebFetchProvider {
   fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult>
 }
 
+/** One registered provider, as a settings page lists it. */
+export interface WebProviderInfo {
+  /** Registry id: the value `searchProvider` or `fetchProvider` selects. */
+  readonly id: string
+  /** Whether the provider can run now (`available()`); a provider without its key cannot. */
+  readonly available: boolean
+}
+
+/** The providers registered for each capability, each list sorted by id. */
+export interface WebProviderList {
+  /** Registered search providers. */
+  readonly search: readonly WebProviderInfo[]
+  /** Registered fetch providers. */
+  readonly fetch: readonly WebProviderInfo[]
+}
+
 /**
  * Typed web error with a machine-routable, open-string `code` and chained `cause`.
  * Consumers must tolerate provider-specific codes. Shared codes cover unavailable,

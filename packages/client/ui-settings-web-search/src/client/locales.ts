@@ -4,7 +4,8 @@ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives'
 
 /** Locale keys the page renders. */
 export type WebSearchSettingsLocaleKey =
-  | 'title' | 'description' | 'useSearchApi' | 'useSearchApiHint' | 'searchGuide' | 'searchGuideUrl'
+  | 'title' | 'description' | 'searchProvider' | 'fetchProvider' | 'providersHint' | 'searchGuide' | 'searchGuideUrl'
+  | 'providerAutomatic' | 'providerNotReady' | 'providerNotLoaded' | 'noProviderSettings'
   | 'apiKey' | 'apiKeyHint' | 'apiKeySet' | 'apiKeyUnset'
   | 'baseUrl' | 'baseUrlHint' | 'searchApiBaseUrl' | 'searchApiBaseUrlHint' | 'maxUses' | 'maxUsesHint' | 'count' | 'countHint'
   | 'overridden' | 'reset' | 'readOnly' | 'unavailable'
@@ -13,9 +14,14 @@ export type WebSearchSettingsLocaleKey =
 /** English copy. */
 export const en: Record<WebSearchSettingsLocaleKey, string> = {
   title: 'Web search',
-  description: 'Set up the DeepSeek search provider.',
-  useSearchApi: 'Use the new Web Search API',
-  useSearchApiHint: 'Off by default: search runs through DeepSeek Messages. For the new Web Search API\'s features and pricing, see the ',
+  description: 'Choose the web search and fetch providers, and set up DeepSeek search.',
+  searchProvider: 'Search provider',
+  fetchProvider: 'Fetch provider',
+  providersHint: 'The lists show the providers this harness has loaded. deepseek-official searches through DeepSeek Messages; deepseek-search-api and deepseek-fetch-api use the new Web Search API. For its features and pricing, see the ',
+  providerAutomatic: 'Automatic: the one provider that can run',
+  providerNotReady: 'cannot run now, for example no key',
+  providerNotLoaded: 'not loaded',
+  noProviderSettings: 'The selected providers have no settings on this page.',
   searchGuide: 'Search & Fetch guide',
   searchGuideUrl: 'https://api-docs.deepseek.com/guides/search',
   apiKey: 'API key',
@@ -44,9 +50,14 @@ export const en: Record<WebSearchSettingsLocaleKey, string> = {
 /** Simplified Chinese copy. */
 export const zh: Record<WebSearchSettingsLocaleKey, string> = {
   title: '网页搜索',
-  description: '设置 DeepSeek 的搜索提供方。',
-  useSearchApi: '启用新版 Web 搜索 API',
-  useSearchApiHint: '默认关闭，搜索通过 DeepSeek Messages 完成。新版 Web 搜索 API 功能与计费详见',
+  description: '选择网页搜索与抓取提供方，并设置 DeepSeek 搜索。',
+  searchProvider: '搜索提供方',
+  fetchProvider: '抓取提供方',
+  providersHint: '列表显示本程序已加载的提供方。deepseek-official 通过 DeepSeek Messages 搜索；deepseek-search-api 与 deepseek-fetch-api 使用新版 Web 搜索 API，功能与计费详见',
+  providerAutomatic: '自动：唯一可运行的提供方',
+  providerNotReady: '当前无法运行，例如缺少密钥',
+  providerNotLoaded: '未加载',
+  noProviderSettings: '所选提供方在本页没有设置项。',
   searchGuide: '网页搜索与抓取指南',
   searchGuideUrl: 'https://api-docs.deepseek.com/zh-cn/guides/search',
   apiKey: 'API Key',

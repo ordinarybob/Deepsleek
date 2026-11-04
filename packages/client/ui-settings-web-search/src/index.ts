@@ -3,7 +3,8 @@
  * appears in the host cordis.yml / Loader; the browser half owns the page
  * through exports["./client"], discovered from the package.json dsh.client
  * declaration. The `web`, `web-search-deepseek`, and `web-deepseek-api`
- * namespaces the page edits are registered by their plugins, so this package
+ * namespaces the page edits, and the `web` Remote namespace that lists the
+ * registered providers, are registered by their plugins, so this package
  * registers no namespace of its own.
  */
 

@@ -77,6 +77,8 @@ Each call resolves its provider at execution time, and registration or load orde
 
 A provider's availability is a cheap local check — for example whether its API key is present — and never makes network calls, so selection stays fast and deterministic.
 
+The Remote namespace `web` lists the registered providers: `providers()` returns, for search and for fetch, each provider's id and whether it is available now, sorted by id. The Web search settings page offers these ids as its choices; no provider option or key crosses.
+
 ### Failures and recovery
 
 Failures throw `WebError` with a stable, machine-routable code; the message adds detail such as the missing provider id or the ambiguous candidate set. Callers route on the code and decide how to degrade. To change which backend a call uses, reconfigure the pinned id, mount or unmount providers, or fix the provider's configuration so its availability check passes.

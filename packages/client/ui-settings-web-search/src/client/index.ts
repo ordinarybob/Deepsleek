@@ -1,12 +1,12 @@
 /**
- * The web-search settings page, browser half: the switch between DeepSeek
- * Messages search and the Search and Fetch APIs, which writes the `web`
- * provider selection, and the selected API's key, endpoint, and per-search
- * limit over the `web-search-deepseek` or `web-deepseek-api` namespace. The
- * page registers into the Plugins page's `plugins.item` slot while the Host
- * serves `web-search-deepseek`, so a deployment without that provider shows no
- * trace of it; the switch appears only while the Host also serves `web` and
- * `web-deepseek-api`.
+ * The web-search settings page, browser half: the search and fetch provider
+ * lists, which offer the providers the Host has registered (the `web` Remote
+ * namespace) and write the `web` provider selection, and the selected DeepSeek
+ * API's key, endpoint, and per-search limit over the `web-search-deepseek` or
+ * `web-deepseek-api` namespace. The page registers into the Plugins page's
+ * `plugins.item` slot while the Host serves `web-search-deepseek`, so a
+ * deployment without that provider shows no trace of it; the lists appear
+ * only while the Host also serves `web`.
  */
 
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -26,7 +26,8 @@ import { en, zh, type WebSearchSettingsLocaleKey } from './locales.ts'
 
 export type { WebSearchCardProps } from './WebSearchCard.tsx'
 export type {
-  WebApiSettings, WebProviderSelection, WebSearchCardFace, WebSearchCardScopes, WebSearchCardState, WebSearchSettings,
+  WebApiSettings, WebProviderChoice, WebProviderField, WebProviderOption, WebProviderSelection, WebSearchCardFace,
+  WebSearchCardScopes, WebSearchCardState, WebSearchSection, WebSearchSettings,
 } from './web-search-card-controller.ts'
 export type { WebSearchSettingsLocaleKey } from './locales.ts'
 
@@ -41,7 +42,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 export const NS = 'settings.webSearch'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'configForms']
+export const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'remote.web', 'configForms']
 
 /**
  * Mount the web-search settings page while the Host serves its namespace.

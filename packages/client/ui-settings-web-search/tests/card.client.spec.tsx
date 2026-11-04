@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The web-search page as the Plugins page renders it: its API switch, key control, two fields, and their resets. */
+/** The web-search page as the Plugins page renders it: its provider lists, key control, two fields, and their resets. */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SettingsFieldState, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
 import { WebSearchCard, type WebSearchCardProps } from '../src/client/WebSearchCard.tsx'
-import type { WebSearchCardState } from '../src/client/web-search-card-controller.ts'
+import type { WebProviderChoice, WebSearchCardState } from '../src/client/web-search-card-controller.ts'
 import { en, zh } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -25,23 +25,46 @@ const endpoints = {
   api: field('https://api.deepseek.com/v1/tools'),
 }
 
+/** The lists a desktop Host offers, with Exa loaded but given no key. */
+function searchChoice(value = 'deepseek-official'): WebProviderChoice {
+  return {
+    value,
+    overridden: value !== 'deepseek-official',
+    options: [
+      { id: 'deepseek-official', status: 'ready' }, { id: 'deepseek-search-api', status: 'ready' }, { id: 'exa', status: 'not-ready' },
+    ],
+  }
+}
+
+const fetchChoice: WebProviderChoice = {
+  value: 'http', overridden: false, options: [{ id: 'deepseek-fetch-api', status: 'ready' }, { id: 'http', status: 'ready' }],
+}
+
 function cardActions() {
-  return { edit: vi.fn(), resetField: vi.fn(), setSearchApi: vi.fn(), save: vi.fn(), discard: vi.fn() }
+  return { edit: vi.fn(), resetField: vi.fn(), setProvider: vi.fn(), save: vi.fn(), discard: vi.fn() }
+}
+
+function cardState(state: Partial<WebSearchCardState> = {}): WebSearchCardState {
+  return {
+    ...settled,
+    providersAvailable: true,
+    providersBlocked: state.invalid === true || state.failed === true,
+    searchProvider: searchChoice(),
+    fetchProvider: fetchChoice,
+    section: 'messages',
+    baseURL: state.section === 'api' ? endpoints.api : endpoints.messages,
+    maxUses: field('5'),
+    count: field('10'),
+    apiKey: field(''),
+    apiKeyConfigured: false,
+    apiKeyWritable: true,
+    ...state,
+  }
 }
 
 describe('WebSearchCard', () => {
   function renderWebSearch(state: Partial<WebSearchCardState> = {}) {
-    const store = createSnapshotStore<WebSearchCardState>({
-      ...settled,
-      apiSwitchAvailable: true,
-      apiSwitchBlocked: state.invalid === true || state.failed === true,
-      baseURL: state.useSearchApi === true ? endpoints.api : endpoints.messages, useSearchApi: false, maxUses: field('5'),
-      count: field('10'),
-      apiKey: field(''),
-      apiKeyConfigured: false,
-      apiKeyWritable: true,
-      ...state,
-    })
+    const store = createSnapshotStore<WebSearchCardState>(cardState(state))
     const actions = cardActions()
     const props = { ...actions, view: 'page', t, useWebSearchCard: bindSnapshotSelector(store) } as WebSearchCardProps
     render(<WebSearchCard {...props} />)
@@ -49,10 +72,7 @@ describe('WebSearchCard', () => {
   }
 
   it('renders its one-liner alone in the summary view', () => {
-    const store = createSnapshotStore<WebSearchCardState>({
-      ...settled, baseURL: endpoints.messages, apiSwitchAvailable: true, apiSwitchBlocked: false, useSearchApi: false,
-      maxUses: field('5'), count: field('10'), apiKey: field(''), apiKeyConfigured: false, apiKeyWritable: true,
-    })
+    const store = createSnapshotStore<WebSearchCardState>(cardState())
     const props = { ...cardActions(), view: 'summary', t, useWebSearchCard: bindSnapshotSelector(store) } as WebSearchCardProps
     render(<WebSearchCard {...props} />)
 
@@ -73,7 +93,7 @@ describe('WebSearchCard', () => {
     const key = screen.getByLabelText(en.apiKey)
     expect(key).toHaveProperty('disabled', false)
     expect(screen.getByLabelText(en.baseUrl)).toHaveProperty('disabled', true)
-    expect(screen.getByRole('switch', { name: en.useSearchApi })).toHaveProperty('disabled', true)
+    expect(screen.getByLabelText(en.searchProvider)).toHaveProperty('disabled', true)
 
     fireEvent.change(key, { target: { value: 'ds-secret' } })
 
@@ -107,11 +127,12 @@ describe('WebSearchCard', () => {
     ])
     expect(actions.resetField.mock.calls).toEqual([['baseURL'], ['maxUses']])
   })
+
   it.each([
-    [false, en.baseUrl, ''],
-    [true, en.searchApiBaseUrl, 'https://api.deepseek.com/v1/tools'],
-  ])('shows the selected API endpoint with the Search API %s and offers no reset before an override', (searchApi, label, value) => {
-    const actions = renderWebSearch({ useSearchApi: searchApi })
+    ['messages', en.baseUrl, ''],
+    ['api', en.searchApiBaseUrl, 'https://api.deepseek.com/v1/tools'],
+  ] as const)('shows the %s endpoint and offers no reset before an override', (section, label, value) => {
+    const actions = renderWebSearch({ section })
     const input = screen.getByLabelText(label)
     expect(input).toHaveProperty('value', value)
     expect(screen.queryByText(en.overridden)).toBeNull()
@@ -120,52 +141,73 @@ describe('WebSearchCard', () => {
     expect(actions.edit).toHaveBeenCalledWith('baseURL', 'https://custom.test')
   })
 
-  it('defaults the feature off and stages enabling it', () => {
-    const actions = renderWebSearch()
-    const toggle = screen.getByRole('switch', { name: en.useSearchApi })
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(screen.getByLabelText(en.maxUses)).toBeTruthy()
-    expect(screen.getByText(en.baseUrlHint)).toBeTruthy()
-    expect(screen.queryByText(en.searchApiBaseUrlHint)).toBeNull()
-    expect(zh.useSearchApi).toBe('启用新版 Web 搜索 API')
-    fireEvent.click(toggle)
-    expect(actions.setSearchApi).toHaveBeenCalledWith(true)
+  it('lists the registered providers, marks the ones that cannot run, and stages a choice', () => {
+    const actions = renderWebSearch({
+      fetchProvider: { ...fetchChoice, value: 'brave-fetch', options: [...fetchChoice.options, { id: 'brave-fetch', status: 'not-loaded' }] },
+    })
+    const search = screen.getByLabelText(en.searchProvider) as HTMLSelectElement
+    expect(search.value).toBe('deepseek-official')
+    expect([...search.options].map(option => option.textContent))
+      .toEqual(['deepseek-official', 'deepseek-search-api', `exa (${en.providerNotReady})`])
+    const fetch = screen.getByLabelText(en.fetchProvider) as HTMLSelectElement
+    expect([...fetch.options].map(option => option.textContent))
+      .toEqual(['deepseek-fetch-api', 'http', `brave-fetch (${en.providerNotLoaded})`])
+    fireEvent.change(search, { target: { value: 'exa' } })
+    fireEvent.change(fetch, { target: { value: 'http' } })
+    expect(actions.setProvider.mock.calls).toEqual([['searchProvider', 'exa'], ['fetchProvider', 'http']])
     expect(actions.save).not.toHaveBeenCalled()
+    expect(zh.searchProvider).toBe('搜索提供方')
   })
 
-  it('links the switch hint to the localized search and fetch guide', () => {
+  it('offers the automatic choice only while no layer names a provider', () => {
+    renderWebSearch({ searchProvider: { ...searchChoice(), value: '' } })
+    const search = screen.getByLabelText(en.searchProvider) as HTMLSelectElement
+    expect(search.value).toBe('')
+    expect(search.options[0]?.textContent).toBe(en.providerAutomatic)
+    expect((screen.getByLabelText(en.fetchProvider) as HTMLSelectElement).options).toHaveLength(2)
+  })
+
+  it('shows no DeepSeek field for a provider of another vendor', () => {
+    renderWebSearch({ section: 'none', searchProvider: searchChoice('exa') })
+    expect(screen.getByText(en.noProviderSettings)).toBeTruthy()
+    expect(screen.queryByLabelText(en.apiKey)).toBeNull()
+    expect(screen.queryByLabelText(en.baseUrl)).toBeNull()
+    expect(screen.queryByLabelText(en.maxUses)).toBeNull()
+  })
+
+  it('links the list hint to the localized search and fetch guide', () => {
     renderWebSearch()
     const guide = screen.getByRole('link', { name: en.searchGuide })
     expect(guide).toHaveProperty('href', en.searchGuideUrl)
     expect(guide.getAttribute('target')).toBe('_blank')
     expect(guide.getAttribute('rel')).toBe('noopener noreferrer')
-    expect(guide.parentElement?.textContent).toBe(`${en.useSearchApiHint}${en.searchGuide}`)
-    expect(`${zh.useSearchApiHint}${zh.searchGuide}`).toBe('默认关闭，搜索通过 DeepSeek Messages 完成。新版 Web 搜索 API 功能与计费详见网页搜索与抓取指南')
+    expect(guide.parentElement?.textContent).toBe(`${en.providersHint}${en.searchGuide}`)
     expect(zh.searchGuideUrl).toBe('https://api-docs.deepseek.com/zh-cn/guides/search')
   })
 
-  it('omits the switch while the Host serves no Search and Fetch API section', () => {
-    renderWebSearch({ apiSwitchAvailable: false })
-    expect(screen.queryByRole('switch', { name: en.useSearchApi })).toBeNull()
+  it('omits the lists while the Host serves no provider selection', () => {
+    renderWebSearch({ providersAvailable: false })
+    expect(screen.queryByLabelText(en.searchProvider)).toBeNull()
     expect(screen.queryByRole('link', { name: en.searchGuide })).toBeNull()
     expect(screen.getByLabelText(en.maxUses)).toBeTruthy()
   })
 
-  it.each([{ invalid: true }, { failed: true }, { saving: true }])('keeps invalid or unsaved failures visible while the switch is locked: %j', (state) => {
+  it.each([{ invalid: true }, { failed: true }, { saving: true }])('keeps invalid or unsaved failures visible while the lists are locked: %j', (state) => {
     renderWebSearch(state)
-    expect(screen.getByRole('switch', { name: en.useSearchApi })).toHaveProperty('disabled', true)
+    expect(screen.getByLabelText(en.searchProvider)).toHaveProperty('disabled', true)
+    expect(screen.getByLabelText(en.fetchProvider)).toHaveProperty('disabled', true)
     expect(screen.getByLabelText(en.maxUses)).toBeTruthy()
   })
 
   it('explains the supported result count and blocks saving an invalid draft', () => {
-    renderWebSearch({ useSearchApi: true, count: field('51', { invalid: true }), invalid: true, dirty: true })
+    renderWebSearch({ section: 'api', count: field('51', { invalid: true }), invalid: true, dirty: true })
     expect(screen.getByText(en.invalidCount)).toBeTruthy()
     expect(screen.getByLabelText(en.count).getAttribute('aria-invalid')).toBe('true')
     expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
   })
 
-  it('edits the Search API endpoint and result count in Search API mode', () => {
-    const actions = renderWebSearch({ useSearchApi: true, count: field('20', { overridden: true }) })
+  it('edits the Search API endpoint and result count while the Search API is selected', () => {
+    const actions = renderWebSearch({ section: 'api', searchProvider: searchChoice('deepseek-search-api'), count: field('20', { overridden: true }) })
     expect(screen.queryByLabelText(en.maxUses)).toBeNull()
     expect(screen.getByLabelText(en.count)).toHaveProperty('value', '20')
     expect(screen.getByText(en.countHint)).toBeTruthy()
@@ -175,9 +217,9 @@ describe('WebSearchCard', () => {
     fireEvent.change(screen.getByLabelText(en.searchApiBaseUrl), { target: { value: 'https://other.test' } })
     fireEvent.change(screen.getByLabelText(en.count), { target: { value: '30' } })
     fireEvent.click(screen.getByRole('button', { name: en.reset }))
-    fireEvent.click(screen.getByRole('switch', { name: en.useSearchApi }))
+    fireEvent.change(screen.getByLabelText(en.searchProvider), { target: { value: 'deepseek-official' } })
     expect(actions.edit.mock.calls).toEqual([['baseURL', 'https://other.test'], ['count', '30']])
     expect(actions.resetField.mock.calls).toEqual([['count']])
-    expect(actions.setSearchApi).toHaveBeenCalledWith(false)
+    expect(actions.setProvider).toHaveBeenCalledWith('searchProvider', 'deepseek-official')
   })
 })

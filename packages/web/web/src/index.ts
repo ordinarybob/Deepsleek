@@ -6,12 +6,15 @@
  * @module @deepseek-ai/dsh-web
  */
 
-import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebProviderInfo,
+  WebProviderList,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
@@ -26,6 +29,8 @@ export type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebProviderInfo,
+  WebProviderList,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
@@ -72,8 +77,11 @@ export interface WebRuntimeConfig {
  * - No id configured, exactly one registered usable provider → that provider.
  * - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
  * - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
+ *
+ * The Remote namespace `web` lists the registered providers, so a settings page
+ * offers the providers this deployment actually has.
  */
-export class WebRuntime extends Service {
+export class WebRuntime extends TypertRemoteService {
   /**
    * Provider selection config. Operational env overrides feed the SAME fields:
    * `$DSH_WEB_SEARCH_PROVIDER` / `$DSH_WEB_FETCH_PROVIDER` are equivalent to
@@ -128,6 +136,16 @@ export class WebRuntime extends Service {
     // ctx.effect's disposer returns Promise<void>; our disposer API is
     // synchronous fire-and-forget — discard the (always-resolved) promise.
     return () => void dispose()
+  }
+
+  /**
+   * List the registered providers of each capability with whether each can run
+   * now. Ids only: no provider option or key crosses.
+   * @returns the search and fetch providers, each list sorted by id.
+   */
+  @Remote
+  providers(): WebProviderList {
+    return { search: listProviders(this.searchProviders), fetch: listProviders(this.fetchProviders) }
   }
 
   /**
@@ -195,6 +213,13 @@ function resolveProvider<P extends ResolvableProvider>(selection: Selection<P>):
     throw new WebError(`multiple usable web providers are registered (${ids}); configure one explicitly`, 'WEB_PROVIDER_AMBIGUOUS')
   }
   return single
+}
+
+/** The registered providers of one capability, sorted by id. */
+function listProviders(providers: ReadonlyMap<string, ResolvableProvider>): WebProviderInfo[] {
+  return [...providers.values()]
+    .map(provider => ({ id: provider.id, available: provider.available() }))
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
 /** Enforce `maxResults` on a search result: truncate `sources[]` and flag it. */

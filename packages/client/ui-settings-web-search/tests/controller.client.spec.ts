@@ -33,13 +33,27 @@ function ctxWith(namespaces: object) {
   return { remote: namespaces } as never
 }
 
+/** The providers a desktop Host registers, with Exa loaded but given no key. */
+const REGISTERED = {
+  search: [
+    { id: 'deepseek-official', available: true }, { id: 'deepseek-search-api', available: true }, { id: 'exa', available: false },
+  ],
+  fetch: [{ id: 'deepseek-fetch-api', available: true }, { id: 'http', available: true }],
+}
+
+/** The `web` namespace, answering with the given lists. */
+function webApi(lists: typeof REGISTERED = REGISTERED) {
+  return { providers: vi.fn(() => Promise.resolve({ ok: true as const, value: lists })) }
+}
+
 function credentialsApi(configured: boolean) {
   const describe = vi.fn((refs: readonly string[]) => Promise.resolve({
     ok: true as const,
     value: Object.fromEntries(refs.map(ref => [ref, { configured, writable: true }])),
   }))
   const set = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
-  return { ctx: ctxWith({ credentials: { describe, set } }), describe, set }
+  const web = webApi()
+  return { ctx: ctxWith({ credentials: { describe, set }, web }), describe, set, web }
 }
 
 /** Shipped composition: Messages search with local HTTP fetch. */
@@ -134,7 +148,7 @@ describe('WebSearchCardController credential', () => {
     b.messages.publish({ value: { apiKeyEnv: 'MESSAGES_KEY' } })
     b.api.publish({ value: { apiKeyEnv: 'API_KEY', count: 10 } })
     await vi.waitFor(() => { expect(b.credentials.describe).toHaveBeenLastCalledWith(['MESSAGES_KEY']) })
-    b.face.setSearchApi(true)
+    b.face.setProvider('searchProvider', 'deepseek-search-api')
     await vi.waitFor(() => { expect(b.credentials.describe).toHaveBeenLastCalledWith(['API_KEY']) })
     b.face.edit('apiKey', 'ds-secret')
     b.face.save()
@@ -147,7 +161,7 @@ describe('WebSearchCardController credential', () => {
     serve(b)
     b.face.edit('apiKey', 'ds-secret')
     b.face.save()
-    await vi.waitFor(() => { expect(b.state()).toMatchObject({ failed: true, dirty: true, apiSwitchBlocked: true }) })
+    await vi.waitFor(() => { expect(b.state()).toMatchObject({ failed: true, dirty: true, providersBlocked: true }) })
     b.controller.dispose()
   })
 
@@ -158,7 +172,7 @@ describe('WebSearchCardController credential', () => {
     })
     const describe = vi.fn(refusal)
     const set = vi.fn(refusal)
-    const b = bench({ ctx: ctxWith({ credentials: { describe, set } }) })
+    const b = bench({ ctx: ctxWith({ credentials: { describe, set }, web: webApi() }) })
     await vi.waitFor(() => { expect(describe).toHaveBeenCalled() })
     serve(b)
     b.face.edit('apiKey', 'ds-secret')
@@ -172,7 +186,7 @@ describe('WebSearchCardController credential', () => {
     type Answer = { ok: true; value: Record<string, { configured: boolean; writable: boolean }> }
     let answer: (value: Answer) => void = () => {}
     const describe = vi.fn(() => new Promise<Answer>((resolve) => { answer = resolve }))
-    const b = bench({ ctx: ctxWith({ credentials: { describe, set: vi.fn() } }) })
+    const b = bench({ ctx: ctxWith({ credentials: { describe, set: vi.fn() }, web: webApi() }) })
     serve(b)
     b.messages.publish({ value: { apiKeyEnv: 'RENAMED_KEY' } })
     answer({ ok: true, value: { DEEPSEEK_API_KEY: { configured: true, writable: true } } })
@@ -222,14 +236,14 @@ describe('WebSearchCardController sections', () => {
     expect(b.state().baseURL).toMatchObject({ text: composed, overridden: false })
   }
 
-  it('edits the Messages endpoint while the switch is off', async () => {
+  it('edits the Messages endpoint while Messages search is selected', async () => {
     const b = bench({ accept: true })
     serve(b)
     try { await endpointRoundTrip(b, b.messages, '') } finally { b.controller.dispose() }
     expect(b.api.mutate).not.toHaveBeenCalled()
   })
 
-  it('edits the Search / Fetch API endpoint while the switch is on', async () => {
+  it('edits the Search / Fetch API endpoint while the Search API is selected', async () => {
     const b = bench({ accept: true })
     serve(b, { value: { searchProvider: 'deepseek-search-api' } })
     const composed = { count: 10, baseURL: 'https://api.deepseek.com/v1/tools' }
@@ -242,7 +256,7 @@ describe('WebSearchCardController sections', () => {
     const b = bench()
     serve(b, { value: { searchProvider: 'deepseek-search-api' } })
     b.face.edit('count', text)
-    expect(b.state()).toMatchObject({ invalid: true, apiSwitchBlocked: true, count: { text, invalid: true } })
+    expect(b.state()).toMatchObject({ invalid: true, providersBlocked: true, count: { text, invalid: true } })
     b.face.save()
     expect(b.api.mutate).not.toHaveBeenCalled()
     b.controller.dispose()
@@ -264,34 +278,98 @@ describe('WebSearchCardController sections', () => {
   })
 })
 
-describe('WebSearchCardController API switch', () => {
-  it('stages both provider selections, discards them, and clears them back to the shipped defaults', async () => {
+describe('WebSearchCardController provider lists', () => {
+  it('lists the registered providers, marks one that cannot run, and keeps a configured one the Host lacks', async () => {
+    const b = bench()
+    serve(b, { value: { searchProvider: 'deepseek-official', fetchProvider: 'brave-fetch' } })
+    await vi.waitFor(() => { expect(b.state().searchProvider.options).toHaveLength(3) })
+    expect(b.state()).toMatchObject({
+      providersAvailable: true,
+      searchProvider: {
+        value: 'deepseek-official',
+        options: [
+          { id: 'deepseek-official', status: 'ready' }, { id: 'deepseek-search-api', status: 'ready' }, { id: 'exa', status: 'not-ready' },
+        ],
+      },
+      fetchProvider: {
+        value: 'brave-fetch',
+        options: [{ id: 'deepseek-fetch-api', status: 'ready' }, { id: 'http', status: 'ready' }, { id: 'brave-fetch', status: 'not-loaded' }],
+      },
+    })
+    b.controller.dispose()
+  })
+
+  it('shows only the configured providers when the Host list cannot be read', async () => {
+    const providers = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'no provider', {}) }))
+    const credentials = { describe: vi.fn(() => Promise.resolve({ ok: true as const, value: {} })), set: vi.fn() }
+    const b = bench({ ctx: ctxWith({ credentials, web: { providers } }) })
+    serve(b)
+    await vi.waitFor(() => { expect(providers).toHaveBeenCalled() })
+    await Promise.resolve()
+    expect(b.state().searchProvider.options).toEqual([{ id: 'deepseek-official', status: 'unknown' }])
+    expect(b.state().fetchProvider.options).toEqual([{ id: 'http', status: 'unknown' }])
+    b.controller.dispose()
+  })
+
+  it('reads the list again when the page opens', async () => {
+    const b = bench()
+    serve(b)
+    await vi.waitFor(() => { expect(b.credentials.web.providers).toHaveBeenCalled() })
+    const before = b.credentials.web.providers.mock.calls.length
+    b.controller.inject()
+    expect(b.credentials.web.providers.mock.calls.length).toBe(before + 1)
+    b.controller.dispose()
+  })
+
+  it('saves Exa search with HTTP fetch, shows no DeepSeek field for it, and clears back to the shipped default', async () => {
+    const b = bench({ accept: true })
+    serve(b)
+    expect(b.state().section).toBe('messages')
+    b.face.setProvider('searchProvider', 'exa')
+    expect(b.state()).toMatchObject({ section: 'none', dirty: true, searchProvider: { value: 'exa', overridden: true } })
+    b.face.save()
+    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+    // Only the field that changed is written; the fetch provider keeps its value.
+    expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['searchProvider'], value: 'exa' }], undefined)
+    expect(b.state()).toMatchObject({ searchProvider: { value: 'exa' }, fetchProvider: { value: 'http' } })
+    b.face.setProvider('searchProvider', 'deepseek-official')
+    b.face.save()
+    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+    expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'unset', path: ['searchProvider'] }], undefined)
+    expect(b.state()).toMatchObject({ section: 'messages', searchProvider: { value: 'deepseek-official', overridden: false } })
+    b.controller.dispose()
+  })
+
+  it('stages the Search and Fetch APIs, discards them, and clears them back to the shipped defaults', async () => {
     const b = bench({ accept: true })
     serve(b)
     b.messages.publish({ value: { baseURL: 'https://messages.test/v1', maxUses: 5 }, user: { baseURL: 'https://messages.test/v1' } })
     const state = b.state
-    expect(state()).toMatchObject({ apiSwitchAvailable: true, useSearchApi: false })
-    b.face.setSearchApi(true)
-    expect(state()).toMatchObject({ useSearchApi: true, dirty: true, baseURL: { text: '' } })
+    expect(state()).toMatchObject({ providersAvailable: true, section: 'messages' })
+    b.face.setProvider('searchProvider', 'deepseek-search-api')
+    b.face.setProvider('fetchProvider', 'deepseek-fetch-api')
+    expect(state()).toMatchObject({ section: 'api', dirty: true, baseURL: { text: '' } })
     expect(b.web.mutate).not.toHaveBeenCalled()
     b.face.discard()
-    expect(state().useSearchApi).toBe(false)
-    b.face.setSearchApi(true)
+    expect(state().section).toBe('messages')
+    b.face.setProvider('searchProvider', 'deepseek-search-api')
+    b.face.setProvider('fetchProvider', 'deepseek-fetch-api')
     b.face.save()
     await vi.waitFor(() => { expect(state().dirty).toBe(false) })
     expect(b.web.mutate).toHaveBeenLastCalledWith([
       { op: 'set', path: ['searchProvider'], value: 'deepseek-search-api' },
       { op: 'set', path: ['fetchProvider'], value: 'deepseek-fetch-api' },
     ], undefined)
-    expect(state().useSearchApi).toBe(true)
-    b.face.setSearchApi(false)
+    expect(state().section).toBe('api')
+    b.face.setProvider('searchProvider', 'deepseek-official')
+    b.face.setProvider('fetchProvider', 'http')
     b.face.save()
     await vi.waitFor(() => { expect(state().dirty).toBe(false) })
     expect(b.web.mutate).toHaveBeenLastCalledWith([
       { op: 'unset', path: ['searchProvider'] },
       { op: 'unset', path: ['fetchProvider'] },
     ], undefined)
-    expect(state()).toMatchObject({ useSearchApi: false, baseURL: { text: 'https://messages.test/v1' } })
+    expect(state()).toMatchObject({ section: 'messages', baseURL: { text: 'https://messages.test/v1' } })
     expect(b.messages.mutate).not.toHaveBeenCalled()
     b.controller.dispose()
   })
@@ -300,20 +378,14 @@ describe('WebSearchCardController API switch', () => {
     const api = { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' }
     const b = bench({ accept: true })
     serve(b, { value: api, base: api })
-    expect(b.state().useSearchApi).toBe(true)
-    b.face.setSearchApi(false)
+    expect(b.state().section).toBe('api')
+    b.face.setProvider('searchProvider', 'deepseek-official')
+    b.face.setProvider('fetchProvider', 'http')
     b.face.save()
     await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
     expect(b.web.mutate).toHaveBeenLastCalledWith([
       { op: 'set', path: ['searchProvider'], value: 'deepseek-official' },
       { op: 'set', path: ['fetchProvider'], value: 'http' },
-    ], undefined)
-    b.face.setSearchApi(true)
-    b.face.save()
-    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
-    expect(b.web.mutate).toHaveBeenLastCalledWith([
-      { op: 'unset', path: ['searchProvider'] },
-      { op: 'unset', path: ['fetchProvider'] },
     ], undefined)
     b.controller.dispose()
   })
@@ -326,7 +398,7 @@ describe('WebSearchCardController API switch', () => {
       const accept = host.mutate.getMockImplementation()!
       host.mutate.mockImplementation((ops, revision) => { order.push(name); return accept(ops, revision) })
     }
-    b.face.setSearchApi(true)
+    b.face.setProvider('searchProvider', 'deepseek-search-api')
     b.face.edit('baseURL', 'https://search-api.test/v1/tools')
     b.face.save()
     await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
@@ -338,33 +410,41 @@ describe('WebSearchCardController API switch', () => {
     const b = bench({ accept: true })
     serve(b)
     b.api.mutate.mockImplementation(() => Promise.resolve(false))
-    b.face.setSearchApi(true)
+    b.face.setProvider('searchProvider', 'deepseek-search-api')
     b.face.edit('count', '20')
     b.face.save()
     await vi.waitFor(() => { expect(b.state().failed).toBe(true) })
     expect(b.web.mutate).not.toHaveBeenCalled()
-    expect(b.state()).toMatchObject({ useSearchApi: true, dirty: true, apiSwitchBlocked: true })
+    expect(b.state()).toMatchObject({ section: 'api', dirty: true, providersBlocked: true })
     b.controller.dispose()
   })
 
-  it('locks the API switch while an invalid edit is staged', () => {
+  it('locks the provider lists while an invalid edit is staged', () => {
     const b = bench()
     serve(b)
-    expect(b.state().apiSwitchBlocked).toBe(false)
+    expect(b.state().providersBlocked).toBe(false)
     b.face.edit('maxUses', 'many')
-    expect(b.state()).toMatchObject({ invalid: true, apiSwitchBlocked: true })
+    expect(b.state()).toMatchObject({ invalid: true, providersBlocked: true })
     b.face.save()
     expect(b.messages.mutate).not.toHaveBeenCalled()
     b.face.discard()
-    expect(b.state().apiSwitchBlocked).toBe(false)
+    expect(b.state().providersBlocked).toBe(false)
     b.controller.dispose()
   })
 
-  it.each(['web', 'api'] as const)('hides the switch and shows Messages settings while %s is not served', (missing) => {
+  it('hides the lists and shows Messages settings while web is not served', () => {
     const b = bench()
     serve(b, { value: { searchProvider: 'deepseek-search-api' } })
-    b[missing].publish({ status: 'unavailable' })
-    expect(b.state()).toMatchObject({ available: true, apiSwitchAvailable: false, useSearchApi: false })
+    b.web.publish({ status: 'unavailable' })
+    expect(b.state()).toMatchObject({ available: true, providersAvailable: false, section: 'messages' })
+    b.controller.dispose()
+  })
+
+  it('shows no DeepSeek field for the Search API while its section is not served', () => {
+    const b = bench()
+    serve(b, { value: { searchProvider: 'deepseek-search-api' } })
+    b.api.publish({ status: 'unavailable' })
+    expect(b.state()).toMatchObject({ available: true, providersAvailable: true, section: 'none' })
     b.controller.dispose()
   })
 

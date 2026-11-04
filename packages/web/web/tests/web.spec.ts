@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import WebRuntime, {
   WebError,
@@ -211,6 +211,26 @@ describe('WebError', () => {
     const error = new WebError('boom', 'WEB_INVALID_URL')
     expect(error.code).toBe('WEB_INVALID_URL')
     expect(error.name).toBe('WebError')
+  })
+})
+
+describe('WebRuntime provider list', () => {
+  it('lists each capability\'s registered providers by id, with whether each can run, and drops a disposed one', async () => {
+    const { web } = await mountWeb({ searchProvider: 'exa' })
+    web.registerSearchProvider(makeSearchProvider('exa', unavailable, () => Promise.resolve(searchResult('exa'))))
+    const official = web.registerSearchProvider(makeSearchProvider('deepseek-official', available, () => Promise.resolve(searchResult('d'))))
+    web.registerFetchProvider(makeFetchProvider('http', available, fetchResult('http')))
+    expect(web.providers()).toEqual({
+      search: [{ id: 'deepseek-official', available: true }, { id: 'exa', available: false }],
+      fetch: [{ id: 'http', available: true }],
+    })
+    official()
+    await vi.waitFor(() => { expect(web.providers().search).toEqual([{ id: 'exa', available: false }]) })
+  })
+
+  it('exposes the list as the web Remote namespace', async () => {
+    const { web } = await mountWeb()
+    expect(web.typertRemote).toMatchObject({ serviceKey: 'web', namespace: 'web' })
   })
 })
 
