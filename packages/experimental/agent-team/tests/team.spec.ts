@@ -210,11 +210,12 @@ describe('Team identity and provisioning', () => {
     await Promise.resolve(undefined)
   })
 
-  it('creates fresh and fork teammates with immutable names and bounded roster size', async () => {
+  it('admits a new teammate once earlier teammates are inactive', async () => {
     const { ctx, lead } = await setup([
       textResponse('lead answer'),
       textResponse('fork answer'),
       textResponse('fresh answer'),
+      textResponse('third answer'),
     ], { maxMembers: 2 })
     lead.followup(createUserMessage({ content: content('lead turn'), source: { kind: 'user' } }))
     await lead.whenIdle()
@@ -231,8 +232,37 @@ describe('Team identity and provisioning', () => {
       ['fork-worker', 'fork', 'inactive'],
       ['fresh-worker', 'fresh', 'inactive'],
     ])
-    await expect(spawn(ctx, lead, 'third-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })
+    const third = await spawn(ctx, lead, 'third-worker')
+    await waitNoAgent(ctx, third.member.id)
+    expect(ctx.agentTeams.listMembers(lead).map(row => [row.name, row.status])).toEqual([
+      ['lead', 'inactive'],
+      ['fork-worker', 'inactive'],
+      ['fresh-worker', 'inactive'],
+      ['third-worker', 'inactive'],
+    ])
     await expect(spawn(ctx, lead, 'fresh-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_NAME_TAKEN' })
+  })
+
+  it('counts running and provisioning teammates against the limit', async () => {
+    const { ctx, lead } = await setup(['hang'], { maxMembers: 1 })
+    const gate = Promise.withResolvers<void>()
+    const startActivation = ctx.subagents.startActivation.bind(ctx.subagents)
+    vi.spyOn(ctx.subagents, 'startActivation').mockImplementationOnce(async (request) => {
+      await gate.promise
+      return startActivation(request)
+    })
+    const pending = spawn(ctx, lead, 'slow-worker')
+    await vi.waitFor(() => { expect(durable(lead).members[0]?.phase).toBe('provisioning') })
+    await expect(spawn(ctx, lead, 'waiting-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })
+
+    gate.resolve()
+    const started = await pending
+    await waitRunning(ctx, started.member.id)
+    await expect(spawn(ctx, lead, 'second-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })
+    expect(ctx.agentTeams.listMembers(lead).map(row => [row.name, row.status])).toEqual([
+      ['lead', 'inactive'],
+      ['slow-worker', 'running'],
+    ])
   })
 
   it('flushes the accepted child prompt before committing the active roster edge', async () => {
@@ -328,8 +358,8 @@ describe('Team identity and provisioning', () => {
     if (member !== undefined) await waitNoAgent(ctx, member.id)
   })
 
-  it('records failed provisioning durably, reserves its name, and counts it against the limit', async () => {
-    const { ctx, lead } = await setup([], { maxMembers: 1 })
+  it('does not count failed provisioning against the limit', async () => {
+    const { ctx, lead } = await setup([textResponse('other answer')], { maxMembers: 1 })
     await expect(spawn(ctx, lead, 'failed-worker', { provider: 'missing' })).rejects.toThrow()
 
     expect(ctx.agentTeams.listMembers(lead)[1]).toMatchObject({
@@ -338,7 +368,13 @@ describe('Team identity and provisioning', () => {
       provider: 'missing',
     })
     await expect(spawn(ctx, lead, 'failed-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_NAME_TAKEN' })
-    await expect(spawn(ctx, lead, 'other-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })
+    const other = await spawn(ctx, lead, 'other-worker')
+    await waitNoAgent(ctx, other.member.id)
+    expect(ctx.agentTeams.listMembers(lead).map(row => [row.name, row.status])).toEqual([
+      ['lead', 'inactive'],
+      ['failed-worker', 'failed'],
+      ['other-worker', 'inactive'],
+    ])
   })
 
   it('records non-Error provider failures and contains a reversed provisioning settlement race', async () => {

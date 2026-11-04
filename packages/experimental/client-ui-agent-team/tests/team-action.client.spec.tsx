@@ -138,7 +138,25 @@ describe('TeamAction', () => {
     })
     expect(screen.getByText('Pushed task')).toBeTruthy()
     expect(screen.getByRole('button', { name: /worker-b/u })).toHaveProperty('disabled', true)
-    expect(screen.getByRole('heading', { name: '成员3' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '成员2' })).toBeTruthy()
+  })
+
+  it('roster badge counts only working members', () => {
+    const idleA: TeamMemberProjection = { id: 'idle-a' as SessionId, name: 'idle-a', role: 'teammate', phase: 'active' }
+    const idleB: TeamMemberProjection = { id: 'idle-b' as SessionId, name: 'idle-b', role: 'teammate', phase: 'active' }
+    const b = bench({
+      statuses: new Map([[WORKER, { running: true, pendingInteraction: undefined, completionUnread: false }]]),
+      running: { ['idle-a' as SessionId]: false },
+      projections: {
+        [SESSION]: { state: 'ready', error: null, values: { agentTeam: { members: [lead, worker, idleA, idleB], tasks: [] } } },
+      },
+    })
+    render(<TeamAction {...b.props} />)
+    openPanel()
+    expect(screen.getByRole('button', { name: new RegExp(`^worker.*${zh['memberStatus.running']}`, 'u') })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '成员2' })).toBeTruthy()
+    act(() => { b.statuses.set(new Map()) })
+    expect(screen.getByRole('heading', { name: '成员' })).toBeTruthy()
   })
 
   it('overlays live Session status and the durable model selection on roster rows', () => {

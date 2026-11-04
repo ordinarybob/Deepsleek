@@ -57,6 +57,32 @@ function memberDotState(status: Exclude<MemberStatus, 'inactive'>): StateDotStat
   }
 }
 
+/** Row status: an active member is running when its live Session status (or else its Session summary) says so. */
+function memberStatus(
+  member: TeamMemberProjection, running: boolean | undefined, summaryRunning: boolean | undefined,
+): MemberStatus {
+  return member.phase === 'active'
+    ? (running ?? summaryRunning) === true ? 'running' : 'inactive'
+    : member.phase
+}
+
+const NO_MEMBERS: readonly TeamMemberProjection[] = []
+
+/**
+ * One running flag per member ('1', '0', or '-' when unknown), as one string so
+ * that updates of unrelated Sessions leave the selection equal and cause no render.
+ */
+function runningFlags(members: readonly TeamMemberProjection[], running: (id: SessionId) => boolean | undefined): string {
+  return members.map((member) => {
+    const value = running(member.id)
+    return value === undefined ? '-' : value ? '1' : '0'
+  }).join('')
+}
+
+function runningFlag(flag: string | undefined): boolean | undefined {
+  return flag === '1' ? true : flag === '0' ? false : undefined
+}
+
 function taskDotState(task: TeamTask): StateDotState {
   switch (task.status) {
     case 'pending': return task.ready ? 'idle' : 'warning'
@@ -81,9 +107,7 @@ function TeamMemberRow({
   const model = useSessions(state => state.projectionsBySession[member.id]?.values.modelSelection?.next?.model)
   const running = useSessionStatus(state => state.get(member.id)?.running)
   const summaryRunning = useSessions(state => state.byId[member.id]?.running)
-  const status: MemberStatus = member.phase === 'active'
-    ? (running ?? summaryRunning) === true ? 'running' : 'inactive'
-    : member.phase
+  const status = memberStatus(member, running, summaryRunning)
   const isCurrent = member.id === sessionId
   const highlightCurrent = isCurrent && memberCount > 1
   const inert = isCurrent || status === 'failed' || status === 'provisioning'
@@ -191,6 +215,15 @@ export function TeamAction({
   const positioned = position !== null
   const leadSessionId = useSession(snapshot => snapshot.subagent?.address.parentSessionId) ?? sessionId
   const team = useSessions(state => state.projectionsBySession[leadSessionId]?.values.agentTeam)
+  // The roster badge counts the Lead plus the teammates in use (running or provisioning), like the member limit.
+  const members = team?.members ?? NO_MEMBERS
+  const liveRunning = useSessionStatus(state => runningFlags(members, id => state.get(id)?.running))
+  const summaryRunning = useSessions(state => runningFlags(members, id => state.byId[id]?.running))
+  const workingCount = members.filter((member, index) => {
+    if (member.role === 'lead') return true
+    const status = memberStatus(member, runningFlag(liveRunning[index]), runningFlag(summaryRunning[index]))
+    return status === 'running' || status === 'provisioning'
+  }).length
   const opening = useSession(snapshot => snapshot.openState === 'loading')
   const listing = useSessions(state => state.phase === 'pending')
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -317,7 +350,7 @@ export function TeamAction({
                 <section>
                   <h3>
                     {t('roster')}
-                    {team.members.length > 1 && <span className={css.count}>{team.members.length}</span>}
+                    {workingCount > 1 && <span className={css.count}>{workingCount}</span>}
                   </h3>
                   <div className={css.roster}>
                     {team.members.map(member => (

@@ -151,7 +151,10 @@ declare module '@deepseek-ai/dsh-llm' {
 
 /** Team-service deployment limits. */
 export interface Config {
-  /** Maximum immutable teammate names retained by one Team. */
+  /**
+   * Maximum teammates of one Team in use at once: provisioning, or active with a
+   * running turn. Failed and finished members do not count; their names stay reserved.
+   */
   readonly maxMembers?: number
   /** Maximum non-deleted tasks retained by one Team. */
   readonly maxTasks?: number
