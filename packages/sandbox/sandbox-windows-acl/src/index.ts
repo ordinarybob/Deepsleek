@@ -59,7 +59,8 @@ import * as abi from './win32-abi.ts'
 
 export { AclWriteGrant } from './grant.ts'
 export { assertTempRootOutsideWorkspace } from './path-boundary.ts'
-export { assertReadDeniedPathsDisjoint, denyConfinedRead, isAccessDenied, volumeKeepsLabels } from './read-deny.ts'
+export { assertReadDeniedPathsDisjoint, denyConfinedRead, denyConfinedReadTree, isAccessDenied, volumeKeepsLabels } from './read-deny.ts'
+export type { ReadDenialGaps } from './read-deny.ts'
 export { tempWriteSid, workspaceWriteSid } from './workspace-sid.ts'
 export { ACL_DIAGNOSIS_SKILL, registerAclDiagnosisSkill } from './acl-skill.ts'
 /** Construction options: the workspace/temp allowlists and their distinct SID identities. */
@@ -116,7 +117,9 @@ export interface AclSandboxOptions {
    * equal to or containing a writable or temp directory is rejected. A path
    * whose label the user may not change (access denied: Modify-only access,
    * the default on a second NTFS drive) is skipped, not fatal, and listed in
-   * {@link AclSandbox.unlabeledReadDeniedPaths}; the child can read it.
+   * {@link AclSandbox.unlabeledReadDeniedPaths}; the child can read it. A
+   * subfolder the user may not list is skipped and listed the same way; the
+   * rest of the tree is still labeled.
    */
   readDeniedPaths?: readonly string[]
 }
@@ -193,8 +196,8 @@ export class AclSandbox {
   readonly readDeniedPaths: string[]
   /**
    * The paths the last init() could not label for access denied (the user
-   * lacks `WRITE_OWNER` there), so the child can read them; empty when every
-   * read denial stands.
+   * lacks `WRITE_OWNER` there) and the subfolders it could not list, so the
+   * child can read them; empty when every read denial stands.
    */
   readonly unlabeledReadDeniedPaths: string[] = []
   private readonly tempDirOption: string | null | undefined

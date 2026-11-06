@@ -25,7 +25,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,9 +41,10 @@ import { SandboxProvider, SandboxUnavailableError, canonicalPath } from '@deepse
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxEnforcement, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import {
-  AclWriteGrant, assertReadDeniedPathsDisjoint, assertTempRootOutsideWorkspace, denyConfinedRead, isAccessDenied, registerAclDiagnosisSkill,
+  AclWriteGrant, assertReadDeniedPathsDisjoint, assertTempRootOutsideWorkspace, denyConfinedReadTree, registerAclDiagnosisSkill,
   tempWriteSid, workspaceWriteSid,
 } from '@deepseek-ai/dsh-sandbox-windows-acl'
+import type { ReadDenialGaps } from '@deepseek-ai/dsh-sandbox-windows-acl'
 import { expandHomePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { bwrapProfileArgs, landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
@@ -226,6 +227,61 @@ function assertPositiveFinite(name: string, value: number): void {
   }
 }
 
+/** How many unlabeled paths one warning names before it gives only the count of the rest. */
+const UNLABELED_WARNING_NAMES = 5
+
+/**
+ * A read-denied path's identity for the label cache: its file ID and
+ * modification time, so a replaced file or a folder whose entries changed is
+ * labeled and checked again. A folder's time changes only for its own
+ * entries; a file added deeper is still labeled by the runner's own walk.
+ * @param path - the read-denied entry.
+ * @returns the identity string, or `missing`.
+ */
+function readDenialIdentity(path: string): string {
+  const stats = statSync(path, { throwIfNoEntry: false })
+  return stats === undefined ? 'missing' : `${stats.ino}:${stats.mtimeMs}`
+}
+
+/**
+ * Up to {@link UNLABELED_WARNING_NAMES} of `paths`, then the count of the rest.
+ * @param paths - the paths to name (non-empty).
+ * @returns the comma-separated list.
+ */
+function namePaths(paths: readonly string[]): string {
+  const rest = paths.length - UNLABELED_WARNING_NAMES
+  return `${paths.slice(0, UNLABELED_WARNING_NAMES).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`
+}
+
+/**
+ * The warning for what a read denial could not cover, worded per cause: a
+ * path that cannot be labeled is readable; a folder that cannot be listed may
+ * be labeled itself, but the files inside it were not reached, so an
+ * unlabeled one is readable by name.
+ * @param entry - the configured read-denied entry.
+ * @param gaps - the newly found paths left unlabeled and folders left unlisted (at least one).
+ * @returns the log line.
+ */
+function readDenialGapWarning(entry: string, gaps: ReadDenialGaps): string {
+  const { unlabeled, unlisted } = gaps
+  if (unlisted.length === 0 && unlabeled.length === 1 && unlabeled[0] === entry) {
+    return `sandbox-local: ${entry} cannot be labeled (access denied); sandboxed commands can read it`
+  }
+  if (unlabeled.length === 0 && unlisted.length === 1 && unlisted[0] === entry) {
+    return `sandbox-local: ${entry} is labeled but cannot be listed (access denied); files inside it may be unlabeled, ` +
+      'and sandboxed commands can read those by name'
+  }
+  const parts = [
+    ...unlabeled.length > 0
+      ? [`${unlabeled.length} path(s) cannot be labeled (access denied) and sandboxed commands can read them: ${namePaths(unlabeled)}`]
+      : [],
+    ...unlisted.length > 0
+      ? [`${unlisted.length} folder(s) cannot be listed (access denied), so files inside them may be unlabeled and readable by name: ${namePaths(unlisted)}`]
+      : [],
+  ]
+  return `sandbox-local: in ${entry}, ${parts.join('; ')}; the rest stays protected`
+}
+
 /**
  * The denial dialect each runner's kernel speaks — the case-insensitive stderr substrings a
  * denied file effect produces under it, carried on every wrap (the seam's
@@ -293,8 +349,14 @@ export class LocalSandboxProvider extends SandboxProvider {
   private readonly probeTimeoutMs: number
   /** Absolute paths the windows-acl runner makes unreadable to every confined command. */
   private readonly readDeniedPaths: string[]
-  /** Read-denied paths already reported as unlabelable; each is warned about once. */
-  private readonly unlabeledReadDenials = new Set<string>()
+  /**
+   * Each read-denied path's identity (file ID and modification time, or
+   * missing) when this provider last labeled it; it is labeled again only
+   * when that changes. The runner itself still labels every tree per spawn.
+   */
+  private readonly checkedReadDenials = new Map<string, string>()
+  /** Gaps already reported, as `label:<path>` or `list:<folder>`; each is warned about once. */
+  private readonly reportedReadDenialGaps = new Set<string>()
   /** Cached chain verdict; undefined until the first confined wrap needs it. */
   private selectedRunner: SelectedRunner | 'unavailable' | undefined
   /**
@@ -433,22 +495,36 @@ export class LocalSandboxProvider extends SandboxProvider {
   }
 
   /**
-   * Label each read-denied path here, before the runner does, to learn which
-   * ones the user may not relabel (access denied: no `WRITE_OWNER`, as under
-   * Modify-only access, the default on a second NTFS drive). The runner skips
-   * those, so confined commands can read them; each is reported once per
-   * provider. Every other labeling failure throws, failing the wrap closed.
+   * Label each read-denied path here, the way the runner does, to learn which
+   * paths the user may not relabel (access denied: no `WRITE_OWNER`, as under
+   * Modify-only access, the default on a second NTFS drive) and which folders
+   * the user may not list. The runner skips exactly those, so confined
+   * commands can read the unlabeled paths and, by name, any unlabeled file in
+   * an unlisted folder; one warning names each kind, and each is reported once
+   * per provider. A path is labeled here once, and again only when its file
+   * ID or modification time changes; the runner still labels the whole tree
+   * before every spawn, so a file added later is protected either way. Every
+   * other labeling failure throws, failing the wrap closed (and is retried by
+   * the next wrap).
    */
   private reportUnlabeledReadDenials(): void {
     for (const path of this.readDeniedPaths) {
-      if (this.unlabeledReadDenials.has(path)) continue
-      try {
-        denyConfinedRead(path)
-      } catch (error) {
-        if (!isAccessDenied(error)) throw error
-        this.unlabeledReadDenials.add(path)
-        this.ctx.logger.warn(`sandbox-local: ${path} cannot be labeled (access denied); sandboxed commands can read it`)
+      const identity = readDenialIdentity(path)
+      if (this.checkedReadDenials.get(path) === identity) continue
+      // Nothing to label yet: the runner labels it once it exists.
+      if (identity === 'missing') {
+        this.checkedReadDenials.set(path, identity)
+        continue
       }
+      const found = denyConfinedReadTree(path)
+      this.checkedReadDenials.set(path, identity)
+      // Keyed by cause: a folder reported as unlabelable is still reported once it is also found unlisted.
+      const fresh = (cause: string, paths: readonly string[]): string[] => paths.filter(gap => !this.reportedReadDenialGaps.has(`${cause}:${gap}`))
+      const gaps: ReadDenialGaps = { unlabeled: fresh('label', found.unlabeled), unlisted: fresh('list', found.unlisted) }
+      if (gaps.unlabeled.length === 0 && gaps.unlisted.length === 0) continue
+      for (const gap of gaps.unlabeled) this.reportedReadDenialGaps.add(`label:${gap}`)
+      for (const gap of gaps.unlisted) this.reportedReadDenialGaps.add(`list:${gap}`)
+      this.ctx.logger.warn(readDenialGapWarning(path, gaps))
     }
   }
 

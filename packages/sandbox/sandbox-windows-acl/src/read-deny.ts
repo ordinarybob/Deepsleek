@@ -12,6 +12,7 @@
  */
 
 import { readdirSync, realpathSync, statSync } from 'node:fs'
+import type { Dirent } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 
@@ -31,14 +32,19 @@ import * as abi from './win32-abi.ts'
  *
  * With `accessDenied`, a path whose label the user may not change (access
  * denied: no `WRITE_OWNER`, as under Modify-only access, the default on a
- * second NTFS drive) is collected there and skipped instead of thrown; every
- * other failure still throws.
+ * second NTFS drive), and a folder the user may not list (whose entries the
+ * walk cannot reach), is collected there and skipped instead of thrown; the
+ * walk goes on with the rest. Every other failure still throws.
  * @param api - the binding table.
  * @param path - the absolute file or directory to protect.
  * @param mediumLabelSidPtr - the Medium integrity SID (S-1-16-8192).
- * @param accessDenied - optional collector of the paths left unlabeled for access denied.
+ * @param accessDenied - optional collector of the paths left unlabeled for access denied
+ *   (and, without `unlisted`, of the folders left unlisted).
+ * @param unlisted - optional separate collector of the folders the user may not list.
  */
-export function denyReadTree(api: Win32Bindings, path: string, mediumLabelSidPtr: NativePtr, accessDenied?: string[]): void {
+export function denyReadTree(
+  api: Win32Bindings, path: string, mediumLabelSidPtr: NativePtr, accessDenied?: string[], unlisted: string[] | undefined = accessDenied,
+): void {
   const label = (target: string, directory: boolean, acceptEffective: boolean): void => {
     try {
       denyLowIntegrityRead(api, target, mediumLabelSidPtr, directory, acceptEffective)
@@ -47,13 +53,23 @@ export function denyReadTree(api: Win32Bindings, path: string, mediumLabelSidPtr
       accessDenied.push(target)
     }
   }
+  const list = (directory: string): Dirent[] => {
+    try {
+      return readdirSync(directory, { withFileTypes: true })
+    } catch (error) {
+      if (unlisted === undefined || !isListAccessDenied(error)) throw error
+      // An unlisted folder may itself be labeled already; its entries are not reached.
+      if (!unlisted.includes(directory)) unlisted.push(directory)
+      return []
+    }
+  }
   const stats = statSync(path, { throwIfNoEntry: false })
   if (stats === undefined) return
   label(path, stats.isDirectory(), false)
   if (!stats.isDirectory()) return
   const pending = [path]
   for (let directory = pending.pop(); directory !== undefined; directory = pending.pop()) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    for (const entry of list(directory)) {
       if (entry.isSymbolicLink()) continue
       const child = join(directory, entry.name)
       label(child, entry.isDirectory(), true)
@@ -69,6 +85,50 @@ export function denyReadTree(api: Win32Bindings, path: string, mediumLabelSidPtr
  */
 export function isAccessDenied(error: unknown): boolean {
   return error instanceof Win32Error && error.win32Code === abi.ERROR_ACCESS_DENIED
+}
+
+/**
+ * Whether a directory listing failed for access denied: Node reports Win32
+ * `ERROR_ACCESS_DENIED` from a scandir as `EPERM` (`EACCES` on POSIX).
+ * @param error - the caught value.
+ * @returns whether the listing was refused.
+ */
+function isListAccessDenied(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  return code === 'EPERM' || code === 'EACCES'
+}
+
+/** What {@link denyConfinedReadTree} could not cover, by cause. */
+export interface ReadDenialGaps {
+  /** Paths whose label the user may not change (no `WRITE_OWNER`); confined commands can read them. */
+  unlabeled: string[]
+  /**
+   * Folders the user may not list. Such a folder may itself carry the label,
+   * but the files inside were not reached, so an unlabeled one stays readable
+   * to a confined command that knows its name.
+   */
+  unlisted: string[]
+}
+
+/**
+ * Label one path and its tree the way every confined spawn does
+ * ({@link denyReadTree} with collectors): a path the user may not relabel, or
+ * a folder the user may not list, is skipped and returned, and the rest of
+ * the tree is still labeled. For a caller that reports what stays readable.
+ * @param path - the file or directory to label.
+ * @param api - optional already-resolved bindings (tests).
+ * @returns the paths left unlabeled and the folders left unlisted for access denied; both empty when the whole tree is labeled.
+ * @throws Win32Error (or the listing error) for every other failure, so a caller fails closed.
+ */
+export function denyConfinedReadTree(path: string, api: Win32Bindings = win32Sync()): ReadDenialGaps {
+  const mediumLabelSid = makeWellKnownSid(api, abi.WinMediumLabelSid)
+  const gaps: ReadDenialGaps = { unlabeled: [], unlisted: [] }
+  try {
+    denyReadTree(api, resolve(path), mediumLabelSid, gaps.unlabeled, gaps.unlisted)
+  } finally {
+    if (!isNullPtr(api.localFree(mediumLabelSid))) throwLastError(api, 'LocalFree', 'Medium label SID')
+  }
+  return gaps
 }
 
 /**

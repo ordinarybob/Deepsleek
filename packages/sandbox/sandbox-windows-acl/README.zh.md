@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-在 Windows 上，本包将子进程的写入与删除限制在工作区和私有临时目录内：`workspace-write` 授予这两处，`read-only` 均不授予。挂载 `dsh-sandbox-local` 后，受限的 bash 与 PowerShell 命令即获得此行为；调用方也可以直接使用公开 `AclSandbox` API；任何 Win32 操作失败都会阻止不受限制的 spawn。每次授权同时写入能力 SID 允许 ACE、对父目录删除权限的环境性拒绝，以及被降级令牌必须匹配的 Low 完整性标签，因此一个授权根目录无法触及另一个。读取只对机密受限：凭据文档（由其写入方 `dsh-credentials-local` 标记，每次替换也包括在内）、Harness 主目录中的 `.env`，以及 `dsh-sandbox-local` 在 `readDeniedPaths` 中列出的路径，子进程都无法读取。该保证仍为部分强制：硬链接是文件对象别名，而被其他 AppContainer 工具 ACL 过的文件不可读。
+在 Windows 上，本包将子进程的写入与删除限制在工作区和私有临时目录内：`workspace-write` 授予这两处，`read-only` 均不授予。挂载 `dsh-sandbox-local` 可让受限的 bash 与 PowerShell 命令获得此行为，也可以直接调用公开 `AclSandbox` API；任何 Win32 操作失败都不会退化为不受限制的 spawn。一个授权根目录无法触及另一个。子进程也无法读取机密：凭据文档、Harness 主目录中的 `.env`，以及 `dsh-sandbox-local` 列出的 `readDeniedPaths`。该保证仍为部分强制：硬链接是文件对象别名，而被其他 AppContainer 工具 ACL 过的文件不可读。
 
 ## 目录
 
@@ -191,7 +191,7 @@ Windows 上多一个目录条目：技能描述随目录进入上下文，正文
 - **受限孙进程的管道 stdio 捕获不可用。** libuv 的管道 stdio 用的是 NAMED pipe，其 client 端打开所请求的写访问没有任何 restricting SID 被授予（是 Win32 层的默认 SD 模板，而非令牌默认 DACL），因此受限进程内 `spawn(..., { stdio: 'pipe' })` 以 EPERM 失败；继承与忽略 stdio 的 spawn 可用，匿名管道（PowerShell 的管道）因受限令牌默认 DACL 携带 restricting SID 全权 ACE 而可用。
 - **授权物化是急切的全树传播。** 在带可继承 ACE 的目录上调用 `SetNamedSecurityInfoW` 会立即遍历每个后代（大型工作区树上以数十秒计）；按工作区身份每台机器每个工作区只付一次，精确 ACE 跳过让后续每次供给都很便宜。
 - **读侧隔离与网络策略不在范围内**——`WRITE_RESTRICTED` 只交叉检查写访问，因此在列出的机密路径之外，请将此后端与读侧策略配对以获得更强隔离。
-- **用户无权更改标签的文件夹中的机密不受保护**——设置标签需要 `WRITE_OWNER`，而仅有修改权限（第二块 NTFS 驱动器为新文件提供的默认权限）并不包含它。这样的路径会被跳过而不是让 spawn 失败，子进程可以读取它，`AclSandbox.unlabeledReadDeniedPaths` 会列出它；`dsh-sandbox-local` 与 `dsh-credentials-local` 会记录一条警告说明这一点。其他任何标记失败仍会让 spawn 或写入以 fail-closed 方式失败。
+- **用户无权更改标签的文件夹中的机密不受保护**——设置标签需要 `WRITE_OWNER`，而仅有修改权限（第二块 NTFS 驱动器为新文件提供的默认权限）并不包含它。这样的路径会被跳过而不是让 spawn 失败，子进程可以读取它，`AclSandbox.unlabeledReadDeniedPaths` 会列出它；所列文件夹中用户无权列出内容的子文件夹也会以同样方式被跳过并列出，树中其余部分仍会被标记。`dsh-sandbox-local` 与 `dsh-credentials-local` 会记录一条警告，列出这些路径。其他任何标记失败仍会让 spawn 或写入以 fail-closed 方式失败。
 - **由不做标记的写入方替换的机密在下一次受限 spawn 之前可读**——通过重命名进行的替换（例如编辑器保存 `.env`）会丢掉标签，只有下一次 runner 启动才会重新标记，因此在这段窗口内已在运行的子进程可以读取新文件。凭据文档不受此影响：`dsh-credentials-local` 会在写入内容之前标记每次替换。
 - **读取会被其他基于 AppContainer 的工具以包 SID 授权过的对象挡住。** 在本机上，当文件的 DACL 携带针对包 SID（`S-1-15-2-…`）的 ACE 时，Low 完整性的令牌无法访问它——即使同一份 DACL 同时向用户授予完全控制、向 Everyone 授予读取（已观测：只给新文件加这一条 ACE 即可复现拒绝，补授 Everyone 读取无法解除，而同样内容复制到别处仍可读）。其背后的内核规则尚未确证，也不由本包掌控；以 AppContainer 自我隔离的工具正是会写入这类 ACE，因此被它们标记过的目录树对本后端的子进程将不可读。移除外来 ACE（或重新安装受影响的目录树）即可恢复访问。
 - **宽目录与 FAT 卷警告已推迟；FAT 类残留未经验证。** UI 侧警告尚未实现，FAT 卷作为授权根会大声失败，而授权根之外的 FAT 类目标不存储安全描述符；其有效完整性标签由系统分配而非记录在对象上，因此标签层在该处的行为未经测试。FAT 仍被视为遗留残留。

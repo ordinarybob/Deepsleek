@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import koffi from 'koffi'
 
 import { buildExplicitAccess, grantWrite, lockFilePath, revokeWrite, withPathLock } from '../src/acl.ts'
-import { AclSandbox, assertReadDeniedPathsDisjoint, denyConfinedRead, volumeKeepsLabels } from '../src/index.ts'
+import { AclSandbox, assertReadDeniedPathsDisjoint, denyConfinedRead, denyConfinedReadTree, volumeKeepsLabels } from '../src/index.ts'
 import { createRestrictedToken, makeWellKnownSid } from '../src/token.ts'
 import { allocOverlapped, allocPtrSlot, decodePtr, isInvalidHandle, isNullPtr, win32 } from '../src/ffi.ts'
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
@@ -35,6 +35,26 @@ const isWin32 = process.platform === 'win32'
  */
 function modifyOnlyAcl(file: string): void {
   const result = spawnSync('icacls', [file, '/inheritance:r', '/grant:r', '*S-1-5-11:(M)'], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`icacls failed: ${result.stdout}${result.stderr}`)
+}
+
+/**
+ * Deny Authenticated Users (so the test user) listing a temp test folder
+ * (FILE_LIST_DIRECTORY); its label stays settable. Undo with {@link allowListing}
+ * before the folder is removed.
+ * @param folder - the temp folder to make unlistable.
+ */
+function denyListing(folder: string): void {
+  const result = spawnSync('icacls', [folder, '/deny', '*S-1-5-11:(RD)'], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`icacls failed: ${result.stdout}${result.stderr}`)
+}
+
+/**
+ * Remove the deny entry {@link denyListing} added.
+ * @param folder - the temp folder to make listable again.
+ */
+function allowListing(folder: string): void {
+  const result = spawnSync('icacls', [folder, '/remove:d', '*S-1-5-11'], { encoding: 'utf8' })
   if (result.status !== 0) throw new Error(`icacls failed: ${result.stdout}${result.stderr}`)
 }
 
@@ -583,6 +603,60 @@ describe.skipIf(!isWin32)('ACL editing', () => {
       const other = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [join(root, 'fresh.key')] })
       writeFileSync(join(root, 'fresh.key'), 'secret')
       await expect(other.init()).rejects.toMatchObject({ win32Code: 1307 })
+    } finally {
+      failing.mockRestore()
+    }
+  })
+
+  it('readDeniedPaths: a subfolder the user may not list is skipped and listed, the rest of the tree labeled; the writer form still throws', async () => {
+    const api = await win32()
+    const root = scratch()
+    const tree = join(root, 'keys')
+    const unlistable = join(tree, 'locked')
+    const sibling = join(tree, 'tls.key')
+    const after = join(tree, 'z-after.key')
+    mkdirSync(unlistable, { recursive: true })
+    writeFileSync(join(unlistable, 'inner.key'), 'secret')
+    writeFileSync(sibling, 'secret')
+    writeFileSync(after, 'secret')
+    denyListing(unlistable)
+    try {
+      const sandbox = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [tree] })
+      await sandbox.init()
+      sandbox.dispose()
+      expect(sandbox.unlabeledReadDeniedPaths).toEqual([unlistable])
+      expect(readLabelAces(api, tree)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+      // The files on either side of the unlisted folder carry the (inherited) label: the walk went on.
+      for (const labeled of [sibling, after]) {
+        expect(readSacl(api, labeled).find(ace => ace.type === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE), labeled)
+          .toMatchObject({ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY })
+      }
+      // The reporting form returns the same list; the writer form (no collector) still fails closed.
+      expect(denyConfinedReadTree(tree)).toEqual({ unlabeled: [], unlisted: [unlistable] })
+      expect(() => { denyConfinedRead(tree) }).toThrow(expect.objectContaining({ code: 'EPERM', syscall: 'scandir' }))
+    } finally {
+      allowListing(unlistable)
+    }
+  })
+
+  it('denyConfinedReadTree returns the files it may not relabel and labels the rest; other failures throw', async () => {
+    const api = await win32()
+    const root = scratch()
+    const tree = join(root, 'keys')
+    mkdirSync(tree)
+    const unlabelable = join(tree, 'moved-in.key')
+    const labelable = join(tree, 'tls.key')
+    for (const file of [unlabelable, labelable]) writeFileSync(file, 'secret')
+    modifyOnlyAcl(unlabelable)
+    expect(denyConfinedReadTree(tree)).toEqual({ unlabeled: [unlabelable], unlisted: [] })
+    expect(readLabelAces(api, tree)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+    expect(readSacl(api, labelable).find(ace => ace.type === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE))
+      .toMatchObject({ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY })
+    expect(denyConfinedReadTree(join(root, 'absent'))).toEqual({ unlabeled: [], unlisted: [] })
+    const failing = vi.spyOn(api, 'setNamedSecurityInfoW').mockReturnValue(1307)
+    try {
+      writeFileSync(join(root, 'fresh.key'), 'secret')
+      expect(() => denyConfinedReadTree(join(root, 'fresh.key'), api)).toThrow(expect.objectContaining({ win32Code: 1307 }))
     } finally {
       failing.mockRestore()
     }
