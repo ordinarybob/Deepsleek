@@ -1216,6 +1216,37 @@ describe('PTC and bypass semantics', () => {
     expect(probe.runs()).toBe(2)
     expect(adapter.requests).toHaveLength(0)
   })
+
+  it('ends a native call to a tool the agent does not have as unknown, without a review', async () => {
+    const { ctx, adapter } = await harness([])
+    registerProbe(ctx)
+    const { session, agent } = autoSession(ctx, 'unknown-tool')
+    // The latest header no longer lists the tool, as after a restart that dropped it.
+    appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
+    const callId = ToolCallId('gone-call')
+    appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'gone', arguments: '{}' }])
+    appendNativeCall(session, callId, 'gone', '{}')
+    // A tool of that name registered after this gate (as by an MCP reconnect) must not run unreviewed.
+    let late: { readonly runs: () => number } | undefined
+    ctx.on('tools/pre-execute', (_exec, next) => {
+      late ??= registerProbe(ctx, 'gone')
+      return next()
+    })
+
+    await expect(ctx.tools.execute({
+      signal: new AbortController().signal,
+      callId,
+      name: 'gone',
+      arguments: {},
+      agent,
+    })).resolves.toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'Error: unknown tool "gone"' }],
+      error: { message: 'unknown tool "gone"', info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } },
+    })
+    expect(adapter.requests).toHaveLength(0)
+    expect(late?.runs() ?? 0).toBe(0)
+  })
 })
 
 describe('out-of-process delegation boundary', () => {

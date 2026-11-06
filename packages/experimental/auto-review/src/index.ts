@@ -28,6 +28,7 @@ import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import {
   RUN_CODE_NAME,
+  ToolNotFoundError,
   type PreToolDecision,
   type ToolExecution,
 } from '@deepseek-ai/dsh-tools'
@@ -688,6 +689,13 @@ export function apply(ctx: Context): void {
       }
       if (permissionPresets.current(agent.session) !== AUTO_PRESET) {
         return next()
+      }
+      // A native call to a tool this agent does not have can only fail; nothing to review.
+      // It ends here with the runtime's own `unknown tool "<name>"` result, not a missing-schema
+      // review failure; dispatch looks the tool up again, and one registered meanwhile must not run unreviewed.
+      if (exec.parent === undefined && ctx.tools.get(exec.name, agent) === undefined) {
+        const unknown = new ToolNotFoundError(exec.name)
+        return { kind: 'deny', reason: unknown.message, info: { name: unknown.name, code: unknown.code } }
       }
       if (!accepting || lifecycle.signal.aborted) {
         return { kind: 'cancel' }

@@ -1458,6 +1458,8 @@ describe('default one-shot summarizer', () => {
     })
     const instruction = adapter.lastOptions?.messages.at(-1)?.content[0]
     expect(instruction?.type === 'text' ? instruction.text : '').toContain('## Primary Request and Intent')
+    // A user restriction keeps what it was about, not only a drive letter or a short name.
+    expect(instruction?.type === 'text' ? instruction.text : '').toContain('Keep every restriction the user set together with what it applies to')
   })
 
   it('replays the conversation prefix and appends the instruction as the final message', async () => {
