@@ -785,17 +785,54 @@ async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Pr
 
 async function listSkillRootEntries(root: SkillRoot, ctx: Context): Promise<SkillRootEntry[]> {
   const fs = optionalFileSystem(ctx)
-  if (fs !== undefined && root.trustedHost !== true) return await listSkillRootEntriesFromFileSystem(root, fs)
+  if (fs !== undefined && root.trustedHost !== true) return await listSkillRootEntriesFromFileSystem(root, fs, ctx)
   return await listSkillRootEntriesFromNode(root, ctx)
 }
 
-async function listSkillRootEntriesFromFileSystem(root: SkillRoot, fs: FileSystem): Promise<SkillRootEntry[]> {
+async function listSkillRootEntriesFromFileSystem(root: SkillRoot, fs: FileSystem, ctx: Context): Promise<SkillRootEntry[]> {
   try {
     return (await fsListDir(fs, root.path)).map(entryFromFs)
   } catch (error) {
     if (isAbsentSkillPathError(error)) return []
-    throw error
+    if (!isPermissionDeniedError(error)) throw error
+    // A listing fails as a whole when one child is denied, such as a link into
+    // a folder this account cannot enter. When the folder is the same host
+    // folder, list it entry by entry so only the denied entry is skipped.
+    const hostPath = fs.processPathFromHostPath(root.path)
+    if (hostPath === undefined) throw error
+    return await listSkillRootEntriesOneByOne(root, fs, hostPath, ctx, error)
   }
+}
+
+/**
+ * List a skill root through `ctx.fs` one entry at a time: names come from the
+ * host folder, and each entry's kind from the filesystem service. A denied
+ * entry is skipped with a warning.
+ * @param listingError - The whole-listing failure, rethrown when the folder itself cannot be read.
+ */
+async function listSkillRootEntriesOneByOne(
+  root: SkillRoot, fs: FileSystem, hostPath: string, ctx: Context, listingError: unknown,
+): Promise<SkillRootEntry[]> {
+  let names: string[]
+  try {
+    names = await readdir(hostPath, { encoding: 'utf8' })
+  } catch {
+    throw listingError
+  }
+  const result: SkillRootEntry[] = []
+  for (const name of names) {
+    const path = join(root.path, name)
+    try {
+      const target = await fs.resolve(path)
+      const info = await fs.stat(target)
+      if (info !== undefined) result.push({ name, type: info.type, path: target.displayPath })
+    } catch (error) {
+      if (isAbsentSkillPathError(error)) continue
+      if (!isPermissionDeniedError(error)) throw error
+      ctx.logger.warn(`skill entry ${path} ignored: permission denied: ${errorMessage(error)}`)
+    }
+  }
+  return result
 }
 
 async function fsListDir(fs: FileSystem, path: string): Promise<FsDirEntry[]> {

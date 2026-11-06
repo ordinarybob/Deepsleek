@@ -43,6 +43,10 @@ class TestFileSystem extends FileSystem {
   missingReadPaths = new Set<string>()
   deniedReadPaths = new Set<string>()
   deniedListDirPaths = new Set<string>()
+  /** Children that fail as fs-local fails a link into a folder this account cannot enter. */
+  deniedChildPaths = new Set<string>()
+  /** Whether host paths name the same files, as with the local backend. */
+  hostMapped = false
   statOverrides = new Map<string, FsInfo | undefined>()
   statSignals: Array<AbortSignal | undefined> = []
   readTextSignals: Array<AbortSignal | undefined> = []
@@ -50,11 +54,16 @@ class TestFileSystem extends FileSystem {
 
   override async resolve(path: string): Promise<FsTarget> {
     if (this.failResolvePaths.has(path)) throw new FsError('resolve failed', 'FS_NOT_FOUND')
+    if (this.deniedChildPaths.has(path)) throw Object.assign(new Error(`EACCES: permission denied, realpath '${path}'`), { code: 'EACCES' })
     if (this.errorResolvePaths.has(path)) throw new Error('resolve temporarily failed')
     return { targetKey: path as never, displayPath: path }
   }
 
   override processPath(target: FsTarget): string { return String(target.targetKey) }
+
+  override processPathFromHostPath(hostPath: string): string | undefined {
+    return this.hostMapped ? hostPath : undefined
+  }
 
   override fileUrl(target: FsTarget): string { return `file://${target.targetKey}` }
 
@@ -125,6 +134,8 @@ class TestFileSystem extends FileSystem {
     const result: FsDirEntry[] = []
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
       const childPath = join(target.displayPath, entry.name)
+      // Like fs-local, one denied child fails the whole listing.
+      if (this.deniedChildPaths.has(childPath)) throw new FsError(`cannot list "${childPath}": permission denied`, 'FS_PERMISSION_DENIED')
       let type: FsInfo['type'] = 'other'
       let size: number | undefined
       try {
@@ -671,6 +682,28 @@ describe('FileSystemSkillProvider', () => {
       { name: 'write' },
     )
     expect((await ctx.skills.snapshot()).complete).toBe(false)
+  })
+
+  it('skips only a denied entry when one child fails the whole filesystem-service listing', async () => {
+    const home = await tempDir('skill-fs-denied-child')
+    const agents = join(home, '.agents/skills')
+    await writeSkill(agents, 'aa-before', 'Listed before the denied entry')
+    await writeSkill(agents, 'denied-link', 'Behind a folder this account cannot enter')
+    await writeSkill(agents, 'zz-after', 'Listed after the denied entry')
+    const ctx = new Context()
+    await ctx.plugin(TestFileSystem)
+    const fs = ctx.fs as TestFileSystem
+    fs.hostMapped = true
+    fs.deniedChildPaths.add(join(agents, 'denied-link'))
+    await ctx.plugin(SkillRegistry)
+    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+
+    const snapshot = await ctx.skills.snapshot()
+    expect(snapshot).toMatchObject({ skills: [{ name: 'aa-before' }, { name: 'zz-after' }], complete: true })
+    expect(snapshot.skills).toHaveLength(2)
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^skill entry .*denied-link ignored: permission denied: /))
+    expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/^skill root /))
   })
 
   it('forwards cancellation to filesystem reads while loading a skill', async () => {
