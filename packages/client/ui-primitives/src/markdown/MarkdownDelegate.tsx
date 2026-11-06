@@ -24,6 +24,11 @@ export interface MarkdownDelegate {
    * @param options - First line to reveal when the destination specifies a line or range.
    */
   readonly openFile?: ((path: string, options?: { line?: number }) => void) | undefined
+  /**
+   * The full path of a decoded local destination, which the right-click menu's Copy path writes; absent, the path as written.
+   * @param path - Absolute or workspace-relative file path.
+   */
+  readonly filePath?: ((path: string) => string) | undefined
 }
 
 const MarkdownDelegateContext = createContext<MarkdownDelegate>({})
@@ -44,8 +49,12 @@ export function MarkdownDelegateProvider({
   openExternalLink,
   openFile,
   fileImages,
+  filePath,
 }: MarkdownDelegateProviderProps): ReactNode {
-  const delegate = useMemo(() => ({ openExternalLink, openFile, fileImages }), [openExternalLink, openFile, fileImages])
+  const delegate = useMemo(
+    () => ({ openExternalLink, openFile, fileImages, filePath }),
+    [openExternalLink, openFile, fileImages, filePath],
+  )
   return (
     <MarkdownDelegateContext.Provider value={delegate}>
       {children}

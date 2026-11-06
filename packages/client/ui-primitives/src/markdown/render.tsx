@@ -28,6 +28,9 @@ import { parseFileLink } from './file-link.ts'
 import { renderTexToReact } from './katex.tsx'
 import { LinkIconMedium, classifyLinkPath } from '../LinkIcon.tsx'
 import { useMarkdownDelegate } from './MarkdownDelegate.tsx'
+import { useLinkMenu } from './LinkMenu.tsx'
+import type { LinkMenuAction } from './LinkMenu.tsx'
+import { writeClipboard } from '../clipboard.ts'
 import { HoverCard } from '../HoverCard.tsx'
 import { ImageLightbox } from '../ImageLightbox.tsx'
 import { ImagePreview } from '../ImagePreview.tsx'
@@ -48,6 +51,29 @@ export interface MarkdownCodeLabels {
 export interface MarkdownLabels {
   code: MarkdownCodeLabels
   footnotes: string
+  /** Right-click menu rows on links and file references; without them the host keeps its own menu. */
+  links?: MarkdownLinkLabels
+}
+
+/** Right-click menu rows on links and file references. */
+export interface MarkdownLinkLabels {
+  /** Open a web link as a click does. */
+  open: string
+  /** Open a web link in the system browser. */
+  openInBrowser: string
+  copyAddress: string
+  /** Open a file reference as a click does. */
+  openFile: string
+  copyPath: string
+}
+
+/** Menu rows for a file reference. */
+function fileMenuActions(labels: MarkdownLinkLabels | undefined, open: () => void, path: string): LinkMenuAction[] {
+  if (labels === undefined) return []
+  return [
+    { id: 'open-file', label: labels.openFile, run: open },
+    { id: 'copy-path', label: labels.copyPath, run: () => { void writeClipboard(path) } },
+  ]
 }
 
 function sanitizeUrl(url: string): string {
@@ -307,26 +333,13 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
       // authored text, not a parsed destination, so no normalizeUri: port,
       // path, and query render unchanged.
       const href = inlineCodeHttpUrl(value)
-      if (href !== undefined) return <code key={key}>{renderSafeLink(href, [value], 'link')}</code>
+      if (href !== undefined) return <code key={key}>{renderSafeLink(href, [value], 'link', true, context.labels.links)}</code>
       // A token the owner's file-mention vocabulary recognizes opens that
       // file; the resolver, not this renderer, decides what names a file.
       // Inside an anchor the token stays inert — a button cannot nest there.
       const mention = context.inLink === true ? undefined : context.fileMentions?.resolve(value)
       if (mention !== undefined) {
-        return (
-          <code key={key}>
-            <button
-              type="button"
-              className={css.fileMention}
-              title={mention.title}
-              aria-label={mention.label}
-              onClick={mention.open}
-            >
-              <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
-              {value}
-            </button>
-          </code>
-        )
+        return <FileMention key={key} value={value} mention={mention} labels={context.labels.links} />
       }
       return <code key={key}>{value}</code>
     }
@@ -349,7 +362,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
     case 'link':
       return renderAnchor(
         node.url, renderChildren(node.children, { ...context, inLink: true }), key,
-        !anchorWrapsOnlyImages(node.children), context.streaming,
+        !anchorWrapsOnlyImages(node.children), context.streaming, context.labels.links,
       )
     case 'linkReference':
       return renderLinkReference(node, key, context)
@@ -539,52 +552,97 @@ function anchorWrapsOnlyImages(children: Md.PhrasingContent[]): boolean {
 }
 
 /** Anchor over an already-authored href: allowlisted or unwrapped, with optional owner navigation for HTTP(S). */
-function renderSafeLink(href: string, children: ReactNode[], key: Key, glyph = true): ReactNode {
+function renderSafeLink(
+  href: string, children: ReactNode[], key: Key, glyph = true, labels?: MarkdownLinkLabels,
+): ReactNode {
   const safeHref = sanitizeUrl(href)
   if (safeHref === '') return <Fragment key={key}>{children}</Fragment>
-  return <MarkdownAnchor key={key} href={safeHref} glyph={glyph}>{children}</MarkdownAnchor>
+  return <MarkdownAnchor key={key} href={safeHref} glyph={glyph} labels={labels}>{children}</MarkdownAnchor>
 }
 
-function MarkdownAnchor({ href, glyph, children }: {
+function MarkdownAnchor({ href, glyph, labels, children }: {
   readonly href: string
   readonly glyph: boolean
+  readonly labels: MarkdownLinkLabels | undefined
   readonly children: ReactNode[]
 }): ReactNode {
   const { openExternalLink } = useMarkdownDelegate()
+  const linkMenu = useLinkMenu()
   const external = ['http:', 'https:'].includes(new URL(href).protocol)
   const open = external ? openExternalLink : undefined
+  // Web links only: other schemes (mailto:) keep the host's own menu.
+  const actions: LinkMenuAction[] = labels === undefined || !external ? [] : [
+    ...(open === undefined ? [] : [{ id: 'open', label: labels.open, run: () => { open(href) } }]),
+    { id: 'open-in-browser', label: labels.openInBrowser, run: () => { window.open(href, '_blank', 'noopener,noreferrer') } },
+    { id: 'copy-address', label: labels.copyAddress, run: () => { void writeClipboard(href) } },
+  ]
   return (
-    <a
-      href={href}
-      {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-      onClick={open === undefined ? undefined : (event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-        event.preventDefault()
-        open(href)
-      }}
-    >
-      {glyph && <LinkIconMedium kind="url" href={href} className={css.linkIcon} />}
-      {children}
-    </a>
+    <>
+      <a
+        href={href}
+        {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+        onClick={open === undefined ? undefined : (event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          open(href)
+        }}
+        onContextMenu={(event) => { linkMenu.open(event, actions) }}
+      >
+        {glyph && <LinkIconMedium kind="url" href={href} className={css.linkIcon} />}
+        {children}
+      </a>
+      {linkMenu.menu}
+    </>
   )
 }
 
 /** Local destinations use the scoped file delegate after settlement. */
-function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true, streaming = false): ReactNode {
+function renderAnchor(
+  url: string, children: ReactNode[], key: Key, glyph = true, streaming = false,
+  labels?: MarkdownLinkLabels,
+): ReactNode {
   const file = streaming ? undefined : parseFileLink(url)
   if (file !== undefined) {
-    return <MarkdownFileLink key={key} file={file} glyph={glyph}>{children}</MarkdownFileLink>
+    return <MarkdownFileLink key={key} file={file} glyph={glyph} labels={labels}>{children}</MarkdownFileLink>
   }
-  return renderSafeLink(normalizeUri(url), children, key, glyph)
+  return renderSafeLink(normalizeUri(url), children, key, glyph, labels)
 }
 
-function MarkdownFileLink({ file, glyph, children }: {
+/** An inline-code token the owner resolved to a file: a click opens it. */
+function FileMention({ value, mention, labels }: {
+  readonly value: string
+  readonly mention: { open: () => void; label: string; title: string }
+  readonly labels: MarkdownLinkLabels | undefined
+}): ReactNode {
+  const linkMenu = useLinkMenu()
+  return (
+    <code>
+      <button
+        type="button"
+        className={css.fileMention}
+        title={mention.title}
+        aria-label={mention.label}
+        onClick={mention.open}
+        onContextMenu={(event) => { linkMenu.open(event, fileMenuActions(labels, mention.open, mention.title)) }}
+      >
+        <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
+        {value}
+      </button>
+      {linkMenu.menu}
+    </code>
+  )
+}
+
+function MarkdownFileLink({ file, glyph, labels, children }: {
   readonly file: { path: string; line?: number }
   readonly glyph: boolean
+  readonly labels: MarkdownLinkLabels | undefined
   readonly children: ReactNode[]
 }): ReactNode {
-  const { openFile, fileImages } = useMarkdownDelegate()
+  const { openFile, fileImages, filePath } = useMarkdownDelegate()
+  const linkMenu = useLinkMenu()
   if (openFile === undefined) return <>{children}</>
+  const openThis = (): void => { openFile(file.path, file.line === undefined ? undefined : { line: file.line }) }
   // Pure-image anchors already contain their preview and keep one navigation target.
   const preview = glyph && classifyLinkPath(file.path) === 'image' ? fileImages : undefined
   const src = preview?.resolve(file.path)
@@ -593,18 +651,19 @@ function MarkdownFileLink({ file, glyph, children }: {
       type="button"
       className={clsx(css.fileMention, css.fileLink)}
       title={src === undefined ? file.path : undefined}
-      onClick={() => { openFile(file.path, file.line === undefined ? undefined : { line: file.line }) }}
+      onClick={openThis}
+      onContextMenu={(event) => { linkMenu.open(event, fileMenuActions(labels, openThis, filePath?.(file.path) ?? file.path)) }}
     >
       {glyph && <LinkIconMedium kind={classifyLinkPath(file.path)} className={css.linkIcon} />}
       {children}
     </button>
   )
-  if (src === undefined || preview === undefined) return anchor
-  return <HoverCard inline anchor={anchor}
+  if (src === undefined || preview === undefined) return <>{anchor}{linkMenu.menu}</>
+  return <>{linkMenu.menu}<HoverCard inline anchor={anchor}
     content={<>
       <ImagePreview src={src} alt={file.path} loadingLabel={preview.labels.loading} failedLabel={preview.labels.failed} />
       <span className={css.previewName}>{file.path.split(/[\\/]/u).pop()}</span>
-    </>} />
+    </>} /></>
 }
 
 /**
@@ -683,7 +742,7 @@ function renderLinkReference(
     return <Fragment key={key}>{'['}{renderChildren(node.children, context)}{referenceSuffix(node)}</Fragment>
   }
   const rendered = renderChildren(node.children, { ...context, inLink: true })
-  return renderAnchor(definition.url, rendered, key, !anchorWrapsOnlyImages(node.children), context.streaming)
+  return renderAnchor(definition.url, rendered, key, !anchorWrapsOnlyImages(node.children), context.streaming, context.labels.links)
 }
 
 function renderImageReference(
