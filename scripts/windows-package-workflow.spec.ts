@@ -69,7 +69,7 @@ it('routes manual packaging to a hosted Windows runner with explicit preset and 
   expect(workflow.on.workflow_dispatch!.inputs.signing!.default).toBe('unsigned')
   expect(workflow.on.workflow_dispatch!.inputs.build_version!.required).toBe(false)
   expect(workflow.on.workflow_dispatch!.inputs.version_mode!.default).toBe('default')
-  expect(workflow.on.workflow_dispatch!.inputs.source_ref!.default).toBe('master')
+  expect(workflow.on.workflow_dispatch!.inputs.source_ref!.default).toBe('main')
   expect(job.env.PACKAGE_VERSION_MODE).toBe('${{ inputs.version_mode }}')
   expect(job.env.PACKAGE_SOURCE_REF).toBe('${{ inputs.source_ref }}')
   expect(job.env).not.toHaveProperty('DSH_DESKTOP_UPDATE_CHANNEL')

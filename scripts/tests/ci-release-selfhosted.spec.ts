@@ -59,7 +59,7 @@ const trustedPush = {
   'github.repository': repository,
   'github.actor': 'maintainer',
   'github.event_name': 'push',
-  'github.ref': 'refs/heads/master',
+  'github.ref': 'refs/heads/main',
 }
 const fallbackCases: Array<[string, Record<string, string | boolean>]> = [
   ['unset switch', { ...trustedPr, 'vars.DSH_CI_FAILOVER_LINUX': '' }],
@@ -86,7 +86,7 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
     const release = workflow(file)
     it('preserves the logical jobs, rehearsal events and read-only permission', () => {
       expect(Object.keys(release.jobs)).toEqual(jobIds)
-      expect(release.on).toEqual({ pull_request: null, push: { branches: ['master'] }, workflow_dispatch: null })
+      expect(release.on).toEqual({ pull_request: null, push: { branches: ['main'] }, workflow_dispatch: null })
       expect(release.permissions).toEqual({ contents: 'read' })
       expect(release.concurrency).toEqual({ group: '${{ github.workflow }}-${{ github.ref }}', 'cancel-in-progress': true })
     })
