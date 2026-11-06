@@ -12,7 +12,7 @@ export const FISH_LOGO_BELLY_PATH = 'M116.5 108C116.5 108 120.2 107.2 122 107.5C
 /** The shield behind the shark (stroked by the rim). */
 export const FISH_LOGO_SHIELD_PATH = 'M231 26L404 82L398 236L242 388L78 236L56 82Z'
 
-/** Colours of the owner's art. */
+/** Colours of the Deepsleek shark art. */
 export const FISH_LOGO_COLORS = { shield: '#011c40', rim: '#20e6f3', shark: '#0a5fb6', belly: '#c7e1f8' } as const
 
 /**
