@@ -2,10 +2,14 @@
 
 English | [中文](README.zh.md)
 
-Python subprocess SDK for driving Deepsleek over newline-delimited JSON-RPC on stdio. Install `deepseek-harness-sdk`; it installs the exact same-version `deepseek-harness-runtime-bin` wheel for the current platform.
+Python subprocess SDK for driving Deepsleek over newline-delimited JSON-RPC on stdio. Deepsleek publishes no PyPI packages: build the runtime for the current platform from a repository checkout, then install `deepseek-harness-sdk` with its matching `deepseek-harness-runtime-bin`. The [Python contributor workflows](../development.md) cover other targets and wheel builds.
 
 ```sh
-python -m pip install deepseek-harness-sdk
+git clone https://github.com/ordinarybob/Deepsleek.git
+cd Deepsleek
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 ## Optional Office operations

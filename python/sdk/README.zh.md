@@ -2,10 +2,14 @@
 
 [English](README.md) | 中文
 
-用于通过 stdio 上按行分隔的 JSON-RPC 驱动 Deepsleek 的 Python 子进程 SDK。安装 `deepseek-harness-sdk` 时，会同时安装当前平台上版本完全相同的 `deepseek-harness-runtime-bin` wheel 包。
+用于通过 stdio 上按行分隔的 JSON-RPC 驱动 Deepsleek 的 Python 子进程 SDK。Deepsleek 不发布 PyPI 包：请在仓库源码中为当前平台构建运行时，再安装 `deepseek-harness-sdk` 及与之匹配的 `deepseek-harness-runtime-bin`。其他目标平台与 wheel 构建见 [Python 贡献者工作流](../development.zh.md)。
 
 ```sh
-python -m pip install deepseek-harness-sdk
+git clone https://github.com/ordinarybob/Deepsleek.git
+cd Deepsleek
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 ## 可选 Office 操作

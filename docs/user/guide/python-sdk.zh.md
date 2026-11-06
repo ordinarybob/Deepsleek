@@ -2,12 +2,13 @@
 
 [English](python-sdk.md) | 中文
 
-本教程安装已发布的 Python SDK，运行随附的独立极简 profile，并说明如何从自己的程序自定义同一个 `dsh` profile。
+本教程从源码构建 Python SDK，运行随附的独立极简 profile，并说明如何从自己的程序自定义同一个 `dsh` profile。
 
 ## 前置条件
 
 - Python 3.10 或更高版本
 - Git
+- Node.js 22（22.19 或更高）或 Node.js 24 及更高版本，以及 pnpm，用于构建运行时
 - Linux x64、Linux arm64、arm64 上的 macOS 14 或更高版本，或 Windows x64
 - DeepSeek 兼容的 API endpoint 与凭据
 - 隔离的 workspace 与隔离的 Harness home
@@ -22,24 +23,28 @@
 ::: code-group
 
 ```sh [Linux/macOS]
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
+git clone https://github.com/ordinarybob/Deepsleek.git
+cd Deepsleek
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install deepseek-harness-sdk
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 ```powershell [Windows PowerShell]
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-Set-Location deepseek-harness
+git clone https://github.com/ordinarybob/Deepsleek.git
+Set-Location Deepsleek
 py -3.10 -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install deepseek-harness-sdk
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 :::
 
-安装内容包含匹配的原生运行时 wheel 与 `dsh` 命令。普通 SDK 运行不需要系统 Node.js。需要构建产物的仓库贡献者应使用 [Python 贡献者工作流](../../../python/development.zh.md)。
+安装内容包含匹配的原生运行时与 `dsh` 命令。普通 SDK 运行不需要系统 Node.js。需要构建产物的仓库贡献者应使用 [Python 贡献者工作流](../../../python/development.zh.md)。
 
 ## 运行检入示例
 
