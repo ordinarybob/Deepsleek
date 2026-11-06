@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package lets the model create named teammates, send them messages, inspect availability, wait for progress, interrupt stuck work, and coordinate through a shared task board. Every team member receives the same nine tools and guidance for coordinating in a shared workspace. It replaces legacy subagent controls with the same tool names, so compositions that need both must disable the legacy definitions. The package is published under its experimental name and provides no stability guarantee.
+This package lets the model create named teammates, send them messages, inspect availability, wait for progress, interrupt stuck work, and coordinate through a shared task board. Every team member receives the same nine tools and guidance for coordinating in a shared workspace. Three of them share names with the subagent controls; when a member's composition also mounts those controls, the Team tool accepts their `agent_id` form too, so each name stays one tool. The package is published under its experimental name and provides no stability guarantee.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Add this package on top of `@deepseek-ai/dsh-experimental-agent-team` when the m
 
 ### When to choose it
 
-Choose it when the model should create and coordinate teammates by itself rather than a human driving subagent controls. Avoid it when the legacy global subagent tools with the same names must stay available: the team tools replace them for team members, so a composition that wants both must disable the legacy definitions.
+Choose it when the model should create and coordinate teammates by itself rather than a human driving subagent controls. It can sit beside the subagent controls: a team member then reaches teammates by `target` and the subagents it started by `agent_id` through the same tools.
 
 ### Smallest working example
 
@@ -63,6 +63,8 @@ The nine tools group into four capabilities:
 
 Creation and listing results identify members by `target`, with no member Session ID. Use that value in message and interrupt calls or the task tools’ `owner` parameter; task `ownerName` uses the same value. `inactive` means no turn is executing, whether the member is loaded or must be resumed; it does not describe task completion or outcome. `provisioning` and `failed` describe member creation. Any member can message any other member and use the task board; only the Lead creates and interrupts teammates. Task updates keep the domain's owner and revision checks, so an outdated edit is rejected instead of overwriting newer work.
 
+When the member's composition also mounts `@deepseek-ai/dsh-tool-subagent-control` (for example in a preset's delegation group), `send_message` and `interrupt_agent` also accept that package's `agent_id` in place of `target`, and `list_agents` accepts its `scope` and lists the subagents the member started (`kind`, `id`, `label`, `status`) after the Team rows. An `agent_id` call runs through the subagent control unchanged, including its result text. Pass exactly one of `target` and `agent_id`; a Team member's Session id is refused in favor of its target. Without the controls the schemas stay Team-only.
+
 ### What success and failure look like
 
 `send_message` returns `{ "sent": true }` after inbox acceptance, without exposing the message ID. Success does not confirm recipient processing or a synchronous storage flush; send failures are reported as tool errors. `wait_agent` returns `noProgress` right away when no other member is running or provisioning, telling the caller to wake a teammate first; otherwise it waits for the next change and the caller re-reads state afterward. Task edits based on an outdated revision are rejected rather than overwriting newer work.
@@ -95,7 +97,7 @@ The [Agent Teams Agent Note](../../../.agents/notes/implemented/feature/2026-08-
 
 ### Policy and tools
 
-One `team:policy` section on the member scope states the shared coordination rules; the fixed text and the nine tool registrations are declared in [`src/index.ts`](src/index.ts). The nine tool schemas are registered in scopes recognized as Team members at publication. Scoped registrations with the same names as the legacy global continuable-subagent controls shadow those globals for team members only.
+One `team:policy` section on the member scope states the shared coordination rules; the fixed text and the nine tool registrations are declared in [`src/index.ts`](src/index.ts). The nine tool schemas are registered in scopes recognized as Team members at publication. Scoped registrations with the same names as the continuable-subagent controls shadow them for team members only. Each of the three reads what its member scope inherits through the scope parent; when that is the control's `agent_id` or list contract, it registers the routed form instead, and a `tools/change` re-check follows preset recomposition and control registration.
 
 ### Scoped registration and teardown
 
@@ -128,7 +130,7 @@ One shared system policy covers Team availability, shared-cwd safety, task coord
 
 #### Token effect
 
-Fixed policy and schema cost on every Team member request. Identity is part of the complete runtime-context snapshot. An unchanged retained snapshot adds no message; changed or removed context causes the loop to append a complete snapshot, including identity. Tool calls add compact JSON roster, task, wait, or receipt results. Peer content is retained by the Team domain in the target's history.
+Fixed policy and schema cost on every Team member request. Identity is part of the complete runtime-context snapshot. An unchanged retained snapshot adds no message; changed or removed context causes the loop to append a complete snapshot, including identity. When subagent controls are mounted, the three routed schemas carry the extra `agent_id` or `scope` parameter instead of a second same-name tool. Tool calls add compact JSON roster, task, wait, or receipt results. Peer content is retained by the Team domain in the target's history.
 
 #### KV Cache effect
 

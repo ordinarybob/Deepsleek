@@ -23,7 +23,7 @@ import type { Api, ApiKeyAuth, Model, Provider, ProviderStreams } from '@earendi
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
-import { catalogProvider, PiAiCatalogError } from './catalog.ts'
+import { catalogEndpoint, catalogProvider, PiAiCatalogError } from './catalog.ts'
 import { createProvider } from './models.ts'
 
 /**
@@ -144,7 +144,7 @@ function routeAuth(spec: ProviderSpec, catalog: Provider | undefined): Provider[
 function reuseCatalogProvider(base: Provider, spec: ProviderSpec): Provider {
   // Provider-level `baseUrl` is display metadata: pi-ai routes every request
   // through `Model.baseUrl`, which model resolution has already overridden.
-  const baseUrl = spec.baseURL ?? base.baseUrl
+  const baseUrl = spec.baseURL ?? catalogEndpoint(base.id)
   return {
     id: spec.provider,
     name: spec.displayName,

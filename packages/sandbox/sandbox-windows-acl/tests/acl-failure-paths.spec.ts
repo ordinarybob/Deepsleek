@@ -8,13 +8,16 @@
  * the real-FFI round-trip lives in acl.spec.ts (win32 only).
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 import { describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import koffi from 'koffi'
 
-import { grantWrite, revokeWrite, withPathLock } from '../src/acl.ts'
+import { denyLowIntegrityRead, grantWrite, revokeWrite, withPathLock } from '../src/acl.ts'
+import { denyConfinedRead, volumeKeepsLabels } from '../src/read-deny.ts'
 import { allocBytes, ptrAddress } from '../src/ffi.ts'
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import * as abi from '../src/win32-abi.ts'
@@ -859,5 +862,141 @@ describe('revokeWrite no-DACL path', () => {
     }
     expect(caught).toBeInstanceOf(Win32Error)
     expect((caught as Win32Error).api).toBe('LocalFree')
+  })
+})
+
+describe('denyLowIntegrityRead failure paths', () => {
+  /** The Medium integrity SID the read-deny label names. */
+  function craftMediumLabelSid(): NativePtr {
+    return craftSid(1, 0, [0, 0, 0, 0, 0, 16])
+  }
+
+  function caughtFrom(action: () => void): Win32Error {
+    let caught: unknown
+    try {
+      action()
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(Win32Error)
+    return caught as Win32Error
+  }
+
+  it('applies only the label (no DACL) when neither a descriptor nor a label stands', () => {
+    const setNamedSecurityInfoW = vi.fn(() => 0)
+    const api = aclApi({ setNamedSecurityInfoW })
+    denyLowIntegrityRead(api, 'C:\\secret.yaml', craftMediumLabelSid(), false)
+    expect(setNamedSecurityInfoW).toHaveBeenCalledWith('C:\\secret.yaml', abi.SE_FILE_OBJECT, abi.LABEL_SECURITY_INFORMATION, null, null, null, 11n)
+  })
+
+  it('reports a failed descriptor LocalFree', () => {
+    const setNamedSecurityInfoW = vi.fn(() => 0)
+    const api = aclApi({ getNamedSecurityInfoW: readStub(null, null, 6n), localFree: vi.fn(() => 1n as NativePtr), setNamedSecurityInfoW })
+    const error = caughtFrom(() => { denyLowIntegrityRead(api, 'C:\\secret.yaml', craftMediumLabelSid(), false) })
+    expect(error.api).toBe('LocalFree')
+    expect(setNamedSecurityInfoW).not.toHaveBeenCalled()
+  })
+
+  it('frees the label ACL and reports a failed SetNamedSecurityInfoW', () => {
+    const localFree = vi.fn(() => 0n as NativePtr)
+    const api = aclApi({ setNamedSecurityInfoW: vi.fn(() => 5), localFree })
+    const error = caughtFrom(() => { denyLowIntegrityRead(api, 'C:\\keys', craftMediumLabelSid(), true) })
+    expect(error.api).toBe('SetNamedSecurityInfoW')
+    expect(localFree).toHaveBeenCalledWith(11n)
+  })
+
+  it('reports a failed label-ACL LocalFree after a successful apply', () => {
+    const setNamedSecurityInfoW = vi.fn(() => 0)
+    const api = aclApi({ localFree: vi.fn(() => 1n as NativePtr), setNamedSecurityInfoW })
+    const error = caughtFrom(() => { denyLowIntegrityRead(api, 'C:\\secret.yaml', craftMediumLabelSid(), false) })
+    expect(error.api).toBe('LocalFree')
+    expect(setNamedSecurityInfoW).toHaveBeenCalledTimes(1)
+  })
+
+  describe('acceptEffective (entries below a protected root)', () => {
+    const medium = craftMediumLabelSid()
+
+    function applies(label: NativePtr | null): boolean {
+      const setNamedSecurityInfoW = vi.fn(() => 0)
+      const api = aclApi({ getNamedSecurityInfoW: readStub(null, label, null), setNamedSecurityInfoW })
+      const applied = denyLowIntegrityRead(api, 'C:\\keys\\entry', medium, false, true)
+      expect(setNamedSecurityInfoW).toHaveBeenCalledTimes(applied ? 1 : 0)
+      return applied
+    }
+
+    it('skips an entry whose first label ACE (inherited or explicit) is the Medium no-read-up label', () => {
+      expect(applies(craftAcl(abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE, abi.READ_DENY_LABEL_POLICY, medium, true))).toBe(false)
+    })
+
+    it('labels an entry with no label, a no-write-up-only label, another level, or no label ACE at all', () => {
+      expect(applies(null)).toBe(true)
+      // The older read label without no-execute-up still lets an execute-mapped read through: relabel it.
+      expect(applies(craftAcl(abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE, 0x3, medium, true))).toBe(true)
+      expect(applies(craftAcl(abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE, abi.SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, medium, true))).toBe(true)
+      expect(applies(craftAcl(abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE, abi.READ_DENY_LABEL_POLICY, medium, false))).toBe(true)
+      expect(applies(craftAcl(abi.ACCESS_ALLOWED_ACE_TYPE, abi.READ_DENY_LABEL_POLICY, medium, true))).toBe(true)
+    })
+
+    it('treats a malformed ACL header or ACE size as unlabeled', () => {
+      const badHeader = craftAcl(abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE, abi.READ_DENY_LABEL_POLICY, medium, true)
+      koffi.encode(badHeader, 2, 'uint16', 4)
+      expect(applies(badHeader)).toBe(true)
+      const badAce = craftAcl(abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE, abi.READ_DENY_LABEL_POLICY, medium, true)
+      koffi.encode(badAce, 10, 'uint16', 4)
+      expect(applies(badAce)).toBe(true)
+    })
+  })
+
+  it('denyConfinedRead reports a failed Medium SID LocalFree after labeling', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-acl-deny-free-'))
+    try {
+      const file = join(dir, 'secret.yaml')
+      writeFileSync(file, 'x')
+      const api = aclApi({
+        createWellKnownSid: vi.fn(() => 1),
+        isValidSid: vi.fn(() => 1),
+        localFree: vi.fn(() => 1n as NativePtr),
+      })
+      // The label apply's own LocalFree fails first; the finally still reports its SID free.
+      const error = caughtFrom(() => { denyConfinedRead(file, api) })
+      expect(error.api).toBe('LocalFree')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  describe('volumeKeepsLabels', () => {
+    function volumeInfo(flags: number): Mock<Win32Bindings['getVolumeInformationW']> {
+      return vi.fn((_root: string, _name: null, _nameSize: number, _serial: null, _max: null, flagsOut: Buffer) => {
+        flagsOut.writeUInt32LE(flags, 0)
+        return 1
+      })
+    }
+
+    function volumeApi(flags: number, overrides: Partial<Win32Bindings> = {}): Win32Bindings {
+      return aclApi({
+        getVolumePathNameW: vi.fn((_path: string, buffer: Buffer) => {
+          buffer.write('C:\\', 'utf16le')
+          return 1
+        }),
+        getVolumeInformationW: volumeInfo(flags),
+        ...overrides,
+      })
+    }
+
+    it('answers from FILE_PERSISTENT_ACLS on the volume root of the path', () => {
+      const info = volumeInfo(abi.FILE_PERSISTENT_ACLS | 0x7)
+      expect(volumeKeepsLabels('C:\\Users\\me\\.dsh\\.credentials.yaml', volumeApi(0, { getVolumeInformationW: info }))).toBe(true)
+      expect(info).toHaveBeenCalledWith('C:\\', null, 0, null, null, expect.any(Buffer), null, 0)
+      // exFAT reports case-preserved and Unicode names but never FILE_PERSISTENT_ACLS.
+      expect(volumeKeepsLabels('C:\\x', volumeApi(0x6))).toBe(false)
+    })
+
+    it('fails closed when the volume cannot be found or queried', () => {
+      const noPath = volumeApi(abi.FILE_PERSISTENT_ACLS, { getVolumePathNameW: vi.fn(() => 0) })
+      expect(caughtFrom(() => { volumeKeepsLabels('C:\\x', noPath) }).api).toBe('GetVolumePathNameW')
+      const noInfo = volumeApi(abi.FILE_PERSISTENT_ACLS, { getVolumeInformationW: vi.fn(() => 0) })
+      expect(caughtFrom(() => { volumeKeepsLabels('C:\\x', noInfo) }).api).toBe('GetVolumeInformationW')
+    })
   })
 })

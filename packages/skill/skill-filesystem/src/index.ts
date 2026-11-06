@@ -723,13 +723,32 @@ function isAbsentSkillPathError(error: unknown): boolean {
     || hasErrorCode(error, 'FS_NOT_DIRECTORY')
 }
 
+/**
+ * Whether a read failed for lack of permission, natively or through `ctx.fs`.
+ * Such an entry stays unreadable until its owner changes it, so discovery
+ * skips it with a warning instead of failing the whole listing.
+ */
+function isPermissionDeniedError(error: unknown): boolean {
+  const denied = (candidate: unknown): boolean => hasErrorCode(candidate, 'EACCES')
+    || hasErrorCode(candidate, 'EPERM')
+    || hasErrorCode(candidate, 'FS_PERMISSION_DENIED')
+  return denied(error) || (error instanceof Error && denied(error.cause))
+}
+
 function hasErrorCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
 async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Promise<SkillCandidate[]> {
   const skills: SkillCandidate[] = []
-  const entries = await listSkillRootEntries(root, ctx)
+  let entries
+  try {
+    entries = await listSkillRootEntries(root, ctx)
+  } catch (error) {
+    if (!isPermissionDeniedError(error)) throw error
+    ctx.logger.warn(`skill root ${root.path} ignored: permission denied: ${errorMessage(error)}`)
+    return skills
+  }
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (root.skipSystem && entry.name === '.system') continue
     const locator = entry.type === 'directory'
@@ -738,7 +757,14 @@ async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Pr
         ? { path: entry.path, directory: root.path }
         : undefined
     if (locator === undefined) continue
-    const parsed = await parseSkillFile(locator.path, ctx, undefined, root.trustedHost === true)
+    let parsed
+    try {
+      parsed = await parseSkillFile(locator.path, ctx, undefined, root.trustedHost === true)
+    } catch (error) {
+      if (!isPermissionDeniedError(error)) throw error
+      ctx.logger.warn(`skill file ${locator.path} ignored: permission denied: ${errorMessage(error)}`)
+      continue
+    }
     if (parsed === undefined) continue
     skills.push({
       name: parsed.name,

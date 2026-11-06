@@ -517,7 +517,7 @@ export interface Config {
 ```ts config-catalog
 /** Registry-probe deadline and process-local cache policy. */
 export interface Config {
-  /** Whether the dialog can compare the public npm registries. */
+  /** Whether the dialog can compare the public npm registries; off unless configured, so opening it contacts neither. */
   registryProbeEnabled: boolean
   /** Deadline for the parallel HTTPS probes, including response cleanup. */
   registryProbeTimeoutMs: number
@@ -703,7 +703,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-credentials-local`
 
-- `source`: [`packages/credentials/credentials-local/src/index.ts:64`](../packages/credentials/credentials-local/src/index.ts)
+- `source`: [`packages/credentials/credentials-local/src/index.ts:73`](../packages/credentials/credentials-local/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: file location and hot-reload behavior. */
@@ -1155,7 +1155,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-experimental-tool-agent-team`
 
 - `inject`: `agents` · `agentTeams` · `tools` · `systemPrompt`
-- `source`: [`packages/experimental/tool-agent-team/src/index.ts:17`](../packages/experimental/tool-agent-team/src/index.ts)
+- `source`: [`packages/experimental/tool-agent-team/src/index.ts:18`](../packages/experimental/tool-agent-team/src/index.ts)
 
 ```ts config-catalog
 /** Tool routing configuration. */
@@ -1625,7 +1625,7 @@ export interface PiAiProviderProfile {
    * no protocol at all; a route the catalog does not ship must name one.
    */
   api?: string
-  /** Endpoint for this route's models; defaults to the installed catalog's endpoint. */
+  /** Endpoint for this route's models; defaults to the installed catalog's endpoint, except `deepseek`, which has none and requires it. */
   baseURL?: string
   /**
    * This route's model catalog. Omission serves the installed catalog for the
@@ -2428,7 +2428,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-sandbox-local`
 
-- `source`: [`packages/sandbox/sandbox-local/src/index.ts:45`](../packages/sandbox/sandbox-local/src/index.ts)
+- `source`: [`packages/sandbox/sandbox-local/src/index.ts:52`](../packages/sandbox/sandbox-local/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. All optional — `static Config` supplies the defaults. */
@@ -2453,6 +2453,19 @@ export interface Config {
   runnerFailureSignatures?: string[]
   /** Positive timeout for each functional probe; zero would mean unbounded to Node. */
   probeTimeoutMs?: number
+  /**
+   * Extra files or directories confined commands must not read; a leading `~`
+   * expands to the OS home. The Harness home's `.env` is always protected in
+   * addition (the credentials document is labeled by `dsh-credentials-local`
+   * itself, at whatever path it is configured with). Enforced by the
+   * windows-acl rung, a directory with its whole tree; the other rungs leave
+   * reads open. An entry equal to or containing the OS home, the Harness
+   * home, the temp folder, or a confined command's workspace is rejected.
+   * Removing an entry does not remove the label it left. A path in a folder
+   * where the user may not change labels (Modify-only access, the default on
+   * a second NTFS drive) is not protected; one warning names it.
+   */
+  readDeniedPaths?: string[]
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-sandbox-local -->
@@ -3305,7 +3318,10 @@ export interface Config {
   shellDialect?: ShellDialect
   /** Interactive shell executable (default per dialect: `/bin/bash`, or the resolved pwsh). */
   shellPath?: string
-  /** Shell arguments (default per dialect: bash `--noprofile --norc -i`, pwsh `-NoLogo -NoProfile`). */
+  /**
+   * Shell arguments (default per dialect: bash `--noprofile --norc -i`, pwsh `-NoLogo -NoProfile`).
+   * pwsh always gets `-NoExit -EncodedCommand <setup>` appended, so do not end them with `-Command` or `-File`.
+   */
   shellArgs?: string[]
   /** Terminal rows. */
   rows?: number

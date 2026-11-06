@@ -77,7 +77,7 @@ kind: "package-reference"
 | `apiKeyEnv` | 无 | 按请求解析的凭据引用；省略时交由 pi-ai 环境发现 |
 | `displayName` | 提供方名 | 选择器界面显示的标签 |
 | `api` | 目录协议 | 协议格式；仅目录不提供的路由需要 |
-| `baseURL` | 目录端点 | 路由上所有模型的端点 |
+| `baseURL` | 目录端点；`deepseek` 无 | 路由上所有模型的端点；未设置它的 `deepseek` 路由在写入处被拒绝，并在发出任何请求前以 `INVALID_CONFIG` 失败 |
 | `models` | 已安装目录 | 整体替换路由目录；每个条目从已安装模型取默认值 |
 | `modelOverrides` | 无 | 重塑个别已安装目录模型，而不替换其余模型 |
 | `compat` | 目录检测 | 无法识别端点的协议兼容开关 |

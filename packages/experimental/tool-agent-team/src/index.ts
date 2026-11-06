@@ -5,8 +5,9 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { TeamTaskId } from '@deepseek-ai/dsh-experimental-agent-team'
 import type { TeamMemberView } from '@deepseek-ai/dsh-experimental-agent-team'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { InferValue, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
+import { scopeParentOf } from '@deepseek-ai/dsh-scope'
+import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
+import type { InferValue, JsonSchemaNode, ToolDefinition, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 
 /** Cordis plugin name. */
 export const name = 'tool-agent-team'
@@ -164,11 +165,182 @@ function callingAgent(agent: Agent | undefined, toolName: string): Agent {
   return agent
 }
 
+/** Team tools that share their model-visible name with a subagent-control tool. */
+type ControlName = 'send_message' | 'list_agents' | 'interrupt_agent'
+
+/** Read one declared parameter of a registered definition. */
+function parameterOf(definition: ToolDefinition, key: string): JsonSchemaNode | undefined {
+  return (definition.parameters as JsonSchemaNode).properties?.[key]
+}
+
+/**
+ * The subagent-control definition a Team tool shadows in one Agent scope: what
+ * the scope inherits for the name without its own Team registration. Only the
+ * documented control contracts qualify — `agent_id` addressing, and an array of
+ * declared rows for `list_agents` — so any other inherited tool stays shadowed.
+ */
+function shadowedControl(ctx: Context, agent: Agent, name: ControlName): ToolDefinition | undefined {
+  const definition = ctx.tools.get(name, scopeParentOf(agent))
+  if (definition === undefined) return undefined
+  if (name === 'list_agents') {
+    const schema = definition.output.schema
+    return schema.type === 'array' && schema.items !== undefined ? definition : undefined
+  }
+  return parameterOf(definition, 'agent_id') === undefined ? undefined : definition
+}
+
+/** Session ids of every Team member, including the Lead, as the caller's Team sees them. */
+function rosterIds(ctx: Context, caller: Agent): ReadonlySet<string> {
+  return new Set(ctx.agentTeams.listMembers(caller).map(member => member.id))
+}
+
+/** Combined descriptions used when a Team tool also routes to the subagent control it shadows. */
+const ROUTED_DESCRIPTIONS: Readonly<Record<ControlName, string>> = {
+  send_message: 'Send one message to another Team member by target, or to a subagent you started by agent_id; pass exactly one. A running recipient receives it at the nearest step boundary; an inactive one starts or resumes a turn.',
+  interrupt_agent: 'Interrupt one teammate\'s current turn by target while preserving its pending inbox (Team Lead only), or ask a subagent you started to stop by agent_id; pass exactly one. A local subagent can be continued later with send_message.',
+  list_agents: 'List the Lead and every durable teammate with an addressable target and current availability, followed by the subagents you started, each with kind, id, and status. inactive means no turn is executing, not a task result. provisioning and failed describe member creation. Address teammates by target and subagents by agent_id.',
+}
+
+/**
+ * Accept the shadowed control's `agent_id` addressee beside the Team `target`.
+ * A `target` call runs the unchanged Team definition; an `agent_id` call
+ * executes and renders through the control definition the scope currently
+ * inherits, so subagent residency, cold resume, and authorization stay with
+ * the subagent service. Team members remain addressable only by target.
+ */
+function routeAgentId(
+  ctx: Context, agent: Agent, team: ToolDefinition, control: ToolDefinition, agentId: JsonSchemaNode,
+): ToolDefinition {
+  const name = team.name as ControlName
+  const teamParameters = team.parameters as JsonSchemaNode
+  const controlParameters = control.parameters as JsonSchemaNode
+  const controlKeys = new Set(Object.keys(controlParameters.properties ?? {}))
+  const required = (teamParameters.required ?? []).filter(key => key !== 'target')
+  const parameters: JsonSchemaNode = {
+    type: 'object',
+    properties: { ...teamParameters.properties, agent_id: agentId },
+    ...required.length === 0 ? {} : { required },
+  }
+  const current = (): ToolDefinition => shadowedControl(ctx, agent, name) ?? control
+  const record = (args: unknown): Record<string, unknown> =>
+    typeof args === 'object' && args !== null ? args as Record<string, unknown> : {}
+  const controlArgs = (args: unknown): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(record(args)).filter(([key]) => controlKeys.has(key)))
+  const routed = (args: unknown): boolean => record(args)['agent_id'] !== undefined
+  return {
+    ...team,
+    description: ROUTED_DESCRIPTIONS[name],
+    parameters: parameters as Record<string, unknown>,
+    output: {
+      schema: { oneOf: [team.output.schema, control.output.schema] },
+      render: (args, value) => routed(args)
+        ? current().output.render(controlArgs(args), value)
+        : team.output.render(args, value),
+    },
+    async execute(args, exec) {
+      const fields = record(args)
+      if ((fields['target'] === undefined) === (fields['agent_id'] === undefined)) {
+        throw new ToolArgsError([`${name} requires exactly one of target (a Team member) or agent_id (a subagent you started)`])
+      }
+      if (!routed(args)) return await team.execute(args, exec)
+      const caller = callingAgent(exec.agent, name)
+      if (typeof fields['agent_id'] === 'string' && rosterIds(ctx, caller).has(fields['agent_id'])) {
+        throw new Error(`agent_id ${JSON.stringify(fields['agent_id'])} is a Team member; address it with its target from list_agents`)
+      }
+      return await current().execute(controlArgs(args), exec)
+    },
+  }
+}
+
+/**
+ * Append the shadowed control's subagent rows to the Team roster. Roster
+ * members are continuable children too, so their rows stay Team-only.
+ */
+function appendSubagentRows(
+  ctx: Context, agent: Agent, team: ToolDefinition, control: ToolDefinition, items: [JsonSchemaNode, JsonSchemaNode],
+): ToolDefinition {
+  return {
+    ...team,
+    description: ROUTED_DESCRIPTIONS.list_agents,
+    parameters: control.parameters,
+    output: {
+      schema: { type: 'array', items: { oneOf: items } },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
+    async execute(args, exec) {
+      const caller = callingAgent(exec.agent, 'list_agents')
+      const members = await team.execute({}, exec) as unknown[]
+      const rows = await (shadowedControl(ctx, agent, 'list_agents') ?? control).execute(args, exec) as unknown[]
+      const roster = rosterIds(ctx, caller)
+      return [...members, ...rows.filter((row) => {
+        const id = typeof row === 'object' && row !== null ? (row as { id?: unknown }).id : undefined
+        return typeof id !== 'string' || !roster.has(id)
+      })]
+    },
+  }
+}
+
+/**
+ * The Team definition one scope registers: routed to the qualifying control it
+ * shadows, or the unchanged Team definition when it inherits none.
+ */
+function scopedDefinition(ctx: Context, agent: Agent, team: ToolDefinition): { definition: ToolDefinition; routed: boolean } {
+  const control = shadowedControl(ctx, agent, team.name as ControlName)
+  let definition: ToolDefinition | undefined
+  if (control !== undefined && team.name === 'list_agents') {
+    const teamItems = team.output.schema.items
+    const controlItems = control.output.schema.items
+    if (teamItems !== undefined && controlItems !== undefined) {
+      definition = appendSubagentRows(ctx, agent, team, control, [teamItems, controlItems])
+    }
+  } else if (control !== undefined) {
+    const agentId = parameterOf(control, 'agent_id')
+    if (agentId !== undefined) definition = routeAgentId(ctx, agent, team, control, agentId)
+  }
+  return definition === undefined ? { definition: team, routed: false } : { definition, routed: true }
+}
+
+/** One installed Team scope: its disposer and the re-check of shadowed controls. */
+interface InstalledScope {
+  readonly dispose: () => void
+  readonly refresh: () => void
+}
+
 /** Register the complete Team tool set in one exact Agent scope. */
-function install(agent: Agent, ctx: Context, config: Required<Config>): () => void {
+function install(agent: Agent, ctx: Context, config: Required<Config>): InstalledScope {
   const scoped = agent.ctx
   const disposers: Array<() => unknown> = []
   const register = (disposer: () => unknown): void => { disposers.push(disposer) }
+  // Same-name Team tools shadow inherited subagent controls; each one also
+  // routes to the control it shadows, so the scope keeps one tool per name.
+  const routes = new Map<ControlName, { team: ToolDefinition; routed: boolean; dispose: () => unknown }>()
+  const mount = (team: ToolDefinition): void => {
+    const name = team.name as ControlName
+    routes.delete(name)
+    const { definition, routed } = scopedDefinition(ctx, agent, team)
+    routes.set(name, { team, routed, dispose: scoped.tools.register(definition) })
+  }
+  const route = (team: ToolDefinition): void => {
+    mount(team)
+    register(() => routes.get(team.name as ControlName)?.dispose())
+  }
+  let refreshing = false
+  const refresh = (): void => {
+    // Re-registration emits tools/change synchronously.
+    if (refreshing) return
+    refreshing = true
+    try {
+      for (const [name, entry] of routes) {
+        if ((shadowedControl(ctx, agent, name) !== undefined) === entry.routed) continue
+        void entry.dispose()
+        mount(entry.team)
+      }
+    } catch (error: unknown) {
+      ctx.logger.warn(`Agent Teams tools for "${agent.id}" could not follow a subagent-control change: ${String(error)}`)
+    } finally {
+      refreshing = false
+    }
+  }
   try {
     register(scoped.systemPrompt.section({
       name: 'team:policy',
@@ -218,7 +390,7 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
       },
     })))
 
-    register(scoped.tools.register(defineTool({
+    route(defineTool({
       name: 'send_message',
       description: 'Send one message to another Team member. A running target receives it at the nearest step boundary; an inactive target starts or resumes a turn.',
       parameters: {
@@ -234,9 +406,9 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
         })
         return { sent: true }
       },
-    })))
+    }))
 
-    register(scoped.tools.register(defineTool({
+    route(defineTool({
       name: 'list_agents',
       description: 'List the Lead and every durable teammate with an addressable target and current availability. inactive means no turn is executing, not a task result. provisioning and failed describe member creation.',
       parameters: {},
@@ -244,7 +416,7 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
       execute(_args, exec) {
         return Promise.resolve(ctx.agentTeams.listMembers(callingAgent(exec.agent, 'list_agents')).map(modelMember))
       },
-    })))
+    }))
 
     register(scoped.tools.register(defineTool({
       name: 'wait_agent',
@@ -282,7 +454,7 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
     })))
 
     if (config.interrupt) {
-      register(scoped.tools.register(defineTool({
+      route(defineTool({
         name: 'interrupt_agent',
         description: 'Interrupt one teammate\'s current turn while preserving its pending inbox. Team Lead only.',
         parameters: {
@@ -292,7 +464,7 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
         execute(args, exec) {
           return Promise.resolve(ctx.agentTeams.interrupt(callingAgent(exec.agent, 'interrupt_agent'), args.target))
         },
-      })))
+      }))
     }
 
     register(scoped.tools.register(defineTool({
@@ -402,8 +574,11 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
     for (const dispose of disposers.reverse()) void dispose()
     throw error
   }
-  return () => {
-    for (const dispose of disposers.reverse()) void dispose()
+  return {
+    dispose: () => {
+      for (const dispose of disposers.reverse()) void dispose()
+    },
+    refresh,
   }
 }
 
@@ -414,7 +589,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     freshProvider: config.freshProvider ?? 'spawn',
     forkProvider: config.forkProvider ?? 'fork',
   }
-  const installed = new Map<Agent, () => void>()
+  const installed = new Map<Agent, InstalledScope>()
   const maybeInstall = (agent: Agent): void => {
     if (installed.has(agent) || ctx.agentTeams.tryMembership(agent) === undefined) return
     installed.set(agent, install(agent, ctx, resolved))
@@ -422,11 +597,15 @@ export function apply(ctx: Context, config: Config = {}): void {
   for (const agent of ctx.agents.list()) maybeInstall(agent)
   ctx.on('agent/created', ({ agent }) => { maybeInstall(agent) })
   ctx.on('agent/disposed', ({ agent }) => {
-    installed.get(agent)?.()
+    installed.get(agent)?.dispose()
     installed.delete(agent)
   })
+  // Preset recomposition and control (un)registration change what a scope inherits.
+  ctx.on('tools/change', () => {
+    for (const scope of installed.values()) scope.refresh()
+  })
   ctx.effect(() => () => {
-    for (const dispose of installed.values()) dispose()
+    for (const scope of installed.values()) scope.dispose()
     installed.clear()
   }, 'tool-team.scopedTools()')
 }

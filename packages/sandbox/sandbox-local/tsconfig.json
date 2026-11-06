@@ -21,6 +21,9 @@
       "path": "../../../native/system/packages/entry"
     },
     {
+      "path": "../../util/home-paths"
+    },
+    {
       "path": "../../llm/llm"
     },
     {

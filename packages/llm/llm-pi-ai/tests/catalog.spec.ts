@@ -723,7 +723,7 @@ describe('per-model reasoning efforts', () => {
     expect(getSupportedThinkingLevels(catalogModel as Model<Api>)).toEqual(['off', 'low', 'high', 'max'])
 
     const model = modelOf({
-      deepseek: { models: [{ id: catalogModel.id, reasoningEfforts: { off: null, high: 'high' } }] },
+      deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id, reasoningEfforts: { off: null, high: 'high' } }] },
     }, 'deepseek')
 
     expect(getSupportedThinkingLevels(model)).toEqual(['off', 'high'])
@@ -737,7 +737,7 @@ describe('per-model reasoning efforts', () => {
     if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
     expect(catalogModel.reasoning).toBe(true)
 
-    const model = modelOf({ deepseek: { models: [{ id: catalogModel.id, reasoningEfforts: false }] } }, 'deepseek')
+    const model = modelOf({ deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id, reasoningEfforts: false }] } }, 'deepseek')
 
     expect(model.reasoning).toBe(false)
     expect(getSupportedThinkingLevels(model)).toEqual(['off'])
@@ -747,7 +747,7 @@ describe('per-model reasoning efforts', () => {
     const [catalogModel] = getBuiltinModels('deepseek')
     if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
 
-    const model = modelOf({ deepseek: { models: [{ id: catalogModel.id }] } }, 'deepseek')
+    const model = modelOf({ deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id }] } }, 'deepseek')
 
     expect(model.reasoning).toBe(catalogModel.reasoning)
     expect(model.thinkingLevelMap).toEqual(catalogModel.thinkingLevelMap)
@@ -780,6 +780,7 @@ describe('modelOverrides', () => {
     const target = deepseekModel()
     const resolved = resolveProfiles({
       deepseek: {
+        baseURL: 'https://catalog.test',
         modelOverrides: {
           [target.id]: {
             name: 'DeepSeek (proxied)',
@@ -870,7 +871,7 @@ describe('compat switches', () => {
     expect(inherited.requiresReasoningContentOnAssistantMessages).toBe(true)
 
     const models = modelsOf({
-      deepseek: { models: [{ id: catalogModel.id, compat: { thinkingFormat: 'openai' } }] },
+      deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id, compat: { thinkingFormat: 'openai' } }] },
     }, 'deepseek')
 
     // The one switched field changes; the catalog's other quirks survive,

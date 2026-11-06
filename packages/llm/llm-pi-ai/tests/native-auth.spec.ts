@@ -70,6 +70,11 @@ describe('provider metadata', () => {
     expect(PROVIDER_DATA.opencode.defaultBaseURL).toBeUndefined()
   })
 
+  it('advertises no built-in endpoint for the deepseek catalog route', () => {
+    expect(PROVIDER_DATA.deepseek.defaultBaseURL).toBeUndefined()
+    expect(PROVIDER_DATA.deepseek.env).toEqual(['DEEPSEEK_API_KEY'])
+  })
+
   it('does not execute authentication when returning metadata at runtime', () => {
     const provider = catalogProvider('openai')!
     const resolve = vi.fn(() => { throw new Error('must not execute') })

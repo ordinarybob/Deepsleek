@@ -7,8 +7,9 @@
  * runner.spec.ts on win32 hosts.
  */
 
-import { tmpdir } from 'node:os'
-import { describe, expect, it, vi } from 'vitest'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
@@ -16,15 +17,31 @@ import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
 
-async function setup(internals: LocalSandboxProvider['internals']) {
+/**
+ * The Harness home the provider resolves through `DSH_HOME`, and the read
+ * denial every runner call carries for its `.env` (the credentials document
+ * labels itself).
+ */
+const HARNESS_HOME = resolve(tmpdir(), 'dsh-provider-chain-home')
+const HARNESS_DENY_READ = ['--deny-read', join(HARNESS_HOME, '.env')]
+
+async function setup(internals: LocalSandboxProvider['internals'], config: { readDeniedPaths?: string[] } = {}) {
   const ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
+  await ctx.plugin(LocalSandboxProvider, config)
   const sandbox = ctx.sandbox as LocalSandboxProvider
   sandbox.internals = internals
   return sandbox
 }
 
 describe('windows-acl win32 chain (LocalSandboxProvider)', () => {
+  beforeEach(() => {
+    vi.stubEnv('DSH_HOME', HARNESS_HOME)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it('agentless workspace-write: runner argv prefix, temp root, mode flag, partial enforcement, ACL denial dialect', async () => {
     const probeWindowsAcl = vi.fn(() => true)
     const sandbox = await setup({
@@ -38,6 +55,7 @@ describe('windows-acl win32 chain (LocalSandboxProvider)', () => {
       '--workspace', '/ws',
       '--temp', tmpdir(),
       '--mode', 'workspace-write',
+      ...HARNESS_DENY_READ,
       '--',
       'pwsh', '/Command', 'x',
     ])
@@ -51,8 +69,34 @@ describe('windows-acl win32 chain (LocalSandboxProvider)', () => {
   it('read-only: same runner and contract, read-only mode flag', async () => {
     const sandbox = await setup({ platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv.slice(-4)).toEqual(['--mode', 'read-only', '--', 'true'])
+    expect(confined.argv.slice(-6)).toEqual(['--mode', 'read-only', ...HARNESS_DENY_READ, '--', 'true'])
     expect(confined.enforcement).toBe('partial')
     expect(confined.runnerFailureRules).toEqual([{ allowedExitCodes: [127], fatalSignatures: ['windows-acl-run: '] }])
+  })
+
+  it('configured readDeniedPaths follow the Harness home secrets on every runner call; ~ expands to the OS home', async () => {
+    const extra = resolve(tmpdir(), 'dsh-provider-chain-extra')
+    const sandbox = await setup(
+      { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] },
+      { readDeniedPaths: ['~/.app-secrets', extra] },
+    )
+    const expected = [...HARNESS_DENY_READ, '--deny-read', join(homedir(), '.app-secrets'), '--deny-read', extra, '--', 'true']
+    for (const policy of [RO, WW]) {
+      const { argv } = await sandbox.confine(['true'], policy)
+      expect(argv.slice(-expected.length), policy.mode).toEqual(expected)
+    }
+  })
+
+  it('rejects readDeniedPaths entries that equal or contain the home folder, the Harness home, the temp folder, or the workspace', async () => {
+    const internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
+    for (const [entry, folder] of [
+      ['~', 'home folder'], [HARNESS_HOME, 'Harness home'], [resolve(tmpdir(), '..'), 'temp folder'],
+    ] as const) {
+      await expect(setup(internals, { readDeniedPaths: [entry] }), entry).rejects.toThrow(`equals or contains the ${folder}`)
+    }
+    const workspaceParent = resolve(tmpdir(), 'dsh-provider-chain-projects')
+    const sandbox = await setup(internals, { readDeniedPaths: [workspaceParent] })
+    await expect(sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: join(workspaceParent, 'app') }))
+      .rejects.toThrow('equals or contains the workspace')
   })
 })

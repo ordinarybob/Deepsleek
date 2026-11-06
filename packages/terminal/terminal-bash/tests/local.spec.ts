@@ -159,6 +159,29 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     }
   }, 10_000)
 
+  it('neither recalls nor rewrites the user bash history', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-pty-home-'))
+    roots.push(home)
+    const historyFile = join(home, '.bash_history')
+    const ownerHistory = 'echo owner-history-marker\n'
+    writeFileSync(historyFile, ownerHistory)
+    const previousHome = process.env.HOME
+    process.env.HOME = home
+    try {
+      const { ctx, agent } = await harness('danger-full-access')
+      const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+      const listed = ctx.terminals.startSend(agent, created.sessionId, { text: 'printf "histfile=[%s]\n" "$HISTFILE"; history', submit: true })
+      const result = await listed.done
+      expect(result.viewport).toContain('histfile=[]')
+      expect(result.viewport).not.toContain('owner-history-marker')
+      expect(await ctx.terminals.kill(agent, created.sessionId)).toBe(true)
+      expect(readFileSync(historyFile, 'utf8')).toBe(ownerHistory)
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+    }
+  }, 10_000)
+
   it('restores the controlled prompt after an in-shell PS1 override', async () => {
     // The silence tier is pushed beyond every assertion below, so each settle
     // proves prompt-based readiness survives the override rather than the

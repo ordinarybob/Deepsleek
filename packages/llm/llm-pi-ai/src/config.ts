@@ -100,7 +100,7 @@ export interface PiAiProviderProfile {
    * no protocol at all; a route the catalog does not ship must name one.
    */
   api?: string
-  /** Endpoint for this route's models; defaults to the installed catalog's endpoint. */
+  /** Endpoint for this route's models; defaults to the installed catalog's endpoint, except `deepseek`, which has none and requires it. */
   baseURL?: string
   /**
    * This route's model catalog. Omission serves the installed catalog for the

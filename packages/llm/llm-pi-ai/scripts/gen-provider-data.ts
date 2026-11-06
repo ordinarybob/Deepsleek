@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import type { Provider } from '@earendil-works/pi-ai'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
+import { NO_BUILTIN_ENDPOINT } from '../src/catalog.ts'
 
 interface ProviderData {
   env: readonly string[]
@@ -105,7 +106,9 @@ export async function generateProviderData(providers: readonly Provider[] = buil
       env = fallback
     }
     const urls = provider.getModels().map(model => model.baseUrl)
-    const fixed = provider.baseUrl || (urls.length > 0 && urls.every(url => url === urls[0]) ? urls[0] : undefined)
+    // A route this build ships without its vendor endpoint advertises none.
+    const fixed = NO_BUILTIN_ENDPOINT.has(provider.id) ? undefined
+      : provider.baseUrl || (urls.length > 0 && urls.every(url => url === urls[0]) ? urls[0] : undefined)
     const baseURLEnv = [...new Set([
       ...(SUPPLEMENTS[provider.id]?.baseURLEnv ?? []),
       ...[provider.baseUrl ?? '', ...urls].flatMap(url => [...url.matchAll(/\{([A-Z][A-Z0-9_]+)\}/g)].map(match => match[1]!)),

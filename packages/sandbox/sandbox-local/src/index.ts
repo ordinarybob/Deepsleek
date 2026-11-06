@@ -14,17 +14,20 @@
  * every later provision O(1) instead of re-propagating the tree per
  * session); the private-temp ACEs are revoked on dispose. The runner
  * receives both SIDs (their presence marks the seam-managed contract) and
- * stops managing DACLs itself. The rung reports partial enforcement because
- * NTFS hard links alias one file object across paths, reads stay unconfined,
- * and a tree another AppContainer tool has ACL'd with a package SID is not
+ * stops managing DACLs itself. Every runner call also names the paths no
+ * confined command may read (`--deny-read`: the Harness home's `.env` plus
+ * `readDeniedPaths`; the credentials document is labeled by its own
+ * provider, `dsh-credentials-local`, at its configured path). The rung reports partial enforcement
+ * because NTFS hard links alias one file object across paths, other reads
+ * stay unconfined, and a tree another AppContainer tool has ACL'd with a package SID is not
  * readable by the Low-integrity child.
  * @module @deepseek-ai/dsh-sandbox-local
  */
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   LAUNCHER_BIN,
@@ -37,7 +40,11 @@ import z from '@deepseek-ai/schemastery'
 import { SandboxProvider, SandboxUnavailableError, canonicalPath } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxEnforcement, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { AclWriteGrant, assertTempRootOutsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
+import {
+  AclWriteGrant, assertReadDeniedPathsDisjoint, assertTempRootOutsideWorkspace, denyConfinedRead, isAccessDenied, registerAclDiagnosisSkill,
+  tempWriteSid, workspaceWriteSid,
+} from '@deepseek-ai/dsh-sandbox-windows-acl'
+import { expandHomePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { bwrapProfileArgs, landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
 
@@ -63,7 +70,27 @@ export interface Config {
   runnerFailureSignatures?: string[]
   /** Positive timeout for each functional probe; zero would mean unbounded to Node. */
   probeTimeoutMs?: number
+  /**
+   * Extra files or directories confined commands must not read; a leading `~`
+   * expands to the OS home. The Harness home's `.env` is always protected in
+   * addition (the credentials document is labeled by `dsh-credentials-local`
+   * itself, at whatever path it is configured with). Enforced by the
+   * windows-acl rung, a directory with its whole tree; the other rungs leave
+   * reads open. An entry equal to or containing the OS home, the Harness
+   * home, the temp folder, or a confined command's workspace is rejected.
+   * Removing an entry does not remove the label it left. A path in a folder
+   * where the user may not change labels (Modify-only access, the default on
+   * a second NTFS drive) is not protected; one warning names it.
+   */
+  readDeniedPaths?: string[]
 }
+
+/**
+ * The Harness home's `.env` layer, resolved like `dsh-app-boot`'s loader
+ * (`resolveDshHome()`). Nothing in the harness writes it, so the runner's
+ * per-spawn relabel is its protection.
+ */
+const HARNESS_ENV_FILE = '.env'
 
 /** Probe whether `bwrap` can create the profile; the provider caches the bounded result. */
 function defaultProbeBwrap(timeoutMs: number): boolean {
@@ -255,6 +282,7 @@ export class LocalSandboxProvider extends SandboxProvider {
     runnerCommand: z.array(z.string()).default([]),
     runnerFailureSignatures: z.array(z.string()).default([]),
     probeTimeoutMs: z.natural().default(5_000),
+    readDeniedPaths: z.array(z.string()).default([]),
   })
 
   /** Test hook (mirrors the bash executors' `internals`). */
@@ -263,6 +291,10 @@ export class LocalSandboxProvider extends SandboxProvider {
   private readonly runnerCommand: string[] | undefined
   private readonly configuredRunnerFailureSignatures: string[]
   private readonly probeTimeoutMs: number
+  /** Absolute paths the windows-acl runner makes unreadable to every confined command. */
+  private readonly readDeniedPaths: string[]
+  /** Read-denied paths already reported as unlabelable; each is warned about once. */
+  private readonly unlabeledReadDenials = new Set<string>()
   /** Cached chain verdict; undefined until the first confined wrap needs it. */
   private selectedRunner: SelectedRunner | 'unavailable' | undefined
   /**
@@ -295,6 +327,14 @@ export class LocalSandboxProvider extends SandboxProvider {
     this.configuredRunnerFailureSignatures = runnerFailureSignatures
     this.probeTimeoutMs = config.probeTimeoutMs as number
     assertPositiveFinite('probeTimeoutMs', this.probeTimeoutMs)
+    const harnessHome = resolveDshHome()
+    const configured = (config.readDeniedPaths as string[]).map(path => resolve(expandHomePath(path)))
+    assertReadDeniedPathsDisjoint(configured, [
+      { name: 'home folder', path: homedir() },
+      { name: 'temp folder', path: tmpdir() },
+      { name: 'Harness home', path: harnessHome },
+    ])
+    this.readDeniedPaths = [join(harnessHome, HARNESS_ENV_FILE), ...configured]
     // An operator-supplied runner does not use the ACL backend. The registry
     // remains optional and may be mounted after this provider.
     /* v8 ignore next 3 -- Windows-only registration; the Linux coverage lane cannot take this branch */
@@ -367,6 +407,9 @@ export class LocalSandboxProvider extends SandboxProvider {
    * @returns the runner invocation.
    */
   private windowsAclRunnerArgv(policy: SandboxPolicy): string[] {
+    assertReadDeniedPathsDisjoint(this.readDeniedPaths, [{ name: 'workspace', path: policy.workspaceRoot }])
+    this.reportUnlabeledReadDenials()
+    const denyRead = this.readDeniedPaths.flatMap(path => ['--deny-read', path])
     const sessionId = policy.sessionId
     if (sessionId === undefined || policy.mode === 'read-only') {
       return [
@@ -374,6 +417,7 @@ export class LocalSandboxProvider extends SandboxProvider {
         '--workspace', policy.workspaceRoot,
         '--temp', tmpdir(),
         '--mode', policy.mode,
+        ...denyRead,
       ]
     }
     const temp = this.materializeAclGrant(sessionId, policy.workspaceRoot)
@@ -384,7 +428,28 @@ export class LocalSandboxProvider extends SandboxProvider {
       '--mode', policy.mode,
       '--write-sid', workspaceWriteSid(policy.workspaceRoot),
       '--temp-write-sid', temp.writeSid,
+      ...denyRead,
     ]
+  }
+
+  /**
+   * Label each read-denied path here, before the runner does, to learn which
+   * ones the user may not relabel (access denied: no `WRITE_OWNER`, as under
+   * Modify-only access, the default on a second NTFS drive). The runner skips
+   * those, so confined commands can read them; each is reported once per
+   * provider. Every other labeling failure throws, failing the wrap closed.
+   */
+  private reportUnlabeledReadDenials(): void {
+    for (const path of this.readDeniedPaths) {
+      if (this.unlabeledReadDenials.has(path)) continue
+      try {
+        denyConfinedRead(path)
+      } catch (error) {
+        if (!isAccessDenied(error)) throw error
+        this.unlabeledReadDenials.add(path)
+        this.ctx.logger.warn(`sandbox-local: ${path} cannot be labeled (access denied); sandboxed commands can read it`)
+      }
+    }
   }
 
   /**

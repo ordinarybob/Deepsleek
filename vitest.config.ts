@@ -43,7 +43,10 @@ const windowsUnsupportedPackages = process.platform === 'win32'
 
 const windowsUnsupportedTests = process.platform === 'win32'
   ? [
-      ...windowsUnsupportedPackages.map(path => `${path}/tests/**/*.spec.ts`),
+      // terminal-bash keeps its pwsh history-isolation suite on Windows, the platform it targets.
+      ...windowsUnsupportedPackages.map(path => path === 'packages/terminal/terminal-bash'
+        ? `${path}/tests/**/!(pwsh-history).spec.ts`
+        : `${path}/tests/**/*.spec.ts`),
       'packages/subprocess/subprocess/tests/**/*.spec.ts',
       'packages/subprocess/subprocess-local/tests/local.spec.ts',
       'packages/subprocess/subprocess-local/tests/process-inspector.spec.ts',

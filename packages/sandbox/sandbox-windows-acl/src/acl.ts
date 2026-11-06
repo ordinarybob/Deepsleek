@@ -167,22 +167,37 @@ function readCurrentSecurity(
  * @returns the ACL carrying the single inheritable label ACE.
  */
 export function buildLowLabelAcl(api: Win32Bindings, lowLabelSidPtr: NativePtr): NativePtr {
-  const sidLength = api.getLengthSid(lowLabelSidPtr)
-  if (sidLength === 0) throwLastError(api, 'GetLengthSid', 'Low mandatory label SID')
+  return buildLabelAcl(
+    api, lowLabelSidPtr, abi.SUB_CONTAINERS_AND_OBJECTS_INHERIT, abi.SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, 'Low mandatory label',
+  )
+}
+
+/**
+ * Build an ACL carrying one SYSTEM_MANDATORY_LABEL_ACE (`levelSidPtr`, the
+ * given inheritance and policy). The caller frees the returned ACL with
+ * LocalFree; a half-built ACL is released before the error is thrown.
+ * @param api - the binding table.
+ * @param levelSidPtr - the integrity-level SID the label names.
+ * @param inheritance - the ACE inheritance flags.
+ * @param policy - the SYSTEM_MANDATORY_LABEL_* policy bits.
+ * @param what - the label's name for error details.
+ * @returns the ACL carrying the single label ACE.
+ */
+function buildLabelAcl(api: Win32Bindings, levelSidPtr: NativePtr, inheritance: number, policy: number, what: string): NativePtr {
+  const sidLength = api.getLengthSid(levelSidPtr)
+  if (sidLength === 0) throwLastError(api, 'GetLengthSid', `${what} SID`)
   const aclLength = abi.ACL_HEADER_SIZE + abi.MANDATORY_ACE_OVERHEAD + sidLength
   const acl = api.localAlloc(abi.LPTR, aclLength)
-  if (isNullPtr(acl)) throwLastError(api, 'LocalAlloc', 'Low mandatory label ACL')
+  if (isNullPtr(acl)) throwLastError(api, 'LocalAlloc', `${what} ACL`)
   if (api.initializeAcl(acl, aclLength, abi.ACL_REVISION) === 0) {
     const win32Code = api.getLastError()
     api.localFree(acl) // best-effort on the error path
-    throwWin32(api, 'InitializeAcl', win32Code, 'Low mandatory label ACL')
+    throwWin32(api, 'InitializeAcl', win32Code, `${what} ACL`)
   }
-  if (api.addMandatoryAce(
-    acl, abi.ACL_REVISION, abi.SUB_CONTAINERS_AND_OBJECTS_INHERIT, abi.SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, lowLabelSidPtr,
-  ) === 0) {
+  if (api.addMandatoryAce(acl, abi.ACL_REVISION, inheritance, policy, levelSidPtr) === 0) {
     const win32Code = api.getLastError()
     api.localFree(acl) // best-effort on the error path
-    throwWin32(api, 'AddMandatoryAce', win32Code, 'Low mandatory label ACL')
+    throwWin32(api, 'AddMandatoryAce', win32Code, `${what} ACL`)
   }
   return acl
 }
@@ -411,6 +426,87 @@ export function grantWrite(
       oldAcl, { kind: 'apply', acl: label }, descriptor, 'grantWrite',
     )
   })
+}
+
+/**
+ * True when the object's effective label already denies Low-integrity reads:
+ * its FIRST mandatory-label ACE (the one the kernel enforces; explicit ACEs
+ * precede inherited ones) names `mediumLabelSidPtr` with the full
+ * no-read-up, no-write-up and no-execute-up policy, inherited or explicit
+ * alike; an older label without no-execute-up does not count, so it is
+ * relabeled. A malformed header reads as "not
+ * denied", so the caller falls back to the apply.
+ * @param labelAcl - the current label ACL pointer (from {@link readCurrentSecurity}).
+ * @param mediumLabelSidPtr - the Medium integrity SID to match.
+ * @returns whether the effective label denies Low-integrity reads.
+ */
+function labelDeniesLowRead(labelAcl: NativePtr, mediumLabelSidPtr: NativePtr): boolean {
+  const aclSize = decodeUint16At(labelAcl, 2)
+  const aceCount = decodeUint16At(labelAcl, 4)
+  if (aclSize < 8 || aclSize > 1_048_576) return false
+  let offset = 8
+  for (let index = 0; index < aceCount; index++) {
+    const aceSize = decodeUint16At(labelAcl, offset + 2)
+    if (aceSize < 8 || offset + aceSize > aclSize) return false
+    if (decodeUint8At(labelAcl, offset) === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE) {
+      return (decodeUint32At(labelAcl, offset + 4) & abi.READ_DENY_LABEL_POLICY) === abi.READ_DENY_LABEL_POLICY
+        && sameSidAt(labelAcl, offset + 8, mediumLabelSidPtr, 0)
+    }
+    offset += aceSize
+  }
+  return false
+}
+
+/**
+ * Make `path` unreadable to the Low-integrity confined child: label it Medium
+ * with the no-read-up, no-write-up and no-execute-up policies (without
+ * no-execute-up a FILE_EXECUTE open maps an execute-only section whose pages
+ * read back the content). `WRITE_RESTRICTED` leaves
+ * reads to the normal access check, where the child and the user hold the
+ * same SIDs, so no DACL entry can deny the child a read without denying the
+ * user too; the integrity level is the one property that differs. Medium
+ * equals the user's own processes' level, so they read and replace the file
+ * as before. A directory's label is inheritable, and the apply propagates it
+ * to the existing children. The label is the only SACL entry this call
+ * writes; the DACL is untouched.
+ *
+ * Idempotent: the apply is skipped when the exact explicit label already
+ * stands, or — with `acceptEffective`, for entries below a protected root —
+ * when the effective label already denies the read (the root's inherited
+ * label counts). No path lock: the call replaces the label with one fixed
+ * value and merges nothing, so concurrent applies converge. The object must
+ * grant the caller `WRITE_OWNER` (the label lives in the SACL), which the
+ * owner's own files normally do.
+ * @param api - the binding table.
+ * @param path - the existing file or directory to protect.
+ * @param mediumLabelSidPtr - the Medium integrity SID (S-1-16-8192).
+ * @param directory - whether `path` is a directory (its label inherits to children).
+ * @param acceptEffective - skip when any effective read-denying label stands, inherited included.
+ * @returns whether the label was applied (false when it already stood).
+ */
+export function denyLowIntegrityRead(
+  api: Win32Bindings,
+  path: string,
+  mediumLabelSidPtr: NativePtr,
+  directory: boolean,
+  acceptEffective = false,
+): boolean {
+  const { labelAcl, descriptor } = readCurrentSecurity(api, path)
+  const inheritance = directory ? abi.SUB_CONTAINERS_AND_OBJECTS_INHERIT : 0
+  const standing = labelAcl !== null && (acceptEffective
+    ? labelDeniesLowRead(labelAcl, mediumLabelSidPtr)
+    : hasExactEntry(labelAcl, abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE, inheritance, abi.READ_DENY_LABEL_POLICY, mediumLabelSidPtr))
+  // The label ACL lives inside the descriptor: free it only after the check.
+  if (descriptor !== null && !isNullPtr(api.localFree(descriptor))) {
+    throwLastError(api, 'LocalFree', `denyLowIntegrityRead(${path}) descriptor`)
+  }
+  if (standing) return false
+  const label = buildLabelAcl(api, mediumLabelSidPtr, inheritance, abi.READ_DENY_LABEL_POLICY, 'Medium no-read-up label')
+  const applyResult = api.setNamedSecurityInfoW(path, abi.SE_FILE_OBJECT, abi.LABEL_SECURITY_INFORMATION, null, null, null, label)
+  const freedLabel = api.localFree(label)
+  if (applyResult !== abi.ERROR_SUCCESS) throwWin32(api, 'SetNamedSecurityInfoW', applyResult, `denyLowIntegrityRead(${path})`)
+  if (!isNullPtr(freedLabel)) throwLastError(api, 'LocalFree', `denyLowIntegrityRead(${path}) label ACL`)
+  return true
 }
 
 /**

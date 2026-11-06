@@ -7,7 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { scopeOf } from '@deepseek-ai/dsh-scope'
+import { bindScopeParent, createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
@@ -22,6 +22,8 @@ import { serialize } from '@deepseek-ai/dsh-llm-deepseek/src/serialize.ts'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
+import * as ToolSubagentListAgents from '../../../subagent/tool-subagent-control/src/list-agents.ts'
+import { parkParent } from '../../../subagent/tool-subagent-control/tests/park-parent.ts'
 import TeamService from '../../agent-team/src/index.ts'
 import * as toolTeam from '../src/index.ts'
 
@@ -677,6 +679,82 @@ describe('dsh-tool-team', () => {
     await fiber.dispose()
     const legacySchema = (await assembly(ctx, lead)).tools.find(schema => schema.name === 'send_message')
     expect(JSON.stringify(legacySchema)).toContain('agent_id')
+  })
+
+  it('routes agent_id addressees to the subagent control a preset scope supplies beside Team targets', async () => {
+    const { ctx, lead, adapter } = await setup([textResponse('child first answer'), 'hang', 'hang'])
+    parkParent(ctx, lead)
+    const parameterNames = (agent: Agent, name: string) => Object.keys(
+      (ctx.tools.get(name, scopeOf(agent.ctx))?.parameters as { properties?: Record<string, unknown> }).properties ?? {},
+    ).sort()
+    expect(parameterNames(lead, 'send_message')).toEqual(['message', 'target'])
+
+    // A preset mounts the subagent controls on the Lead's enclosing scope.
+    const presetKey = {}
+    bindScopeParent(lead, presetKey)
+    const preset = createScope(ctx, presetKey)
+    await preset.ctx.plugin(ToolSubagentControl)
+    await preset.ctx.plugin(ToolSubagentListAgents)
+    expect(parameterNames(lead, 'send_message')).toEqual(['agent_id', 'message', 'target'])
+    expect(parameterNames(lead, 'interrupt_agent')).toEqual(['agent_id', 'target'])
+    expect(parameterNames(lead, 'list_agents')).toEqual(['scope'])
+
+    const helper = await ctx.subagents.startActivation({
+      delivery: 'parent',
+      provider: 'spawn',
+      label: 'helper task',
+      request: { prompt: [{ type: 'text', text: 'help once' }], parent: lead },
+      signal: SIGNAL,
+    })
+    await waitNoAgent(ctx, helper.childId)
+    const spawned = await execute(ctx, lead, 'spawn_teammate', {
+      name: 'reviewer', description: 'review changes', prompt: 'wait for work',
+    })
+    const teammateId = spawnedChildId(ctx, lead, spawned)
+    const teammate = await waitRunning(ctx, teammateId)
+    // A preset registry joins children to the parent's preset before publication;
+    // this stand-in joins after it, and the next tools/change re-checks the scope.
+    bindScopeParent(teammate, presetKey)
+    ctx.emit('tools/change')
+    expect(parameterNames(teammate, 'send_message')).toEqual(['agent_id', 'message', 'target'])
+
+    const listed = JSON.parse(text(await execute(ctx, lead, 'list_agents', {}))) as Array<Record<string, unknown>>
+    expect(listed).toEqual([
+      expect.objectContaining({ target: 'lead', role: 'lead' }),
+      expect.objectContaining({ target: 'reviewer', role: 'teammate' }),
+      { kind: 'child', id: helper.childId, label: 'helper task', status: 'inactive' },
+    ])
+    expect(JSON.stringify(listed)).not.toContain(teammateId)
+
+    const continued = await execute(ctx, lead, 'send_message', { agent_id: helper.childId, message: 'continue the work' })
+    expect(continued.isError, text(continued)).toBe(false)
+    expect(text(continued)).toBe(`message delivered to agent ${helper.childId}`)
+    await waitRunning(ctx, helper.childId)
+    expect(JSON.stringify(adapter.requests.filter(request => request.sessionId === helper.childId).at(-1)?.messages))
+      .toContain('continue the work')
+    const stopped = await execute(ctx, lead, 'interrupt_agent', { agent_id: helper.childId })
+    expect(stopped.isError, text(stopped)).toBe(false)
+    expect(text(stopped)).toBe(`interrupt requested for agent ${helper.childId}`)
+    await waitNoAgent(ctx, helper.childId)
+
+    const sent = await execute(ctx, lead, 'send_message', { target: 'reviewer', message: 'review the diff' })
+    expect(JSON.parse(text(sent))).toEqual({ sent: true })
+    const both = await execute(ctx, lead, 'send_message', { target: 'reviewer', agent_id: helper.childId, message: 'x' })
+    expect(both.isError).toBe(true)
+    expect(text(both)).toContain('exactly one of target')
+    const member = await execute(ctx, lead, 'send_message', { agent_id: teammateId, message: 'x' })
+    expect(member.isError).toBe(true)
+    expect(text(member)).toContain('is a Team member')
+    const interrupted = await execute(ctx, lead, 'interrupt_agent', { target: 'reviewer' })
+    expect(JSON.parse(text(interrupted))).toEqual({ previousStatus: 'running' })
+
+    // Without the preset controls the Team tools return to their exact Team schemas.
+    await preset.dispose()
+    expect(parameterNames(lead, 'send_message')).toEqual(['message', 'target'])
+    expect(parameterNames(lead, 'interrupt_agent')).toEqual(['target'])
+    expect(parameterNames(lead, 'list_agents')).toEqual([])
+    const unrouted = await execute(ctx, lead, 'send_message', { agent_id: helper.childId, message: 'x' })
+    expect(unrouted.isError).toBe(true)
   })
 
   it('rolls back partial scoped installation after a same-scope collision', async () => {

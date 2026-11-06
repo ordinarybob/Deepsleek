@@ -45,6 +45,7 @@ Load the sandbox service and mount the provider; the defaults below are the sele
 | `runnerCommand` | `[]` | Custom runner argv; bwrap-compatible profile arguments are appended, full enforcement is asserted, and built-in selection and probes are skipped |
 | `runnerFailureSignatures` | `[]` | Case-insensitive stderr substrings identifying the custom runner's own failure dialect; required with `runnerCommand` |
 | `probeTimeoutMs` | `5,000` | Timeout for each functional probe of a competing runner candidate |
+| `readDeniedPaths` | `[]` | Extra files or directories confined commands must not read (`~` expands to the OS home); the Harness home's `.env` is always protected, and the credentials document labels itself. Enforced by the Windows ACL rung only; an entry equal to or containing the home folder, the Harness home, the temp folder or the workspace is rejected, and removing an entry does not unlabel it. A path in a folder where you may not change labels (Modify-only access, the default on a second drive) is not protected; one warning names it |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-sandbox-local) is the exhaustive source for every accepted field and its JSDoc.
 

@@ -201,6 +201,24 @@ export function catalogProvider(provider: string): Provider | undefined {
 }
 
 /**
+ * Catalog providers whose shipped endpoint this build does not use. pi-ai's
+ * `deepseek` entry names DeepSeek's public API; as with `dsh-llm-deepseek`, a
+ * route reaches a vendor endpoint only when its profile names it in `baseURL`,
+ * so an unset endpoint fails as configuration instead of contacting the vendor.
+ */
+export const NO_BUILTIN_ENDPOINT: ReadonlySet<string> = new Set(['deepseek'])
+
+/**
+ * The endpoint the installed catalog supplies for one route.
+ * @param provider - provider route key.
+ * @returns the catalog provider's `baseUrl`, or `undefined` for a route the
+ *   catalog does not ship or one listed in {@link NO_BUILTIN_ENDPOINT}.
+ */
+export function catalogEndpoint(provider: string): string | undefined {
+  return NO_BUILTIN_ENDPOINT.has(provider) ? undefined : catalogProvider(provider)?.baseUrl
+}
+
+/**
  * Every provider route the installed pi-ai catalog ships and this adapter
  * serves: a provider whose catalog lists models but no chat model is left out.
  * @returns the catalog provider ids, in catalog order.
@@ -860,7 +878,8 @@ export function resolveRouteModels(
 ): RouteCatalog {
   const { provider } = request
   const defaults = catalogModels(provider)
-  const providerBaseUrl = catalogProvider(provider)?.baseUrl
+  const providerBaseUrl = catalogEndpoint(provider)
+  const builtinEndpoint = !NO_BUILTIN_ENDPOINT.has(provider)
   // An absent `models` key and an empty one are the same request: the config
   // schema materializes `[]` for the absent case, and an empty catalog could
   // serve no request anyway, so both mean "serve the installed catalog".
@@ -919,7 +938,10 @@ export function resolveRouteModels(
       invalid(provider, `model "${entry.id}" needs an api; the installed catalog does not describe it, so set the`
         + ' route\'s api to the wire protocol its endpoint speaks')
     }
-    const baseUrl = request.baseURL ?? base?.baseUrl ?? providerBaseUrl
+    const baseUrl = request.baseURL ?? (builtinEndpoint ? base?.baseUrl : undefined) ?? providerBaseUrl
+    if (baseUrl === undefined && !builtinEndpoint) {
+      invalid(provider, "has no built-in endpoint; set baseURL in this provider's settings")
+    }
     if (baseUrl === undefined) {
       invalid(provider, `model "${entry.id}" needs a baseURL; the installed catalog does not describe this route`)
     }
