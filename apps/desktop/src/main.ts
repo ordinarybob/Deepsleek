@@ -34,7 +34,7 @@ import { DesktopCommandManager } from './command-management.ts'
 import { serveWebDocument, authenticateWebHost, forwardWebRequest } from './web-document.ts'
 import { DesktopFatalRecovery } from './fatal-recovery.ts'
 import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashReportSource } from './crash-report.ts'
-import { connectDesktopLocalePreference } from './locale-preference.ts'
+import { clearEarlierHostCookies, connectDesktopLocalePreference } from './locale-preference.ts'
 import { readDesktopLoginShellEnvironment, resolveDesktopLoginShellConfig } from './login-shell-environment.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
@@ -385,6 +385,7 @@ async function main(): Promise<void> {
         hostUrl = ready.url
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
         injections = ready.injections
+        await clearEarlierHostCookies(session.defaultSession.cookies, ready.url)
         readLocalePreference = await connectDesktopLocalePreference(ready.url, (input, init) => net.fetch(input, init))
       },
       stop: () => host.stop(),

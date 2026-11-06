@@ -1,6 +1,6 @@
 /** The native language read reuses authenticated Web RPC and reads only the settings directory. */
 import { describe, expect, it, vi } from 'vitest'
-import { connectDesktopLocalePreference } from '../src/locale-preference.ts'
+import { clearEarlierHostCookies, connectDesktopLocalePreference } from '../src/locale-preference.ts'
 
 function transport(preference?: string) {
   const send = vi.fn<Parameters<typeof connectDesktopLocalePreference>[1]>(async (_input, init) => {
@@ -44,5 +44,20 @@ describe('desktop language preference', () => {
   it('refuses an unauthenticated Web launch', async () => {
     const send = vi.fn<Parameters<typeof connectDesktopLocalePreference>[1]>(async () => new Response(null, { status: 401 }))
     await expect(connectDesktopLocalePreference(url, send)).rejects.toThrow('Web authentication failed')
+  })
+})
+
+describe('earlier Host cookies', () => {
+  it('removes only the Host authentication cookies sent to the Host root', async () => {
+    const names = ['dsh-auth-earlier', 'dsh-auth-older', 'unrelated']
+    const get = vi.fn(async () => names.map(name => ({ name })))
+    const remove = vi.fn(async () => undefined)
+    await clearEarlierHostCookies({ get, remove }, url)
+    const root = new URL('/', url).href
+    expect(get).toHaveBeenCalledExactlyOnceWith({ url: root })
+    expect(remove.mock.calls).toEqual([
+      [root, 'dsh-auth-earlier'],
+      [root, 'dsh-auth-older'],
+    ])
   })
 })
