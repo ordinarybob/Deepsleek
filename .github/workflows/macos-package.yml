@@ -9,6 +9,12 @@ on:
         options: [test, production]
         default: test
         required: true
+      signing:
+        description: '签名方式：unsigned 不签名也不公证，仅限内部调试，不能用于分发；需要分发请选择 signed（需在运行器上配置签名与公证）'
+        type: choice
+        options: [signed, unsigned]
+        default: unsigned
+        required: true
       skip_notarization:
         description: '跳过公证和 stapling：仅限内部调试，不能用于分发；需要分发请勿勾选'
         type: boolean
@@ -40,12 +46,13 @@ concurrency:
 
 jobs:
   package:
-    runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
+    runs-on: macos-latest
     timeout-minutes: 180
     defaults:
       run:
         shell: bash
     env:
+      PACKAGE_SIGNING: ${{ inputs.signing }}
       PACKAGE_SKIP_NOTARIZATION: ${{ inputs.skip_notarization }}
       PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
       PACKAGE_VERSION_MODE: ${{ inputs.version_mode }}
@@ -88,22 +95,37 @@ jobs:
         id: settings
         env:
           PACKAGE_BUILD_VERSION: ${{ inputs.build_version }}
-        run: node apps/desktop/scripts/prepare-macos-ci.mjs
+        # An unsigned build reads no machine preset or signing settings, so it
+        # resolves only the build version here.
+        run: |
+          if [[ "$PACKAGE_SIGNING" = signed ]]; then
+            node apps/desktop/scripts/prepare-macos-ci.mjs
+          elif [[ "$PACKAGE_SIGNING" = unsigned && "$PACKAGE_SKIP_NOTARIZATION" = false ]]; then
+            node --input-type=module -e "import { appendFileSync, readFileSync } from 'node:fs'; import { desktopCiVersion } from './apps/desktop/scripts/desktop-ci-version.mjs'; const version = desktopCiVersion(process.env, JSON.parse(readFileSync('apps/desktop/package.json', 'utf8')).version); appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + version + '\nmode=unsigned\n'); appendFileSync(process.env.GITHUB_STEP_SUMMARY, 'macOS arm64 unsigned installer, internal debugging only\n\nVersion: ' + version + '\n')"
+          else
+            echo "::error::Select signed or unsigned; skip notarization applies only to a signed build"
+            exit 1
+          fi
       - name: Check packaging configuration and toolchain
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: |
           args=()
+          script=package:desktop:mac:arm64
+          if [[ "$PACKAGE_SIGNING" = unsigned ]]; then script=package:desktop:mac:arm64:unsigned; fi
           if [[ "$PACKAGE_SKIP_NOTARIZATION" = true ]]; then args+=(--skip-notarization); fi
-          pnpm run package:desktop:mac:arm64 --check --build-version "$PACKAGE_VERSION" "${args[@]}"
-      - name: Build signed installers
+          pnpm run "$script" --check --build-version "$PACKAGE_VERSION" "${args[@]}"
+      - name: Build installers
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: |
           args=()
+          script=package:desktop:mac:arm64
+          if [[ "$PACKAGE_SIGNING" = unsigned ]]; then script=package:desktop:mac:arm64:unsigned; fi
           if [[ "$PACKAGE_SKIP_NOTARIZATION" = true ]]; then args+=(--skip-notarization); fi
-          pnpm run package:desktop:mac:arm64 --build-version "$PACKAGE_VERSION" "${args[@]}"
+          pnpm run "$script" --build-version "$PACKAGE_VERSION" "${args[@]}"
       - name: Retain complete package outside the checkout
+        if: inputs.signing == 'signed'
         id: retained
         env:
           PACKAGE_SOURCE_SHA: ${{ steps.checkout.outputs.commit }}
@@ -119,11 +141,20 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Retain installers for the selected mode
-        if: success()
+        if: success() && inputs.signing == 'signed'
         uses: actions/upload-artifact@v7.0.1
         with:
           name: macos-arm64-${{ steps.settings.outputs.mode }}-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
           path: ${{ steps.retained.outputs.directory }}/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain unsigned installers
+        if: success() && inputs.signing == 'unsigned'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: macos-arm64-${{ steps.settings.outputs.mode }}-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/*
           if-no-files-found: error
           retention-days: 14

@@ -13,7 +13,7 @@ on:
         description: '签名方式：unsigned 仅限内部调试，不能用于分发；需要分发请选择 signed（EV 硬件令牌）'
         type: choice
         options: [signed, unsigned]
-        default: signed
+        default: unsigned
         required: true
       source_ref:
         description: '打包源码：test 支持仓库内分支或 dsh-v* tag；production 仅支持 master 或 dsh-v* tag；源码须包含 CI 适配脚本'
@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: dsh-win-package-trial
+    runs-on: windows-latest
     timeout-minutes: 120
     defaults:
       run:
@@ -88,6 +88,17 @@ jobs:
           if(branch==='HEAD' || branch!==ref || ref.startsWith('refs/')) throw Error('Select a branch in this repository, not a SHA or PR ref');
           }
           if(!fs.readFileSync('apps/desktop/scripts/desktop-ci-version.mjs','utf8').includes('PACKAGE_VERSION_MODE')) throw Error('Source lacks Desktop channel/version CI support; select a newer release');"
+      # A hosted runner has no machine packaging configuration; give it a preset
+      # with the application identifier. A runner that sets
+      # DSH_PACKAGING_CONFIG_DIR keeps its own.
+      - name: Provide the hosted runner's packaging preset
+        run: |
+          if ($env:DSH_PACKAGING_CONFIG_DIR) { exit 0 }
+          $root = Join-Path $env:RUNNER_TEMP 'dsh-packaging'
+          $presets = Join-Path $root 'presets'
+          New-Item -ItemType Directory -Force -Path $presets | Out-Null
+          Set-Content -LiteralPath (Join-Path $presets "$env:DSH_PACKAGING_PRESET.env") -Value 'DSH_DESKTOP_APP_ID=com.deepseek.harness' -Encoding utf8NoBOM
+          "DSH_PACKAGING_CONFIG_DIR=$root" >> $env:GITHUB_ENV
       - uses: pnpm/action-setup@v5.0.0
         with:
           dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}

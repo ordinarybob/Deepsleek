@@ -57,16 +57,16 @@ it.skipIf(process.platform !== 'win32')('resets only the allocated checkout with
   }
 })
 
-it('routes manual packaging to the dedicated runner with explicit preset and signing selection', () => {
+it('routes manual packaging to a hosted Windows runner with explicit preset and signing selection', () => {
   expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
   expect(workflow.jobs.package).not.toHaveProperty('name')
-  expect(job['runs-on']).toBe('dsh-win-package-trial')
+  expect(job['runs-on']).toBe('windows-latest')
   expect(workflow.concurrency).toEqual({ group: 'windows-desktop-package', 'cancel-in-progress': false })
   expect(workflow.permissions).toEqual({ contents: 'read' })
   expect(Object.keys(workflow.on.workflow_dispatch!.inputs).sort()).toEqual([
     'build_version', 'preset', 'signing', 'source_ref', 'version_mode',
   ])
-  expect(workflow.on.workflow_dispatch!.inputs.signing!.default).toBe('signed')
+  expect(workflow.on.workflow_dispatch!.inputs.signing!.default).toBe('unsigned')
   expect(workflow.on.workflow_dispatch!.inputs.build_version!.required).toBe(false)
   expect(workflow.on.workflow_dispatch!.inputs.version_mode!.default).toBe('default')
   expect(workflow.on.workflow_dispatch!.inputs.source_ref!.default).toBe('master')
@@ -94,6 +94,12 @@ it('validates before building and passes the same mode and version to checks and
   for (const step of job.steps) expect(step.run ?? '').not.toContain('${{ inputs.')
   expect(job.steps.indexOf(settings)).toBeLessThan(job.steps.indexOf(commands[0]!))
   expect(job.steps.some(step => step.run?.includes('.env.windows'))).toBe(false)
+  // A hosted runner gets a preset before the settings step reads it; a configured machine keeps its own.
+  const preset = job.steps.find(step => step.name === "Provide the hosted runner's packaging preset")!
+  expect(job.steps.indexOf(preset)).toBeLessThan(job.steps.indexOf(settings))
+  expect(preset.run).toContain('if ($env:DSH_PACKAGING_CONFIG_DIR) { exit 0 }')
+  expect(preset.run).toContain('DSH_DESKTOP_APP_ID=com.deepseek.harness')
+  expect(preset.run).toContain('"DSH_PACKAGING_CONFIG_DIR=$root" >> $env:GITHUB_ENV')
 })
 
 it('retains failure diagnostics and uploads only the selected successful installer', () => {

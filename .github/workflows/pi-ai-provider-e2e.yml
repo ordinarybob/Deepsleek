@@ -28,6 +28,9 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     name: Azure OpenAI Responses + Anthropic Messages
+    # The repository variable REAL_API_TESTS set to 'on' enables the suite once
+    # the repository holds the provider API key secrets.
+    if: vars.REAL_API_TESTS == 'on'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1

@@ -70,7 +70,6 @@ native → host-src ─┬─ host-check ─────────────
 | CI node-compat 22.19 | `build:artifacts` (through run-gates) | None |
 | CI python runtime | `build-exe-for-python-sdk.ts --build-artifacts` | None |
 | PR rehearsals in `e2e.yml` and `release.yml` | `pnpm run build:artifacts --profile official` | None |
-| `build-preview-cloudflare.yml` | `pnpm run build:artifacts` | None |
 | CI node 24 / benchmarks | `run-ci-bench.ts` (`tsc -b --noCheck`) | None |
 | PR rehearsal in `release-vendor.yml` | `compile-referenced-projects.ts host-libraries` | None |
 | Non-PR branch of `release-vendor.yml`, `release-vendor-publish.yml` | `build:lib:host` | Host aggregate root program only |
