@@ -65,6 +65,8 @@ export interface MarkdownLinkLabels {
   /** Open a file reference as a click does. */
   openFile: string
   copyPath: string
+  /** Copy the selected text; offered first when the right-click lands while text is selected. */
+  copy: string
 }
 
 /** Menu rows for a file reference. */
@@ -74,6 +76,17 @@ function fileMenuActions(labels: MarkdownLinkLabels | undefined, open: () => voi
     { id: 'open-file', label: labels.openFile, run: open },
     { id: 'copy-path', label: labels.copyPath, run: () => { void writeClipboard(path) } },
   ]
+}
+
+/**
+ * The menu rows with a leading Copy for the current text selection. The link
+ * menu replaces the host's, which would otherwise offer that Copy.
+ */
+function withSelectionCopy(labels: MarkdownLinkLabels | undefined, actions: LinkMenuAction[]): LinkMenuAction[] {
+  if (labels === undefined || actions.length === 0) return actions
+  const selected = window.getSelection()?.toString() ?? ''
+  if (selected === '') return actions
+  return [{ id: 'copy-selection', label: labels.copy, run: () => { void writeClipboard(selected) } }, ...actions]
 }
 
 function sanitizeUrl(url: string): string {
@@ -586,7 +599,7 @@ function MarkdownAnchor({ href, glyph, labels, children }: {
           event.preventDefault()
           open(href)
         }}
-        onContextMenu={(event) => { linkMenu.open(event, actions) }}
+        onContextMenu={(event) => { linkMenu.open(event, withSelectionCopy(labels, actions)) }}
       >
         {glyph && <LinkIconMedium kind="url" href={href} className={css.linkIcon} />}
         {children}
@@ -614,7 +627,10 @@ function FileMention({ value, mention, labels }: {
   readonly mention: { open: () => void; label: string; title: string }
   readonly labels: MarkdownLinkLabels | undefined
 }): ReactNode {
+  const { filePath } = useMarkdownDelegate()
   const linkMenu = useLinkMenu()
+  // The title can be workspace-relative; Copy path writes the full path, as file links do.
+  const fullPath = filePath?.(mention.title) ?? mention.title
   return (
     <code>
       <button
@@ -623,7 +639,9 @@ function FileMention({ value, mention, labels }: {
         title={mention.title}
         aria-label={mention.label}
         onClick={mention.open}
-        onContextMenu={(event) => { linkMenu.open(event, fileMenuActions(labels, mention.open, mention.title)) }}
+        onContextMenu={(event) => {
+          linkMenu.open(event, withSelectionCopy(labels, fileMenuActions(labels, mention.open, fullPath)))
+        }}
       >
         <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
         {value}
@@ -652,7 +670,9 @@ function MarkdownFileLink({ file, glyph, labels, children }: {
       className={clsx(css.fileMention, css.fileLink)}
       title={src === undefined ? file.path : undefined}
       onClick={openThis}
-      onContextMenu={(event) => { linkMenu.open(event, fileMenuActions(labels, openThis, filePath?.(file.path) ?? file.path)) }}
+      onContextMenu={(event) => {
+        linkMenu.open(event, withSelectionCopy(labels, fileMenuActions(labels, openThis, filePath?.(file.path) ?? file.path)))
+      }}
     >
       {glyph && <LinkIconMedium kind={classifyLinkPath(file.path)} className={css.linkIcon} />}
       {children}

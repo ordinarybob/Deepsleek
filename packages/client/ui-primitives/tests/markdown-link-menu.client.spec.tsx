@@ -10,7 +10,7 @@ const labels: MarkdownLabels = {
   ...markdownLabels,
   links: {
     open: 'Open link', openInBrowser: 'Open in system browser', copyAddress: 'Copy link address',
-    openFile: 'Open file', copyPath: 'Copy path',
+    openFile: 'Open file', copyPath: 'Copy path', copy: 'Copy',
   },
 }
 
@@ -23,6 +23,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.getSelection()?.removeAllRanges()
   cleanup()
   if (clipboard === undefined) Reflect.deleteProperty(navigator, 'clipboard')
   else Object.defineProperty(navigator, 'clipboard', clipboard)
@@ -100,6 +101,54 @@ describe('Markdown link menu', () => {
     fireEvent.contextMenu(view.getByRole('button', { name: 'index.ts' }))
     await choose(view, 'Open file')
     expect(openMention).toHaveBeenCalledTimes(1)
+  })
+
+  it('copies a relative file mention as its full workspace path', async () => {
+    const view = render(
+      <MarkdownDelegateProvider filePath={path => `G:/work/${path}`}>
+        <MarkdownText
+          text="see `index.ts`"
+          labels={labels}
+          fileMentions={{ resolve: value => ({ open: vi.fn(), label: value, title: 'src/index.ts' }) }}
+        />
+      </MarkdownDelegateProvider>,
+    )
+    fireEvent.contextMenu(view.getByRole('button', { name: 'index.ts' }))
+    await choose(view, 'Copy path')
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('G:/work/src/index.ts')
+  })
+
+  it('offers Copy for a selection on links, file links and mentions', async () => {
+    const view = render(
+      <MarkdownDelegateProvider openFile={vi.fn()} openExternalLink={vi.fn()}>
+        <MarkdownText
+          text="read [site](https://example.com/) and [source](src/a.ts) and `b.ts`"
+          labels={labels}
+          fileMentions={{ resolve: value => ({ open: vi.fn(), label: value, title: value }) }}
+        />
+      </MarkdownDelegateProvider>,
+    )
+    const selection = window.getSelection()
+    if (selection === null) throw new Error('jsdom has no selection')
+    selection.selectAllChildren(view.container)
+    const selected = selection.toString()
+    expect(selected).toContain('site')
+    for (const target of [
+      view.getByRole('link', { name: 'site' }),
+      view.getByRole('button', { name: 'source' }),
+      view.getByRole('button', { name: 'b.ts' }),
+    ]) {
+      // Using the menu collapses jsdom's selection; select again for each target.
+      selection.selectAllChildren(view.container)
+      writeText.mockClear()
+      fireEvent.contextMenu(target)
+      expect(rows(view)[0]).toBe('Copy')
+      await choose(view, 'Copy')
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(selected)
+    }
+    selection.removeAllRanges()
+    fireEvent.contextMenu(view.getByRole('link', { name: 'site' }))
+    expect(rows(view)).toEqual(['Open link', 'Open in system browser', 'Copy link address'])
   })
 
   it('keeps the host menu without link labels, and on other schemes', () => {

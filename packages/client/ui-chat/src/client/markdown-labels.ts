@@ -14,7 +14,7 @@ export function markdownLabels(t: ChatViewSlotProps['t']): MarkdownLabels {
     footnotes: t('markdown.footnotes'),
     links: {
       open: t('markdown.openLink'), openInBrowser: t('markdown.openLinkInBrowser'), copyAddress: t('markdown.copyLinkAddress'),
-      openFile: t('markdown.openFile'), copyPath: t('markdown.copyPath'),
+      openFile: t('markdown.openFile'), copyPath: t('markdown.copyPath'), copy: t('copy'),
     },
   }
 }
