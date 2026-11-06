@@ -290,13 +290,22 @@ export class SessionProjectionCache extends Service {
     events: readonly SessionEvent[],
   ): ProjectionSnapshot {
     const identity = identityOf(meta, inheritedEventCount)
-    const restored = this.ctx.sessionProjections.restore(
-      this.recordFor(meta.id, identity)?.rows ?? {},
+    const restoreFrom = (checkpoint: ProjectionCheckpoint) => this.ctx.sessionProjections.restore(
+      checkpoint,
       events,
       SessionLogOffset(0),
       meta,
       inheritedEventCount,
     )
+    let restored: ReturnType<typeof restoreFrom>
+    try {
+      restored = restoreFrom(this.recordFor(meta.id, identity)?.rows ?? {})
+    } catch {
+      // Cached rows are disposable derived data, as in hydratePrepared: retry
+      // from the complete log so a row that fails its schema cannot make the
+      // Session unreadable; the write-back below replaces it.
+      restored = restoreFrom({})
+    }
     // Refresh the row so the next cold read seeds from it; fail-soft and
     // fire-and-forget — a failed write-back only costs a longer tail replay.
     void this.put(meta.id, identity, restored.checkpoint).catch((error: unknown) => {

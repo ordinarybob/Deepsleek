@@ -784,6 +784,24 @@ describe('SessionProjectionCache cold-read seeding', () => {
     expect((await storedRows(root, fresh.id))?.['cache-test/count']?.seq).toBe(4)
   })
 
+  it('coldSnapshot refolds from the exact log when a matching row fails its schema, and replaces the row', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
+    roots.push(root)
+    await seedRecord(root, 'cold-malformed', {
+      'cache-test/marks': { ver: 1, seq: SessionSeq(1), val: { marks: 'malformed' } },
+    })
+    const { cache, ctx } = await harness({ root })
+    const events = storedLog([['fresh']])
+    const meta = headerOf(SessionId('cold-malformed'))
+    const refreshed = whenWritten(ctx, meta.id)
+    expect(cache.coldSnapshot(meta, SessionLogOffset(0), events)).toEqual({
+      asOfSeq: 2,
+      values: { 'cache-test/marks': { marks: ['fresh'] } },
+    })
+    await refreshed
+    expect((await storedRows(root, meta.id))?.['cache-test/marks']?.val).toEqual({ marks: ['fresh'] })
+  })
+
   it('coldSnapshot write-back is fail-soft: a failed durable write logs and never throws', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
     roots.push(root)
