@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/assets/banner.png" alt="Deepsleek: The de-deepseeked harness. No Telemetry; Pristine &amp; Lean; Harness Compatible." width="720"></p>
+
 # DeepSeek Harness
 
 English | [中文](README.zh.md)

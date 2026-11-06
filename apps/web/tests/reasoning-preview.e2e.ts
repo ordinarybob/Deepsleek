@@ -98,7 +98,7 @@ it('shows completed paragraph first lines across blank lines with a right-edge f
         expect(await animatedWhale.evaluate(element => getComputedStyle(element).maskMode)).toBe('alpha')
         const imageSize = await animatedWhale.evaluate(async (element) => {
           const source = getComputedStyle(element).maskImage.match(/^url\("?(data:image\/png;base64,[A-Za-z0-9+/=]+)"?\)$/)?.[1]
-          if (source === undefined) throw new Error('Running whale mask must use the bundled PNG data URL')
+          if (source === undefined) throw new Error('Running shark fin mask must use the bundled PNG data URL')
           const image = new Image()
           image.src = source
           await image.decode()

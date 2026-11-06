@@ -1,4 +1,7 @@
 {
+  "ui-brand-official/src/client/Brand.module.css": [
+    ".name: border-radius: 6px"
+  ],
   "ui-deliverables/src/client/ChangedFiles.module.css": [
     ".tile: border-radius: 10px"
   ],
