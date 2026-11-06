@@ -1,10 +1,10 @@
 <p align="center"><img src=".github/assets/banner.png" alt="Deepsleek: The de-deepseeked harness. No Telemetry; Pristine &amp; Lean; Harness Compatible." width="720"></p>
 
-# DeepSeek Harness
+# Deepsleek
 
 English | [中文](README.zh.md)
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+Deepsleek (`dsh`) is an open-source agent harness: a pristine fork of the DeepSeek harness, with telemetry and service-specific code and components removed.
 
 It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
 
@@ -12,7 +12,7 @@ Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://de
 
 ## Developer preview
 
-DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+Deepsleek is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
 
 Review the [safety notice](SAFETY.md) before running the project.
 
@@ -46,7 +46,6 @@ pnpm dsh web
 
 - Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
 - Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
 
 ## Contributing
 
@@ -64,8 +63,8 @@ For agents, follow [AGENTS.md](AGENTS.md).
 
 ```bibtex
 @misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
+  title={Deepsleek: Everything is a Plugin},
+  author={ordinarybob},
   year={2026},
   publisher={GitHub},
   howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
