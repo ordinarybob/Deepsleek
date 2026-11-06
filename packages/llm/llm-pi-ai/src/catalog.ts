@@ -866,8 +866,10 @@ export interface RouteCatalog {
 /**
  * Materialize one route's catalog by merging the installed catalog defaults
  * under the configured entries. A route with no configured `models` serves the
- * installed catalog unchanged, which is what keeps an existing
- * `providers: { deepseek: { apiKeyEnv: … } }` profile working untouched.
+ * installed catalog unchanged, so a `providers: { <route>: { apiKeyEnv: … } }`
+ * profile keeps its catalog models. The model list does not supply an endpoint:
+ * a route in {@link NO_BUILTIN_ENDPOINT}, such as `deepseek`, also needs
+ * `baseURL`, and without it its models fail with `INVALID_CONFIG`.
  * @param request - the route-level catalog facts.
  * @param validation - strict writes reject every error; deferred reads retain model diagnostics.
  * @returns the materialized models and the explicitly configured request caps.
