@@ -15,6 +15,9 @@ int wmain(int count, wchar_t** args) {
   FreeConsole();
   if (!AllocConsole()) return 3;
   ShowWindow(GetConsoleWindow(), SW_HIDE);
+  // A caller that ignores Ctrl+C (a detached runner or agent shell) passes that state to its
+  // children; clear it so the child inherits ordinary Ctrl+C handling, as from a fresh terminal.
+  if (!SetConsoleCtrlHandler(nullptr, FALSE)) return 3;
   SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", L"1");
   std::wstring command = L"\"" + std::wstring(args[1]) + L"\" --expose-internals \"" + args[2]
     + L"\" \"" + args[3] + L"\" \"" + args[4] + L"\"";

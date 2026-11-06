@@ -233,7 +233,7 @@ describe('closed runner protocol', () => {
     const link = join(tmpdir(), `dsh-runner-cleanup-link-${String(process.pid)}`)
     scratch.push(target, link)
     mkdirSync(target, { recursive: true })
-    symlinkSync(target, link)
+    symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir')
     cleanupLinuxLaunchFiles({
       directory: link,
       requestPath: join(link, 'launch-request.json'),
@@ -388,6 +388,7 @@ describe('runner launch inputs', () => {
   })
 
   it('resolves Windows executables with target-cwd and PATH search semantics', () => {
+    // An empty runner environment pins the default cwd-first search; NoDefaultCurrentDirectoryInExePath is pinned below.
     const probed: string[] = []
     const exists = (candidate: string): boolean => {
       probed.push(candidate)
@@ -395,7 +396,7 @@ describe('runner launch inputs', () => {
     }
     expect(resolveWindowsExecutable('bash', 'C:\\target', {
       Path: 'relative;"C:\\semi;colon";"C:\\tools\\git\\bin";C:\\later',
-    }, exists)).toBe('C:\\tools\\git\\bin\\bash.exe')
+    }, exists, {})).toBe('C:\\tools\\git\\bin\\bash.exe')
     expect(probed).toEqual([
       'C:\\target\\bash.com',
       'C:\\target\\bash.exe',
@@ -408,7 +409,7 @@ describe('runner launch inputs', () => {
     ])
 
     expect(resolveWindowsExecutable('local.exe', 'C:\\target', {}, candidate =>
-      candidate === 'C:\\target\\local.exe')).toBe('C:\\target\\local.exe')
+      candidate === 'C:\\target\\local.exe', {})).toBe('C:\\target\\local.exe')
     expect(resolveWindowsExecutable('tool', 'C:\\target', {
       PATH: 'C:\\bin',
     }, candidate => candidate === 'C:\\bin\\tool.com', {
@@ -418,7 +419,7 @@ describe('runner launch inputs', () => {
       PATH: 'D:relative',
     }, candidate => candidate === 'D:relative\\tool.exe')).toBe('D:relative\\tool.exe')
     expect(resolveWindowsExecutable('tool.', 'C:\\target', {}, candidate =>
-      candidate === 'C:\\target\\tool.exe')).toBe('C:\\target\\tool.exe')
+      candidate === 'C:\\target\\tool.exe', {})).toBe('C:\\target\\tool.exe')
     expect(resolveWindowsExecutable('.\\missing', 'C:\\target', {}, () => false))
       .toBeUndefined()
 

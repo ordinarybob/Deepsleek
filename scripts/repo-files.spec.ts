@@ -100,7 +100,7 @@ describe('uniqueRepoFiles', () => {
       const root = join(parent, 'root')
       mkdirSync(join(root, 'a'), { recursive: true })
       writeFileSync(join(root, 'a', 'snap.md'), 'x\n')
-      symlinkSync(root, join(root, 'cyc'))
+      symlinkSync(root, join(root, 'cyc'), process.platform === 'win32' ? 'junction' : 'dir')
       // Each literal `cyc` segment resolves through stat and enters the
       // symlinked directory again, exactly as node glob does for a repeated
       // literal; recursion stays bounded because each literal consumes one

@@ -321,7 +321,7 @@ describe('startup cleanup sweep', () => {
     const victimDir = join(root, 'victim'); mkdirSync(victimDir, { recursive: true })
     const victimOld = join(victimDir, 'old.txt'); writeAged(victimOld, 'x', 40)
     const linkName = `session-${'a'.repeat(12)}`
-    const link = join(root, linkName); symlinkSync(victimDir, link)
+    const link = join(root, linkName); symlinkSync(victimDir, link, process.platform === 'win32' ? 'junction' : 'dir')
     await runSweep([active(root)])
     expect(existsSync(victimOld)).toBe(true)
     expect(existsSync(link)).toBe(true)
@@ -557,7 +557,7 @@ describe('discoverDefaultRoots', () => {
       // Names of the EXACT default shape that must still be excluded because they
       // are not real directories the backend could have created.
       writeFileSync(join(base, `${DEFAULT_ROOT_PREFIX}file01`), 'x') // matches shape but is a file
-      symlinkSync(realRoot, join(base, `${DEFAULT_ROOT_PREFIX}link01`)) // matches shape but is a symlink
+      symlinkSync(realRoot, join(base, `${DEFAULT_ROOT_PREFIX}link01`), process.platform === 'win32' ? 'junction' : 'dir') // matches shape but is a symlink
       const found = await discoverDefaultRoots(() => {}, base)
       expect(found).toEqual([await realpath(realRoot)])
     } finally {

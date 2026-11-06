@@ -170,6 +170,10 @@ const harness = await vi.hoisted(async () => {
     windows, hosts, handlers, app, FakeWindow, FakeHost, powerMonitor, nativeTheme,
     trays, FakeTray, backgroundNotice, shellDialog,
     menu, popup, socketHeaders: vi.fn(), loginShell, readLoginShell,
+    cookies: {
+      get: vi.fn<(filter: { url: string }) => Promise<{ name: string }[]>>(async () => [{ name: 'dsh-auth-earlier' }, { name: 'other' }]),
+      remove: vi.fn<(url: string, name: string) => Promise<void>>(async () => {}),
+    },
     ipcOn: vi.fn<(channel: string, listener: (event: { sender: unknown; senderFrame: unknown }, ...args: unknown[]) => void) => void>(),
     dialog: { showOpenDialog: vi.fn(), showErrorBox: vi.fn(), showMessageBox: vi.fn() },
     openExternal: vi.fn(async () => {}),
@@ -223,6 +227,8 @@ vi.mock('electron', () => ({
   Menu: { setApplicationMenu: harness.menu.setApplicationMenu, buildFromTemplate: harness.menu },
   session: { defaultSession: {
     setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn(), webRequest: { onBeforeSendHeaders: harness.socketHeaders },
+    // Host startup clears earlier sign-in cookies; locale-preference.spec pins which ones.
+    cookies: harness.cookies,
   } },
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: harness.protocolHandle },
   powerMonitor: harness.powerMonitor,
@@ -260,7 +266,9 @@ vi.mock('../src/update-dialog.ts', () => ({ DesktopUpdateDialog: class {
   readonly focus = harness.shellDialog.focus
   dispose() {}
 } }))
-vi.mock('../src/locale-preference.ts', () => ({
+// The real cookie cleanup runs against the session mock's cookie store.
+vi.mock('../src/locale-preference.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/locale-preference.ts')>(),
   connectDesktopLocalePreference: async () => async (): Promise<string | null> => {
     const body = await (await harness.hosts.at(-1)!.fetch()).json() as { localePreference: string | null }
     return body.localePreference
@@ -723,6 +731,10 @@ describe('desktop main startup', () => {
     expect(settled).toBe(false)
     harness.hosts[0]!.ready.resolve()
     await expect(boot).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3080' })
+    // Startup removed only the earlier Host sign-in cookie for this Host's root.
+    const hostRoot = new URL('/', harness.hosts[0]!.url).href
+    expect(harness.cookies.get).toHaveBeenCalledExactlyOnceWith({ url: hostRoot })
+    expect(harness.cookies.remove).toHaveBeenCalledExactlyOnceWith(hostRoot, 'dsh-auth-earlier')
     expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
   })
 

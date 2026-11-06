@@ -768,7 +768,8 @@ interface InspectedTarball {
 
 function inspectTarball(path: string, runner: CommandRunner): InspectedTarball {
   const manifest: unknown = JSON.parse(
-    runner.capture('tar', ['-xOf', path, 'package/package.json'], dirname(path)),
+    // GNU tar reads the colon in a Windows drive path as a remote-host separator, so tar names the archive from its own folder.
+    runner.capture('tar', ['-xOf', basename(path), 'package/package.json'], dirname(path)),
   )
   if (!isRecord(manifest)) throw new Error(`${path} contains an invalid package.json`)
   return {
@@ -776,7 +777,7 @@ function inspectTarball(path: string, runner: CommandRunner): InspectedTarball {
     version: expectString(manifest, 'version', path),
     private: manifest.private,
     manifest,
-    files: runner.capture('tar', ['-tf', path], dirname(path)).split(/\r?\n/),
+    files: runner.capture('tar', ['-tf', basename(path)], dirname(path)).split(/\r?\n/),
   }
 }
 
