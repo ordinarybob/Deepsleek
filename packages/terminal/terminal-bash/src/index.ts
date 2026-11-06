@@ -104,7 +104,12 @@ export const PWSH_PROMPT_SETUP =
 
 /**
  * Detaches PSReadLine from the user's history before the first prompt. The
- * interactive host imports PSReadLine before running `-EncodedCommand`, but
+ * setup imports PSReadLine itself rather than rely on the host having done so
+ * before `-EncodedCommand` runs; `-ErrorAction Ignore` keeps a shell without
+ * PSReadLine quiet, and that shell keeps no PSReadLine history to detach.
+ * The `$ProgressPreference` set inside the script block hides Windows
+ * PowerShell 5.1's module-loading progress and ends with the block, so the
+ * shell's own preference is untouched.
  * PSReadLine loads its history only at the first ReadLine, so these options
  * are in force before anything is read: `SaveNothing` neither reads nor
  * appends the history file, the fresh per-session `HistorySavePath` (never
@@ -112,7 +117,7 @@ export const PWSH_PROMPT_SETUP =
  * `PredictionSource None` (PSReadLine 2.1+) turns off inline suggestions.
  */
 export const PWSH_HISTORY_SETUP =
-  "& { if (Get-Module PSReadLine) { $o = @{ HistorySaveStyle = 'SaveNothing'; HistorySavePath = Join-Path ([IO.Path]::GetTempPath()) ('dsh-pwsh-history-' + [guid]::NewGuid() + '.txt') }; "
+  "& { $ProgressPreference = 'SilentlyContinue'; Import-Module PSReadLine -ErrorAction Ignore; if (Get-Module PSReadLine) { $o = @{ HistorySaveStyle = 'SaveNothing'; HistorySavePath = Join-Path ([IO.Path]::GetTempPath()) ('dsh-pwsh-history-' + [guid]::NewGuid() + '.txt') }; "
   + "if ((Get-Command Set-PSReadLineOption).Parameters.ContainsKey('PredictionSource')) { $o.PredictionSource = 'None' }; Set-PSReadLineOption @o } }"
 
 /**

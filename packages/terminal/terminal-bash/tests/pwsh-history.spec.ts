@@ -79,7 +79,28 @@ const hasPwsh = spawnSync(
   { encoding: 'utf8' },
 ).status === 0
 
+/** pwsh 7, and on Windows also Windows PowerShell 5.1, whichever start here. */
+const historyShells = [resolvePwshPath(), ...process.platform === 'win32' ? ['powershell.exe'] : []].filter(shell => spawnSync(
+  shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '$true'], { encoding: 'utf8' },
+).status === 0)
+
 describe.skipIf(!hasPwsh)('terminal-bash pwsh history isolation', () => {
+  it.each(historyShells)('detaches PSReadLine even when the host has not loaded it yet (%s)', (shell) => {
+    const profile = mkdtempSync(join(tmpdir(), 'dsh-pty-profile-'))
+    roots.push(profile)
+    const env = { ...process.env, HOME: profile, USERPROFILE: profile, APPDATA: join(profile, 'AppData', 'Roaming'), XDG_DATA_HOME: join(profile, 'share') }
+    // A -Command host does not import PSReadLine, as an interactive host may not have yet when the bootstrap runs.
+    // With stderr redirected, 5.1 writes module-loading progress there as CLIXML, so an empty stderr shows the setup hides it.
+    const script = "[Console]::Write('loaded=' + [bool](Get-Module PSReadLine) + ' '); " + ptyLocal.PWSH_HISTORY_SETUP
+      + "; [Console]::Write('style=' + (Get-PSReadLineOption).HistorySaveStyle + ' progress=' + $ProgressPreference)"
+    const run = spawnSync(shell, [
+      '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
+    ], { encoding: 'utf8', env })
+    expect(run.stderr).toBe('')
+    // The setup leaves the shell's own progress preference as it was.
+    expect(run.stdout).toBe('loaded=False style=SaveNothing progress=Continue')
+  })
+
   it('detaches PSReadLine from the user history file from the first prompt', async () => {
     // Every location PSReadLine derives its default history path from points
     // into a scratch profile holding a planted owner command.
