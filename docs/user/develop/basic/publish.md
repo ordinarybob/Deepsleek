@@ -8,12 +8,12 @@ To use a fresh source checkout instead, complete the [run-from-source section](.
 
 ## Two concepts, two manifests
 
-Installation is built on two concepts. Both are described by a `package.json`, but they carry different kinds of manifest under the `dsh` key, and they answer different questions:
+Plugin installation uses two `package.json` manifest types under the `dsh` key:
 
-- A **bundle** is an npm package that ships a configuration layer. Its manifest declares `dsh.bundle`, answering "what does this package contribute?": a patch file that inserts or overrides plugin rows.
-- A **profile** is a directory under `$DSH_HOME/profiles/<name>` describing one runnable composition. Its manifest declares `dsh.profile`, answering "which bundles compose this setup, in what order?".
+- A **bundle** is an npm package that ships a configuration layer. Its manifest declares `dsh.bundle`, pointing to a patch file that inserts or overrides plugin rows.
+- A **profile** is a directory under `$DSH_HOME/profiles/<name>` that defines a runnable composition. Its manifest declares `dsh.profile`, listing the ordered bundles that compose the setup.
 
-A bundle is what you author and distribute; a profile is what a user boots with `dsh --profile <name>`. Nothing is both.
+You write and distribute a bundle. A user boots a profile with `dsh --profile <name>`. Nothing is both a bundle and a profile.
 
 ### The bundle manifest
 
@@ -158,32 +158,34 @@ Rows configured by those arguments inject the provider's service and read it fro
 
 On `--help`, the provider publishes no service, so those rows never activate. Loader mounts the composition once, waits for each row's ordinary injections, and only then evaluates that row's `!!js` config against its injected context.
 
-## Installing from GitHub: the build-script catch
+<a id="installing-from-github-the-build-script-catch"></a>
 
-Publishing to a registry is not required — users can install straight from a git host:
+## Installing from GitHub
+
+You do not have to publish to a registry. Users can install straight from a Git host:
 
 ```sh
 dsh plugin --profile demo add github:you/hello-plugin
 ```
 
-But a git install fetches **sources, not built artifacts**: nothing runs your `build` script, so a TypeScript package arrives without its `lib/` output and fails to load. Two things must happen, one on each side:
+A Git install fetches **source files, not built files**. Nothing runs your `build` script, so a TypeScript package arrives without its `lib/` output and fails to load. The author and the user must each do one thing:
 
-- **The author** ships a `prepare` script — pnpm runs it after a git install — that builds the published entry points from source, self-contained: it must not assume dev-only context such as a sibling monorepo checkout. A dedicated tsdown config can transpile `src/` without project references or type checking.
-- **The user** allowlists the build. pnpm ≥10 refuses to run a git dependency's `prepare` script until it is explicitly allowed, so the first `add` fails; `dsh` points at the fix — copy the exact package key pnpm printed into the profile's `pnpm-workspace.yaml`:
+- **Author**: Ship a `prepare` script. pnpm runs it after a Git install. The script must build the published entry points from source on its own. It must not depend on development-only context such as a sibling monorepo checkout. A separate tsdown config can transpile `src/` without project references or type checking.
+- **User**: Allow the build. pnpm ≥10 refuses to run a Git dependency's `prepare` script until you allow it, so the first `add` fails. `dsh` explains the fix: copy the exact package key that pnpm printed into the profile's `pnpm-workspace.yaml`:
 
   ```yaml
   allowBuilds:
     dsh-hello-plugin: true
   ```
 
-  and re-run the `add`.
+  and re-run `add`.
 
-Treat that allowance as **permission to execute the package's code on your machine at install time**, outside any sandbox the agent runs under. Only allow packages whose source you trust, and pin a commit (`github:you/hello-plugin#<sha>`) so a later push cannot silently change what runs.
+Adding a package to `allowBuilds` **lets its code run on your machine at install time**, outside any agent sandbox. Allow only packages whose source you trust. Pin a commit (`github:you/hello-plugin#<sha>`) so that a later push cannot silently change the code that runs.
 
-If you would rather not ask users for the allowance, distribute built artifacts instead — neither form needs any build permission:
+If you do not want users to add your package to `allowBuilds`, distribute built files. Users then need no build permission:
 
 - **Publish to npm** with `lib/` built at `pnpm publish` time; `dsh plugin add your-package` then installs prebuilt code.
-- **Ship a tarball** from `pnpm pack`; users run `dsh plugin add ./hello-plugin-0.1.0.tgz`.
+- **Distribute a tarball** produced by `pnpm pack`; users run `dsh plugin add ./hello-plugin-0.1.0.tgz`.
 
 ## Next steps
 

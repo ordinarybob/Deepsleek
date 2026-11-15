@@ -2,7 +2,7 @@
 
 [English](05-config.md) | 中文
 
-`cordis.yml` 中的每个 Cordis 配置项都可以携带 `config` 块，插件则声明一个 schema，在运行 `apply` 前验证该块。错误配置会导致加载失败，并给出准确的错误：插件绝不会在配置不完整时启动。
+`cordis.yml` 中的每个 Cordis 配置项都可以包含 `config` 块，并在运行 `apply` 前按插件声明的 schema 进行校验。无效配置会在插件启动前报出校验错误并终止加载。
 
 ## 可配置插件
 
@@ -50,9 +50,11 @@ Hello, beta!
 
 未提供 `greeting`，因此 schema 默认值会将其补齐：`apply` 始终会收到完整且经过验证的配置。
 
-## 明确报错
+<a id="明确报错"></a>
 
-现在向它传入无效内容：
+## 校验错误
+
+传入无效的配置值：
 
 ```yaml
 - name: './config-demo.ts'

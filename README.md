@@ -12,7 +12,7 @@ Documentation: [https://github.com/ordinarybob/Deepsleek/tree/main/docs](https:/
 
 ## Developer preview
 
-Deepsleek is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+Deepsleek is in _developer preview_ and iterating rapidly. **Expect compatibility-breaking changes.**
 
 Review the [safety notice](SAFETY.md) before running the project.
 
@@ -47,7 +47,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Start with the [development guide](docs/development.md) and [architecture documentation](docs/architecture.md).
 
-`pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
+`pnpm run dev:web` builds and serves the Web UI in one terminal. It rebuilds the Web client bundles when you edit the source. `make help` lists the matching Make targets for Web and Desktop. The development guide's application commands section has the full command table.
 
 For agents, follow [AGENTS.md](AGENTS.md).
 

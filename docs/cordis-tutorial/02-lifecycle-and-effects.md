@@ -48,7 +48,7 @@ Point `cordis.yml` at it:
 - name: './lifecycle.ts'
 ```
 
-Run (`node --import tsx ../../vendor/cordis/bin.js`) and you get:
+Run `node --import tsx ../../vendor/cordis/bin.js` and you get:
 
 ```
 heartbeat plugin loading
@@ -59,7 +59,7 @@ heartbeat cleaned up
 disposed
 ```
 
-Three things to notice:
+Key behaviors:
 
 - `ctx.plugin(heartbeat)` mounts a function **from code** as a plugin — the same operation the YAML loader performs for each config entry. A function plugin needs no `apply` method: Cordis calls the function directly and uses its name only for diagnostics. An `apply` method is required only for the object form, `ctx.plugin({ apply(ctx) { /* ... */ } })`. The call returns a **fiber**, the runtime handle for one loaded plugin instance.
 - The effect body runs during load; the disposer it returns runs during unload. You never call the disposer yourself for a plugin-lifetime resource.
@@ -79,11 +79,11 @@ PENDING → LOADING → ACTIVE → UNLOADING → DISPOSED
 - **FAILED** — `apply` or config validation threw.
 - **UNLOADING / DISPOSED** — disposers are running / everything is torn down.
 
-You will meet PENDING again in [chapter 6](06-composition-and-hmr.md), where it is the usual answer to "why does my plugin print nothing?".
+A plugin that prints nothing is usually stuck in `PENDING`. [Chapter 6](06-composition-and-hmr.md) shows how to diagnose that state.
 
 ## What is already an effect
 
-You rarely write `ctx.effect()` yourself, because the built-in registration APIs are effects already:
+You rarely call `ctx.effect()` yourself. These built-in registration APIs are already effects:
 
 - `ctx.on(event, listener)` — the listener is removed on unload ([chapter 4](04-events.md)).
 - `ctx.plugin(child)` — the child is disposed with its parent.
@@ -91,7 +91,7 @@ You rarely write `ctx.effect()` yourself, because the built-in registration APIs
 
 For a resource Cordis does not manage, acquire it inside `ctx.effect()` and return a disposer that releases it. Cordis then invokes that release during unloading, including hot reload.
 
-One ordering caveat: disposers start in reverse registration order, but multiple **async** disposers run concurrently. If teardown steps must run in sequence, keep them in one disposer and await them there.
+Disposers start in reverse registration order, but several **async** disposers run at the same time. If teardown steps must run in sequence, put them in one disposer and `await` each step there.
 
 Next: [Services](03-services.md) — how plugins share capabilities.
 

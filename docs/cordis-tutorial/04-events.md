@@ -6,7 +6,7 @@ Services support direct calls; **events** let a plugin announce something withou
 
 ## Declare, emit, listen
 
-Create `stats.ts` in `tmp/cordis-tutorial` — a service that counts things and announces each change:
+Create `stats.ts` in `tmp/cordis-tutorial` to define a counter service that emits an event on each update:
 
 ```ts
 import { Service, type Context } from '@deepseek-ai/cordis'
@@ -75,7 +75,7 @@ The `import type {} from './stats.ts'` line imports nothing at runtime; it exist
 [stats] prompt -> 1
 ```
 
-Because `ctx.on()` is an effect, the listener disappears with the plugin — no manual `removeListener` bookkeeping, ever.
+Because `ctx.on()` registers an effect, unloading the plugin removes the listener automatically without manual `removeListener` calls.
 
 ## Dispatch modes
 
@@ -93,7 +93,7 @@ Every harness event documents its mode in the generated reference on its owning 
 
 ## Waterfall: transform or short-circuit
 
-Waterfall is the mode that powers interception. Each listener receives the arguments plus a `next()` continuation; it can transform what `next()` returns, or return without calling `next()` and short-circuit the rest of the chain — what the Cordis docs call the veto. Create `waterfall-demo.ts`:
+Waterfall is the dispatch mode for interception. Each listener receives the event arguments and a `next()` continuation. A listener can change the value that `next()` returns. It can also return without calling `next()` to stop the rest of the chain. The Cordis docs call such a stop a veto. Create `waterfall-demo.ts`:
 
 ```ts
 import type { Context } from '@deepseek-ai/cordis'
@@ -133,9 +133,9 @@ HELLO
 ** BLOCKED **
 ```
 
-Walk through the second line: listener 1 runs first, calls `next()`, which invokes listener 2; listener 2 sees `blocked` and returns without calling `next()` — the innermost default (the function passed to `ctx.waterfall`) never runs — and listener 1 uppercases the replacement message on the way out.
+In the second call, listener 1 runs first. It calls `next()`, and `next()` runs listener 2. Listener 2 sees `blocked` and returns without calling `next()`, so the default callback passed to `ctx.waterfall` never runs. Listener 1 then uppercases the replacement message.
 
-The discipline that follows: **a waterfall listener that only observes or annotates must call `next()`**; returning without it is a deliberate short-circuit. Forgetting `next()` in a logging listener silently swallows the default behavior for everyone downstream. It is a standing rule of this repository ([waterfall semantics](../cordis-primer.md#cordis-waterfall-semantics)).
+This repository has a standing rule: **a waterfall listener that only observes or annotates must call `next()`** ([waterfall semantics](../cordis-primer.md#cordis-waterfall-semantics)). Returning without calling `next()` always stops the chain, so do it only on purpose. If a logging listener forgets to call `next()`, the listeners after it and the default callback never run, and nothing reports it.
 
 The harness uses waterfalls for decisions that cooperating plugins may wrap or answer: [`agent/request`](../subsystems/core.md#agentrequest--waterfall) lets a plugin replace the model-call config, and [`approval/request`](../subsystems/approval.md#approvalrequest--waterfall) lets a policy answer instead of the user.
 

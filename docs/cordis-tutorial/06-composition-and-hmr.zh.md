@@ -39,7 +39,7 @@ Cordis 配置项除了 `name` 和 `config`，还接受其他元数据：
   name: './hello.ts'
 ```
 
-列表中增加了两个辅助插件：HMR 通过 Cordis logger 服务记录日志，因此没有控制台导出器时看不到其消息；它还会 `inject` `timer` 服务来实现去抖，如果没有 `@deepseek-ai/cordis-plugin-timer`，它就会永远停在 PENDING，而且不发出任何提示。下一节就讨论这种静默状态。
+该组合包含两个辅助插件：`@deepseek-ai/cordis-plugin-logger-console` 将 Cordis logger 消息输出到控制台，`@deepseek-ai/cordis-plugin-timer` 提供 HMR 用于去抖的 `timer` 服务。若缺少 `@deepseek-ai/cordis-plugin-timer`，HMR 插件会停留在 `PENDING` 且无任何输出。
 
 HMR 通过 Loader 的原生辅助工具读取 Node 的 loader 内部结构。请在 tsx 下运行 Cordis：
 
@@ -60,9 +60,9 @@ hello from my EDITED plugin
 
 ## 诊断始终无法加载的插件
 
-依赖驱动加载也有另一面：如果插件的 `inject` 指定了无人提供的服务，它就会一直等待，不输出任何内容。这不是错误，因为 PENDING 是合法状态，提供方可能稍后才挂载。
+当插件的 `inject` 列出了尚无提供方的服务时，插件会保持在 `PENDING` 等待而不会报错，因为提供方可能稍后挂载。
 
-你可以直接查看这些状态。每个上下文都能枚举插件注册表；创建 `diagnose.ts`：
+任何上下文都可以通过 `ctx.registry` 检查 fiber 状态。创建 `diagnose.ts`：
 
 ```ts
 import { FiberState, type Context } from '@deepseek-ai/cordis'

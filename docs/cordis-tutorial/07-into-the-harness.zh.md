@@ -70,7 +70,7 @@ export function apply(ctx: Context) {
 }
 ```
 
-`import type {} from '@deepseek-ai/dsh-tools'` 行会引入该包的声明合并，使 `'tools/result'` 及其 payload 具有类型。这与第 4 章导入 `stats.ts` 的做法相同，只是扩展到了包级别。
+`import type {} from '@deepseek-ai/dsh-tools'` 这一行会引入该包的声明合并，使 `'tools/result'` 及其 payload 具有类型。第 4 章以同样的方式导入 `./stats.ts`。
 
 ## 组合并运行
 
@@ -96,9 +96,9 @@ logger 会先触发：`tools/result` 在结果物化过程中发出，发生在 
 
 ## 从这里走向完整 agent（智能体）
 
-真实 agent 就是这套组合再加上更多插件：LLM（大语言模型）适配器、agent loop（智能体循环）、持久化和应用入口。对照 [base profile 层](../../packages/bundle/base/cordis.patch.yml)与 [headless 层](../../packages/bundle/headless/cordis.patch.yml)，你现在已经可以读懂其中各项。通过一个小型 `--patch` overlay 加入 `greet-tool.ts` 即可。
+完整 agent 就是这套组合再加上更多插件：LLM（大语言模型）适配器、agent loop（智能体循环）、持久化和应用入口。请对照 [base profile 层](../../packages/bundle/base/cordis.patch.yml)与 [headless 层](../../packages/bundle/headless/cordis.patch.yml)。你现在已经能读懂其中的各项。通过一个小型 `--patch` overlay 即可加入你的 `greet-tool.ts`。
 
-后续可以阅读：
+延伸阅读：
 
 - [构建工具](../user/develop/basic/tool.zh.md)：深入了解 `defineTool`，包括呈现和更丰富的 schema。
 - [三层能力设计](../user/develop/practice/index.zh.md)：harness 如何组织可替换能力。

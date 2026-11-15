@@ -36,7 +36,7 @@ The Provider ID is permanent because requests, saved sessions, model defaults, a
 
 Under **Model catalog**, choose **Fetch available models** to ask the endpoint which models it serves. The request uses the base URL, protocol, and key currently in the form, or a saved provider's stored key, and the reply opens a searchable picker: search, tick the models you want, and choose **Add selected**. Nothing is stored until you save or create the provider.
 
-Discovery reads the listing formats common gateways publish, but not every endpoint answers in one of them, so treat it as a convenience rather than a guarantee: when it fails or lists nothing, add the model ids by hand and they work just the same. A built-in provider is always answered from the installed catalog, even when its base URL points at a gateway, so fetch through a custom provider to see what the gateway really serves.
+Discovery reads the listing formats that common gateways publish. Not every endpoint uses one of them. If discovery fails or lists nothing, add the model IDs by hand. Models added by hand work the same way. For a built-in provider, **Fetch available models** always answers from the installed catalog, even when the provider's **Base URL** points at a gateway. To see what a gateway really serves, fetch through a custom provider.
 
 ## Select a model
 
@@ -49,7 +49,7 @@ If a saved default names a provider that was deleted, the composer displays **Se
 The generated [plugin configuration catalog](../../config-catalog.md) lists every supported field and default for every plugin; [`dsh-llm-pi-ai`](../../config-catalog.md#deepseek-aidsh-llm-pi-ai) is the provider section this page configures. The [`dsh-llm-pi-ai`](../../../packages/llm/llm-pi-ai/README.md) and [`dsh-llm-deepseek`](../../../packages/llm/llm-deepseek/README.md) references own direct `cordis.patch.yml` configuration, catalog resolution, reasoning controls, credentials, and adapter errors.
 
 ::: tip Additional settings
-The Models page exposes the API key, display name, base URL, API protocol, and each model's id, display name, context window, max output tokens, and input types, plus the reasoning levels of a model on a custom model API provider. Configure the reasoning levels of a built-in provider's models, request-compatibility switches, headers, timeouts, and retry policy in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, the same document the page writes. Edit it directly, or, when the browser runs on the same machine as the server, open it with **Open configuration file** in the Settings header; the adapters re-read it on the next request, so nothing needs a restart. The subsections below cover the fields most gateways need.
+On the Models page you can edit the provider's API key, display name, base URL, and API protocol. For each model, you can edit its id, display name, context window, max output tokens, and input types. On a custom model API provider, you can also set each model's reasoning levels. Configure the reasoning levels of a built-in provider's models, request-compatibility switches, headers, timeouts, and retry policy in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, the same document the page writes. Edit the file directly. If the browser runs on the same machine as the server, you can also open it with **Open configuration file** in the Settings header. The adapters read the file again on the next request, so nothing needs a restart. The subsections below cover the fields most gateways need.
 
 For the standard Web UI launch with `dsh web`, `<profile>` is `web`, so the path is `$DSH_HOME/profiles/web/cordis.patch.yml`. If you launch a custom profile, use the name selected at startup instead.
 :::
@@ -116,7 +116,7 @@ Both fields state a claim about your endpoint rather than checking it. A model t
 
 ### Reasoning effort
 
-The model picker offers an **Effort** menu for a model that declares reasoning levels. A built-in provider's models inherit their levels from the installed catalog, and DeepSeek's models keep the adapter's levels. A model you enter by hand declares none until you add them, so until then the Effort entry does not appear in the menu and the endpoint's own default decides whether the model thinks.
+The model picker offers an **Effort** menu for a model that declares reasoning levels. A built-in provider's models inherit their levels from the installed catalog, and DeepSeek's models keep the adapter's levels. A manually added model declares no levels until configured, so the Effort menu is hidden and the endpoint's default reasoning behavior applies.
 
 On a custom model API provider, declare the levels in **Settings → Models**: edit the provider, open **Customized settings**, expand the model's **Model options**, and turn on **Reasoning levels**. The rows start with off, low, medium, and high. Each row pairs a level with the **API value** sent for it, which defaults to the level name; change it only where the model provider's API documentation spells the level differently. Add or delete rows to match what the endpoint supports, keep at least one level besides off, and save. Turning the switch off removes the declaration.
 
@@ -139,9 +139,9 @@ The page writes `reasoningEfforts` in `$DSH_HOME/profiles/<profile>/cordis.patch
               max: max
 ```
 
-Each key is a level the menu offers, and its value is the spelling sent on the wire as `reasoning_effort`, so `max: xhigh` renames a level for a gateway with its own vocabulary. Only `off` may stay empty, because for most endpoints not thinking is the parameter's absence. The route's `reasoning` is the level used while a session has picked none; choosing an effort in the picker saves it, with the model, as the default for new sessions.
+Each key is a level that the menu offers. Its value is the spelling that DSH sends as `reasoning_effort`. For a gateway that names its levels differently, `max: xhigh` sends `xhigh` when you pick `max`. Only `off` may stay empty. An empty `off` sends no `reasoning_effort`. Most endpoints do not reason when a request has no `reasoning_effort`. The route's `reasoning` is the level used while a session has picked none. Choosing a level in the picker saves it, with the model, as the default for new sessions.
 
-An `off` left empty sends nothing, which only stops a model that thinks on request; an `off` given a value sends that value as `reasoning_effort` instead. A model that thinks unless told not to — DeepSeek V4 behind an OpenAI-compatible gateway, for example — needs `compat.thinkingFormat: deepseek`, which makes `off` send `thinking: {type: disabled}` and every other level send `thinking: {type: enabled}` beside the effort:
+An empty `off` sends nothing, so it stops only a model that reasons on request. An `off` with a value sends that value as `reasoning_effort`. A model that reasons unless told not to needs `compat.thinkingFormat: deepseek`. DeepSeek V4 behind an OpenAI-compatible gateway reasons unless told not to, so it needs `compat.thinkingFormat: deepseek` too. With `compat.thinkingFormat: deepseek`, `off` sends `thinking: {type: disabled}`, and every other level sends `thinking: {type: enabled}` beside the effort:
 
 ```yaml
         models:
@@ -164,9 +164,9 @@ A built-in provider's model whose gateway does not reason loses its levels with 
 
 ### Request compatibility
 
-A gateway can hold a working key at a reachable address and still refuse every request. pi-ai decides the shape of a request — which role carries the system prompt, which field caps the output, how a thinking level travels — from the endpoint's URL, and an address it does not recognize is addressed as though it were OpenAI itself. Most OpenAI-compatible gateways refuse at least one thing OpenAI accepts.
+A gateway can refuse every request even when its address and key are right. pi-ai decides the shape of each request from the endpoint URL: which role carries the system prompt, which field limits output tokens, and how the reasoning level is sent. It treats an unknown URL as OpenAI itself. Most OpenAI-compatible gateways refuse at least one thing that OpenAI accepts.
 
-Two account for most of it. A model that declares reasoning has its system prompt sent as `role: "developer"`, which many gateways reject outright, and the output cap is sent as `max_completion_tokens`, which a server that only knows `max_tokens` refuses. The form has no field for either; correct them on the route in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
+Two differences cause most refusals. For a model that declares reasoning, pi-ai sends the system prompt as `role: "developer"`, and many gateways reject that role. pi-ai also sends the output limit as `max_completion_tokens`, and a server that knows only `max_tokens` refuses it. The form has no field for either setting. Correct them on the route in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
 
 ```yaml
 - id: llm-pi-ai
@@ -208,7 +208,7 @@ Every switch, its accepted values, and the protocols that take it are listed und
 - **The gateway refuses every request although the key and URL are right** — Its request shape differs from OpenAI's. Start with `compat.supportsDeveloperRole: false` and `compat.maxTokensField: max_tokens` on the route.
 - **Only reasoning models fail** — pi-ai sends their system prompt as the `developer` role, which the gateway rejects. Set `compat.supportsDeveloperRole: false`.
 - **The Effort menu does not appear for a model you entered by hand** — It declares no levels. On a custom model API provider, turn on **Reasoning levels** in the model's **Model options**; elsewhere, add `reasoningEfforts` to the model in `cordis.patch.yml`.
-- **`off` does not stop a DeepSeek model from thinking** — An empty `off` sends no reasoning field at all, and an endpoint that thinks by default keeps thinking. Set `compat.thinkingFormat: deepseek` on the model or the route.
+- **`off` does not disable reasoning on a DeepSeek model** — An empty `off` omits reasoning fields, leaving reasoning active on endpoints that enable it by default. Set `compat.thinkingFormat: deepseek` on the model or route.
 - **A compat switch is refused as having no value** — A key written with nothing after the colon. Give it a value, or remove the key to keep the installed catalog's.
 - **An image is refused before sending** — The model declares no image modality. Give a custom provider's model `input: [text, image]`; on DeepSeek's own route, select an image-capable entry from the configured catalog (`deepseek-flash` by default) and confirm that your gateway serves that model with image input.
-- **The provider rejects a request carrying an image** — The model declares images its endpoint does not actually serve. Remove `image` from whichever list granted it — the model's `input`, or the route's `defaultInput` — then start a new session: the attached image stays in the session log, so the same request repeats until the session moves off it.
+- **The provider rejects a request carrying an image** — The model declares images its endpoint does not actually serve. Remove `image` from the list that granted it: the model's `input` or the route's `defaultInput`. Then start a new session. The attached image stays in the session log, so the same request repeats until the session moves off it.

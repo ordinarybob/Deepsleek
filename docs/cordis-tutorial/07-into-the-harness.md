@@ -70,7 +70,7 @@ export function apply(ctx: Context) {
 }
 ```
 
-The `import type {} from '@deepseek-ai/dsh-tools'` line pulls in the package's declaration merges so `'tools/result'` and its payload are typed — the same move as chapter 4's `stats.ts` import, at package scale.
+The `import type {} from '@deepseek-ai/dsh-tools'` line brings in the package's declaration merges, so `'tools/result'` and its payload are typed. Chapter 4 imports `./stats.ts` the same way.
 
 ## Compose and run
 
@@ -96,9 +96,9 @@ The logger fired first: `tools/result` is emitted as part of result materializat
 
 ## From here to a full agent
 
-A real agent is this composition plus more plugins: an LLM adapter, the agent loop, persistence, and an application entry. Compare the [base profile layer](../../packages/bundle/base/cordis.patch.yml) and [headless layer](../../packages/bundle/headless/cordis.patch.yml) — you can read their entries now. Add your `greet-tool.ts` through a small `--patch` overlay.
+A full agent is this composition plus more plugins: an LLM adapter, the agent loop, persistence, and an application entry point. Compare the [base profile layer](../../packages/bundle/base/cordis.patch.yml) and the [headless layer](../../packages/bundle/headless/cordis.patch.yml). You now know enough to read their entries. Add your `greet-tool.ts` through a small `--patch` overlay.
 
-Where to go next:
+Further reading:
 
 - [Build a tool](../user/develop/basic/tool.md) — more of `defineTool`, including presentation and richer schemas.
 - [Three-layer capability design](../user/develop/practice/index.md) — how the harness structures replaceable capabilities.

@@ -74,11 +74,13 @@ export class MyService extends Service {
 }
 ```
 
-Use the function form until you need to expose a service; [chapter 3](03-services.md) covers when the class form earns its place.
+Use the function form until your plugin needs to expose a service. [Chapter 3](03-services.md) covers the `Service` class form.
 
-## Try breaking it
+<a id="try-breaking-it"></a>
 
-Make `apply` throw:
+## Load and resolution failures
+
+Throw an error from `apply`:
 
 ```ts ignore-check
 export function apply(ctx: Context) {
@@ -86,9 +88,9 @@ export function apply(ctx: Context) {
 }
 ```
 
-Run again: the process dies with your error. A plugin that fails to load is a loud failure, not a skipped entry.
+Run it again. The process stops with your error. Cordis does not skip a plugin that fails to load.
 
-One caveat worth knowing early: a config entry whose module cannot be **resolved** — a typo'd path or package name — is reported through the Cordis logger service instead of crashing the process, and at boot that report can be lost before a console exporter is watching. If a freshly added entry seems to do nothing, check the spelling first.
+A misspelled module does not stop the process. If a config entry names a path or package that Cordis cannot **resolve**, Cordis reports the problem through its logger service and keeps running. At startup that report can be lost, because no console exporter is running yet. If a new entry seems to do nothing, check its spelling first.
 
 Next: [Lifecycle and effects](02-lifecycle-and-effects.md) — what happens when a plugin unloads.
 

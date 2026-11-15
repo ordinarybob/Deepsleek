@@ -2,7 +2,7 @@
 
 English | [中文](05-config.zh.md)
 
-Each `cordis.yml` entry can carry a `config` block, and the plugin declares a schema that validates it before `apply` runs. Bad config fails the load with a precise error — the plugin never starts half-configured.
+Each `cordis.yml` entry can include a `config` block validated against the plugin's schema before `apply` runs. Invalid configuration fails the load with a validation error before the plugin starts.
 
 ## A configurable plugin
 
@@ -50,9 +50,11 @@ Hello, beta!
 
 `greeting` was omitted, so the schema default filled it in — `apply` always receives complete, validated config.
 
-## Fail loud
+<a id="fail-loud"></a>
 
-Now feed it something invalid:
+## Validation errors
+
+Pass an invalid configuration value:
 
 ```yaml
 - name: './config-demo.ts'

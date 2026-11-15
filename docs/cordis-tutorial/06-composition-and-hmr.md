@@ -39,7 +39,7 @@ In `tmp/cordis-tutorial`, write `cordis.yml`:
   name: './hello.ts'
 ```
 
-Two support plugins joined the list: HMR logs through the Cordis logger service, so without a console exporter you would not see its messages, and it `inject`s the `timer` service for debouncing — without `@deepseek-ai/cordis-plugin-timer` it sits in PENDING forever, silently. That silence is the subject of the next section.
+This composition includes two support plugins: `@deepseek-ai/cordis-plugin-logger-console` exports Cordis logger messages to the console, and `@deepseek-ai/cordis-plugin-timer` provides the `timer` service that HMR injects for debouncing. Without `@deepseek-ai/cordis-plugin-timer`, the HMR plugin remains in `PENDING` with no output.
 
 HMR reads Node's loader internals through the Loader's native helper. Run Cordis under tsx:
 
@@ -60,9 +60,9 @@ The old instance unloaded (all its effects unwound), the new code loaded, `apply
 
 ## Diagnosing a plugin that never loads
 
-The flip side of dependency-driven loading: a plugin whose `inject` names a service nobody provides waits forever, printing nothing. No error — PENDING is a legitimate state, since the provider may be mounted later.
+When a plugin's `inject` lists a service with no loaded provider, the plugin waits in `PENDING` without logging an error, because a provider may be mounted later.
 
-You can see the states directly. Every context can enumerate the plugin registry; create `diagnose.ts`:
+Every context can inspect fiber states through `ctx.registry`. Create `diagnose.ts`:
 
 ```ts
 import { FiberState, type Context } from '@deepseek-ai/cordis'

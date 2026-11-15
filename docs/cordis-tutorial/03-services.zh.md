@@ -69,7 +69,7 @@ export function apply(ctx: Context) {
 Hello, world!
 ```
 
-交换 `cordis.yml` 中两行的顺序后重新运行，输出仍然相同。尝试彻底移除 `./greeter.ts`：消费方会保持 PENDING，不输出任何内容，既不崩溃，也不会只运行一部分。处于 PENDING 的 fiber 也不会让 Node 的事件循环保持活跃，因此如果组合中没有其他运行项，进程会静默地以状态码 0 退出。[第 6 章](06-composition-and-hmr.zh.md)介绍如何诊断这种状态。
+交换 `cordis.yml` 中两个条目的顺序，然后再次运行。输出相同。然后移除 `./greeter.ts`。消费方会保持 `PENDING`，不输出任何内容。它既不崩溃，也不会只运行一部分。处于 `PENDING` 的 fiber 也不会让 Node 的事件循环保持活跃。因此，如果组合中没有其他运行项，进程会以状态码 0 退出，且不输出任何内容。[第 6 章](06-composition-and-hmr.zh.md)介绍如何诊断这种状态。
 
 ## 加载后仍会跟踪依赖关系
 
@@ -79,7 +79,7 @@ Hello, world!
 
 ## 可选依赖
 
-`inject` 用于硬性依赖。如果某项功能缺失时插件仍可运行，请跳过 `inject`，并在使用处探测：
+`inject` 用于声明必需依赖。对于可选能力，请省略 `inject`，改为在调用处使用 `ctx.get()` 查询：
 
 ```ts ignore-check
 export function apply(ctx: Context) {

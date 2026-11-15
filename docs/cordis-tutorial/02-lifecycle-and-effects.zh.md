@@ -48,7 +48,7 @@ export function apply(ctx: Context) {
 - name: './lifecycle.ts'
 ```
 
-运行（`node --import tsx ../../vendor/cordis/bin.js`）后会得到：
+运行 `node --import tsx ../../vendor/cordis/bin.js`，会得到：
 
 ```
 heartbeat plugin loading
@@ -59,7 +59,7 @@ heartbeat cleaned up
 disposed
 ```
 
-请留意三点：
+关键行为：
 
 - `ctx.plugin(heartbeat)` 会把一个**来自代码**的函数挂载为插件，这与 YAML loader 为每个配置项执行的操作相同。函数插件不需要 `apply` 方法：Cordis 会直接调用该函数，其名称只用于诊断。只有对象形态才要求 `apply` 方法，例如 `ctx.plugin({ apply(ctx) { /* ... */ } })`。调用会返回一个 **fiber**，即一个已加载插件实例的运行时句柄。
 - effect 主体在加载期间运行；它返回的 disposer 在卸载期间运行。对于生命周期与插件一致的资源，你绝不需要自行调用 disposer。
@@ -79,11 +79,11 @@ PENDING → LOADING → ACTIVE → UNLOADING → DISPOSED
 - **FAILED**：`apply` 或配置校验抛出异常。
 - **UNLOADING / DISPOSED**：disposer 正在运行／一切均已拆除。
 
-你会在[第 6 章](06-composition-and-hmr.zh.md)再次遇到 PENDING，它通常就是「为什么我的插件没有输出」的答案。
+插件没有任何输出时，通常是停留在了 `PENDING`。[第 6 章](06-composition-and-hmr.zh.md)介绍如何诊断这种状态。
 
 ## 已经属于 effect 的操作
 
-你很少需要亲自编写 `ctx.effect()`，因为内置注册 API 本身已经是 effect：
+你很少需要亲自调用 `ctx.effect()`。以下内置注册 API 本身已经是 effect：
 
 - `ctx.on(event, listener)`：监听器会在卸载时移除（[第 4 章](04-events.zh.md)）。
 - `ctx.plugin(child)`：子插件会随父插件一同 dispose（资源释放）。
@@ -91,7 +91,7 @@ PENDING → LOADING → ACTIVE → UNLOADING → DISPOSED
 
 对于 Cordis 不管理的资源，应在 `ctx.effect()` 内获取它，并返回用于释放资源的 disposer。此后 Cordis 会在卸载期间调用该释放逻辑，热重载时也不例外。
 
-有一项顺序注意事项：disposer 会按注册顺序的逆序启动，但多个**异步** disposer 会并发运行。如果拆除步骤必须按顺序执行，请把它们放在同一个 disposer 中，并在其中依次等待每步完成。
+disposer 按注册逆序启动，但多个**异步** disposer 会同时运行。如果拆除步骤必须按顺序执行，请把它们放在同一个 disposer 中，并在其中依次 `await` 每一步。
 
 下一章：[服务](03-services.zh.md)：插件如何共享功能。
 

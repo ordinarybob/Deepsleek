@@ -1,21 +1,21 @@
 ## Motivation
 
-<!-- 用一句话说明需要解决的问题，并以 Fixes #NN 或 Related #NN 引用同仓库 Issue。 -->
+<!-- State the problem in one sentence. Reference an issue in this repository with Fixes #NN or Related #NN. -->
 
 ## Changes
 
-<!-- 高层次说明命令、配置、API、协议或持久化格式的变化；没有则写 None。 -->
-<!-- 高层次说明用户、模型或系统可观察行为的变化；没有则写 None。 -->
+<!-- Summarize high-level changes to commands, configuration, APIs, protocols, or persistence formats. Write None if nothing changed. -->
+<!-- Summarize high-level changes to observable user, model, or system behavior. Write None if nothing changed. -->
 
 ## Testing
 
-<!-- 每种测试方法添加一个条目。方法保持可见，将可复核证据放进对应的 Proof 区域。 -->
+<!-- Add one entry per verification method. Keep the method visible and place verifiable evidence inside its Proof block. -->
 
-- <!-- 说明命令或步骤，以及它覆盖的行为。 -->
+- <!-- State the command or steps and the behavior covered. -->
 
   <details>
   <summary>Proof</summary>
 
-  <!-- 提供测试输出、截图、录屏、日志或其他可复核证据。 -->
+  <!-- Attach test output, screenshots, screen recordings, logs, or other verifiable evidence. -->
 
   </details>

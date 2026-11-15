@@ -69,7 +69,7 @@ Compose and run:
 Hello, world!
 ```
 
-Swap the two lines in `cordis.yml` and rerun: same output. Try removing `./greeter.ts` entirely: the consumer stays PENDING and prints nothing — no crash, no partial run. A PENDING fiber does not keep Node's event loop alive either, so a composition with nothing else running exits 0 silently. [Chapter 6](06-composition-and-hmr.md) shows how to diagnose that state.
+Swap the two entries in `cordis.yml` and run again. The output is the same. Then remove `./greeter.ts`. The consumer stays in `PENDING` and prints nothing. It does not crash and does not run partway. A `PENDING` fiber does not keep Node's event loop alive either. So a composition with nothing else running exits with status 0 and prints nothing. [Chapter 6](06-composition-and-hmr.md) shows how to diagnose that state.
 
 ## Dependencies are tracked after load
 
@@ -79,7 +79,7 @@ This is also why service replacement works in config: unload the `dsh-bash-local
 
 ## Optional dependencies
 
-`inject` is for hard requirements. For a capability the plugin can live without, skip `inject` and probe at the use site:
+`inject` declares required dependencies. For an optional capability, omit `inject` and query `ctx.get()` at the call site:
 
 ```ts ignore-check
 export function apply(ctx: Context) {
