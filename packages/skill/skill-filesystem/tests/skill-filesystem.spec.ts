@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { chmod, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import * as nodePath from 'node:path'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
@@ -7,6 +9,7 @@ import SkillRegistry from '@deepseek-ai/dsh-skill'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { FileSystem, FsError, type FsVersion, type FsDirEntry, type FsEditOutcome, type FsEditRequest, type FsInfo, type FsPathInfo, type FsTarget, type FsWriteOutcome } from '@deepseek-ai/dsh-fs'
 import * as SkillFileSystem from '../src/index.ts'
+import { scanSkillRoots } from '../src/discover.ts'
 
 /** Every temp dir created by this file, removed after each test. */
 const tempDirs: string[] = []
@@ -45,6 +48,12 @@ class TestFileSystem extends FileSystem {
   errorStatPaths = new Set<string>()
   errorReadPaths = new Set<string>()
   missingReadPaths = new Set<string>()
+  deniedReadPaths = new Set<string>()
+  deniedListDirPaths = new Set<string>()
+  /** Children that fail as fs-local fails a link into a folder this account cannot enter. */
+  deniedChildPaths = new Set<string>()
+  /** Whether host paths name the same files, as with the local backend. */
+  hostMapped = false
   statOverrides = new Map<string, FsInfo | undefined>()
   statSignals: Array<AbortSignal | undefined> = []
   readTextSignals: Array<AbortSignal | undefined> = []
@@ -52,11 +61,16 @@ class TestFileSystem extends FileSystem {
 
   override async resolve(path: string): Promise<FsTarget> {
     if (this.failResolvePaths.has(path)) throw new FsError('resolve failed', 'FS_NOT_FOUND')
+    if (this.deniedChildPaths.has(path)) throw Object.assign(new Error(`EACCES: permission denied, realpath '${path}'`), { code: 'EACCES' })
     if (this.errorResolvePaths.has(path)) throw new Error('resolve temporarily failed')
     return { targetKey: path as never, displayPath: path }
   }
 
   override processPath(target: FsTarget): string { return String(target.targetKey) }
+
+  override processPathFromHostPath(hostPath: string): string | undefined {
+    return this.hostMapped ? hostPath : undefined
+  }
 
   override fileUrl(target: FsTarget): string { return `file://${target.targetKey}` }
 
@@ -100,6 +114,7 @@ class TestFileSystem extends FileSystem {
     this.readTextSignals.push(signal)
     if (this.readTextOverride !== undefined) return await this.readTextOverride(target, signal)
     if (this.missingReadPaths.has(target.displayPath)) throw new FsError('read failed', 'FS_NOT_FOUND')
+    if (this.deniedReadPaths.has(target.displayPath)) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
     if (this.errorReadPaths.has(target.displayPath)) throw new Error('read temporarily failed')
     const text = await readFile(target.displayPath, 'utf8')
     if (text.includes('\uFFFD')) throw new FsError('not text', 'FS_NOT_TEXT')
@@ -121,10 +136,13 @@ class TestFileSystem extends FileSystem {
   override async listDir(target: FsTarget): Promise<FsDirEntry[]> {
     this.listDirCalls += 1
     if (this.failListDirPaths.has(target.displayPath)) throw new Error('list temporarily failed')
+    if (this.deniedListDirPaths.has(target.displayPath)) throw new FsError('cannot list: permission denied', 'FS_PERMISSION_DENIED')
     const entries = await readdir(target.displayPath, { withFileTypes: true, encoding: 'utf8' })
     const result: FsDirEntry[] = []
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
       const childPath = join(target.displayPath, entry.name)
+      // Like fs-local, one denied child fails the whole listing.
+      if (this.deniedChildPaths.has(childPath)) throw new FsError(`cannot list "${childPath}": permission denied`, 'FS_PERMISSION_DENIED')
       let type: FsInfo['type'] = 'other'
       let size: number | undefined
       try {
@@ -443,7 +461,7 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(external, 'linked-dir', 'Linked directory')
     await writeFlatSkill(external, 'linked-flat', 'Linked flat')
     await mkdir(join(home, '.dsh/skills'), { recursive: true })
-    await symlink(join(external, 'linked-dir'), join(home, '.dsh/skills/linked-dir'))
+    await symlink(join(external, 'linked-dir'), join(home, '.dsh/skills/linked-dir'), process.platform === 'win32' ? 'junction' : 'dir')
     await symlink(join(external, 'linked-flat.md'), join(home, '.dsh/skills/linked-flat.md'))
     await symlink(join(external, 'missing'), join(home, '.dsh/skills/broken-link'))
     await symlink('/dev/null', join(home, '.dsh/skills/device-link'))
@@ -724,6 +742,144 @@ describe('FileSystemSkillProvider', () => {
     expect(await ctx.skills.snapshot()).toMatchObject({ skills: [{ name: 'healthy-skill' }], complete: false })
   })
 
+  it('skips a natively unreadable SKILL.md with a warning while listing every other skill', async ({ skip }) => {
+    const home = await tempDir('skill-native-denied')
+    const agents = join(home, '.agents/skills')
+    await writeSkill(agents, 'denied-skill', 'Denied skill')
+    await writeSkill(agents, 'zz-after', 'Listed after the denied entry')
+    await writeSkill(join(home, '.dsh/skills'), 'other-root', 'Other root skill')
+    const denied = join(agents, 'denied-skill/SKILL.md')
+    // Windows ACLs and POSIX modes both make the file itself unreadable; the
+    // entry and its parent directory stay listable, as on the reported machine.
+    const user = process.env.USERNAME ?? ''
+    if (process.platform === 'win32') execFileSync('icacls', [denied, '/deny', `${user}:(R)`], { stdio: 'ignore' })
+    else await chmod(denied, 0o000)
+    const allow = async (): Promise<void> => {
+      if (process.platform === 'win32') execFileSync('icacls', [denied, '/remove:d', user], { stdio: 'ignore' })
+      else await chmod(denied, 0o644)
+    }
+    try {
+      const unreadable = await readFile(denied, 'utf8').then(() => false, (error: unknown) => (error as NodeJS.ErrnoException).code)
+      if (unreadable === false) skip('this account can read files without permission')
+      expect(['EACCES', 'EPERM']).toContain(unreadable)
+      const ctx = await setupLocal(home)
+      const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+
+      expect(await ctx.skills.snapshot()).toMatchObject({
+        skills: [{ name: 'other-root' }, { name: 'zz-after' }],
+        complete: true,
+      })
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^skill file .*denied-skill.SKILL\.md ignored: permission denied: /))
+    } finally {
+      await allow()
+    }
+  })
+
+  it('recovers a native listing by retrying the local directory after a permission denial', async () => {
+    const home = await tempDir('skill-native-list-retry')
+    const root = join(home, '.agents/skills')
+    await writeSkill(root, 'readable-skill', 'Readable after retry')
+    const ctx = await setupLocal(home)
+    const fs = await import('node:fs/promises')
+    const list = vi.spyOn(fs, 'readdir').mockRejectedValueOnce(Object.assign(new Error('permission denied'), { code: 'EACCES' }))
+    try {
+      expect(await ctx.skills.snapshot()).toMatchObject({ skills: [{ name: 'readable-skill' }], complete: true })
+      expect(list.mock.calls.filter(([path]) => path === root)).toHaveLength(2)
+    } finally {
+      list.mockRestore()
+    }
+  })
+
+  it('skips permission-denied filesystem-service reads and roots while other failures stay incomplete', async () => {
+    const home = await tempDir('skill-fs-denied')
+    const agents = join(home, '.agents/skills')
+    const dsh = join(home, '.dsh/skills')
+    await writeSkill(agents, 'denied-skill', 'Denied skill')
+    await writeSkill(agents, 'readable-skill', 'Readable skill')
+    await writeSkill(dsh, 'hidden-root-skill', 'In a denied root')
+    const ctx = new Context()
+    await ctx.plugin(TestFileSystem)
+    const fs = ctx.fs as TestFileSystem
+    fs.deniedReadPaths.add(join(agents, 'denied-skill/SKILL.md'))
+    fs.deniedListDirPaths.add(dsh)
+    await ctx.plugin(SkillRegistry)
+    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+
+    expect(await ctx.skills.snapshot()).toMatchObject({ skills: [{ name: 'readable-skill' }], complete: true })
+    expect((await ctx.skills.snapshot()).skills).toHaveLength(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^skill file .*denied-skill.SKILL\.md ignored: permission denied: /))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^skill root .*skills ignored: permission denied: /))
+
+    const path = join(agents, 'readable-skill/SKILL.md')
+    fs.errorReadPaths.add(path)
+    ctx.emit(
+      'fs/observed',
+      { targetKey: path as never, displayPath: path },
+      { kind: 'present', version: brandString<FsVersion>('transient-after-denied') },
+      { name: 'write' },
+    )
+    expect((await ctx.skills.snapshot()).complete).toBe(false)
+  })
+
+  it('distinguishes denied, vanished and transiently inaccessible children when retrying a failed listing', async () => {
+    const home = await tempDir('skill-fs-denied-child')
+    const agents = join(home, '.agents/skills')
+    await writeSkill(agents, 'aa-before', 'Listed before the denied entry')
+    await writeSkill(agents, 'denied-link', 'Behind a folder this account cannot enter')
+    await writeSkill(agents, 'vanished', 'Disappeared before resolve')
+    await writeSkill(agents, 'missing-stat', 'Disappeared before stat')
+    await writeSkill(agents, 'zz-after', 'Listed after the denied entry')
+    const ctx = new Context()
+    await ctx.plugin(TestFileSystem)
+    const fs = ctx.fs as TestFileSystem
+    fs.hostMapped = true
+    fs.deniedChildPaths.add(join(agents, 'denied-link'))
+    fs.failResolvePaths.add(join(agents, 'vanished'))
+    fs.statOverrides.set(join(agents, 'missing-stat'), undefined)
+    await ctx.plugin(SkillRegistry)
+    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+
+    const snapshot = await ctx.skills.snapshot()
+    expect(snapshot).toMatchObject({ skills: [{ name: 'aa-before' }, { name: 'zz-after' }], complete: true })
+    expect(snapshot.skills).toHaveLength(2)
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^skill file .*denied-link ignored: permission denied: /))
+    expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/^skill root /))
+
+    const path = join(agents, 'zz-after/SKILL.md')
+    fs.errorStatPaths.add(join(agents, 'zz-after'))
+    ctx.emit(
+      'fs/observed',
+      { targetKey: path as never, displayPath: path },
+      { kind: 'present', version: brandString<FsVersion>('child-stat-transient') },
+      { name: 'write' },
+    )
+    expect(await ctx.skills.snapshot()).toEqual({ skills: [], complete: false })
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^skill root .* skipped: stat temporarily failed/))
+  })
+
+  it.each(['listing', 'read'])('bounds permission warnings during a denied skill %s', async (operation) => {
+    const root = await tempDir('skill-denial-limit')
+    const file = join(root, 'denied.md')
+    await writeFile(file, '')
+    const ctx = new Context()
+    const fiber = await ctx.plugin(TestFileSystem)
+    onTestFinished(() => fiber.dispose())
+    const fs = ctx.fs as TestFileSystem
+    if (operation === 'listing') fs.deniedChildPaths.add(file)
+    else fs.deniedReadPaths.add(file)
+    const result = await scanSkillRoots({ roots: [{ source: 'custom', path: root }] }, {
+      files: fs, path: nodePath, cwd: root, listLocalNames: path => readdir(path),
+      // The empty file fits in the payload. Its permission warning cannot.
+      limits: { maxMessageBytes: 4096 + 2 * 64 },
+    })
+    expect(result.roots).toMatchObject([{
+      path: root, entries: [],
+      error: `cannot read "${file}": skill discovery response exceeds the 64-unit limit`,
+    }])
+  })
+
   it('forwards cancellation to filesystem reads while loading a skill', async () => {
     const home = await tempDir('skill-read-abort')
     await writeSkill(join(home, '.dsh/skills'), 'abortable-skill', 'Abortable skill')
@@ -944,7 +1100,7 @@ describe('FileSystemSkillProvider', () => {
     const root = join(home, '.dsh/skills')
     await writeSkill(external, 'linked-skill', 'First linked description')
     await mkdir(root, { recursive: true })
-    await symlink(join(external, 'linked-skill'), join(root, 'linked-skill'))
+    await symlink(join(external, 'linked-skill'), join(root, 'linked-skill'), process.platform === 'win32' ? 'junction' : 'dir')
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)
     const fiber = await ctx.plugin(SkillFileSystem, {

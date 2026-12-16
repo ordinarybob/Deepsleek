@@ -317,8 +317,13 @@ export class FileSystemSkillProvider implements SkillProvider {
   }
 
   private hostDiscoveryHost(trustedHost: boolean, signal?: AbortSignal): SkillDiscoveryHost {
+    const fs = trustedHost ? undefined : optionalFileSystem(this.ctx)
     return {
-      files: this.files(trustedHost, undefined) ?? this.localFiles,
+      files: fs ?? this.localFiles,
+      listLocalNames: async (path) => {
+        const mapped = fs === undefined ? path : fs.processPathFromHostPath(path)
+        return mapped === undefined ? undefined : await nodeFs.readdir(mapped, { encoding: 'utf8' })
+      },
       path: nodePath,
       cwd: process.cwd(),
       ...signal === undefined ? {} : { signal },
@@ -914,7 +919,8 @@ function collectDiscoveredCandidates(
     const rank = SOURCE_RANKS[root.source]
     for (const entry of root.entries) {
       if (entry.kind === 'warning') {
-        ctx.logger.warn(`skill file ${entry.locatorPath} ignored: ${entry.message}`)
+        const kind = entry.locatorPath === root.path ? 'root' : 'file'
+        ctx.logger.warn(`skill ${kind} ${entry.locatorPath} ignored: ${entry.message}`)
         continue
       }
       const parsed = parseSkillContent({ path: entry.resolvedPath, content: entry.content }, entry.locatorPath, ctx)

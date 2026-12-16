@@ -1,92 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { type SessionId } from '@deepseek-ai/dsh-session'
-import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent } from '@deepseek-ai/dsh-agent'
-import TerminalSessionService from '@deepseek-ai/dsh-terminal'
+import { describe, expect, it } from 'vitest'
 import type { TerminalSendOperation } from '@deepseek-ai/dsh-terminal'
-import SandboxProvider from '@deepseek-ai/dsh-sandbox'
-import type { ConfinedArgv, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
-import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local/src/resolve.ts'
-import * as ptyLocal from '@deepseek-ai/dsh-terminal-bash'
-import { brandString } from '@deepseek-ai/dsh-brand'
-
-const roots: string[] = []
-const contexts: Context[] = []
-
-afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
-})
-
-class PassthroughSandbox extends SandboxProvider {
-  calls: { argv: readonly string[]; policy: SandboxPolicy }[] = []
-
-  async confine(argv: readonly string[], policy: SandboxPolicy): Promise<ConfinedArgv> {
-    this.calls.push({ argv, policy })
-    return { argv: [...argv], enforcement: 'full', denialSignatures: [], runnerFailureRules: [] }
-  }
-}
-
-async function stubAgent(ctx: Context, rawId: string): Promise<Agent> {
-  const id = brandString<SessionId>(rawId)
-  const scope = ctx.plugin(() => {})
-  const session = await createUnpublishedSession(ctx, { id })
-  const agent: Agent = {
-    id, options: {}, session, model: unsupportedModel(),
-    inbox: unsupportedInbox(),
-    status: 'idle',
-    ctx: scope.ctx,
-    send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  return agent
-}
-
-async function harness(
-  mode: 'danger-full-access' | 'workspace-write',
-  timing: { idleSilenceMs?: number; handoffGraceMs?: number; timeoutMs?: number } = {},
-  dialect: 'bash' | 'pwsh' = 'bash',
-) {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-pty-local-'))
-  roots.push(root)
-  const ctx = new Context()
-  // The Agents' Sessions record no directory, so the directory service's default is their workspace.
-  provideWorkingDirectoryFixture(ctx, root)
-  contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
-  await ctx.plugin(PassthroughSandbox)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  const fiber = await ctx.plugin(ptyLocal, {
-    shellDialect: dialect,
-    pollIntervalMs: 10,
-    exactProbeAfterMs: 20,
-    idleSilenceMs: timing.idleSilenceMs ?? 250,
-    handoffGraceMs: timing.handoffGraceMs ?? 250,
-    timeoutMs: timing.timeoutMs ?? 2_000,
-    disposeGraceMs: 500,
-    scrollbackLines: 100,
-    scrollbackMaxBytes: 32_768,
-    maxReadBytes: 16_384,
-  })
-  const agent = await stubAgent(ctx, `agent-${mode}`)
-  await ctx.agents.register(agent)
-  return { ctx, root, agent, fiber, sandbox: ctx.sandbox as PassthroughSandbox }
-}
+import { harness, roots } from './shell-harness.ts'
 
 // TerminalSendOperation.append drops output once the operation settles, so this only
 // observes a marker the child prints while `operation` is still active. A caller
@@ -160,6 +79,29 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
     } finally {
       if (previous === undefined) delete process.env.DSH_TEST_SECRET
       else process.env.DSH_TEST_SECRET = previous
+    }
+  }, 10_000)
+
+  it('neither recalls nor rewrites the user bash history', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-pty-home-'))
+    roots.push(home)
+    const historyFile = join(home, '.bash_history')
+    const ownerHistory = 'echo owner-history-marker\n'
+    writeFileSync(historyFile, ownerHistory)
+    const previousHome = process.env.HOME
+    process.env.HOME = home
+    try {
+      const { ctx, agent } = await harness('danger-full-access')
+      const created = await ctx.terminals.spawn(agent, { type: 'shell' })
+      const listed = ctx.terminals.startSend(agent, created.sessionId, { text: 'printf "histfile=[%s]\n" "$HISTFILE"; history', submit: true })
+      const result = await listed.done
+      expect(result.viewport).toContain('histfile=[]')
+      expect(result.viewport).not.toContain('owner-history-marker')
+      expect(await ctx.terminals.kill(agent, created.sessionId)).toBe(true)
+      expect(readFileSync(historyFile, 'utf8')).toBe(ownerHistory)
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
     }
   }, 10_000)
 
