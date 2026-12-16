@@ -63,6 +63,9 @@ describe.skipIf(!existsSync(builtHost))('built Desktop Host Office resources', (
     const failures: Error[] = []
     const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     try {
+      // SSH suppresses browser handoff independently of the Desktop overlay.
+      vi.stubEnv('SSH_CONNECTION', undefined)
+      vi.stubEnv('SSH_TTY', undefined)
       const { project, paths } = await prepareDesktopHome(root)
       const runtime = join(root, 'runtime')
       mkdirSync(runtime)
@@ -97,9 +100,10 @@ describe.skipIf(!existsSync(builtHost))('built Desktop Host Office resources', (
       expect(skills.resources).toEqual(['SKILL.md'])
       expect(skills.content.office).toContain('# Office tasks')
       expect(skills.content.office).toContain('`document_render`')
-      // The standard Web profile normally prints a login URL. Desktop uses IPC.
+      // Desktop authenticates over IPC. Neither print a login URL nor pass it to the OS.
       const stdout = output.mock.calls.map(([chunk]) => String(chunk)).join('')
       expect(stdout.includes('?token=')).toBe(false)
+      expect(stdout.includes('opening the default browser')).toBe(false)
       expect(failures).toEqual([])
     } finally {
       output.mockRestore()

@@ -1,5 +1,6 @@
-# Electron receives the authenticated session over IPC. A browser login URL
-# would disclose a separate loopback credential in the Desktop output.
+# Electron receives its authenticated session over IPC. This patch replaces the
+# entire Web config, including the binding that normally honors --no-open.
 - id: web-runtime
   config:
+    openBrowser: false
     printUrl: false
