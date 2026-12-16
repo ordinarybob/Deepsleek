@@ -225,6 +225,33 @@ it('measures each record once instead of serializing the full candidate batch', 
   expect(serialize).toHaveBeenCalledTimes(records.length+target.captures.length)
 })
 
+it('flushes a partial batch on the first record’s deadline without waiting for shutdown', async () => {
+  vi.useFakeTimers()
+  const transport = await import('../src/transport.ts')
+  const send = vi.fn<import('@opentelemetry/sdk-logs').LogRecordExporter['export']>((_records, callback) => {
+    callback({ code: 0 })
+  })
+  vi.spyOn(transport, 'createLogExporter').mockReturnValue({
+    export: send, forceFlush: async () => {}, shutdown: async () => {},
+  })
+  const { sender, onFailure } = reporter('http://collector.test/logs', {
+    processor: { maxExportBatchSize: 3, scheduledDelayMillis: 100 },
+  })
+  reportRecord(sender, sessionRecord('first'))
+  await vi.advanceTimersByTimeAsync(99)
+  reportRecord(sender, sessionRecord('second', 1))
+  expect(send).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send.mock.calls[0]![0]).toMatchObject([
+    { attributes: { 'delivery.through_seq': 0 } },
+    { attributes: { 'delivery.through_seq': 1 } },
+  ])
+  await sender.shutdown()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(onFailure).not.toHaveBeenCalled()
+})
+
 it('keeps one transport slot across multiple byte batches and times each request independently', async () => {
   vi.useFakeTimers()
   const transport = await import('../src/transport.ts')

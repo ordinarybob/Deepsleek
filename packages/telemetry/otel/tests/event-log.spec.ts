@@ -1,6 +1,8 @@
 import { Agent, createServer, type RequestListener } from 'node:http'
 import { Agent as HttpsAgent } from 'node:https'
 import { once } from 'node:events'
+import { gunzipSync } from 'node:zlib'
+import { CompressionAlgorithm } from '@opentelemetry/otlp-exporter-base'
 import { afterEach, expect, it, vi } from 'vitest'
 import { EventLogReporter, type EventLogOptions } from '../src/event-log.ts'
 
@@ -37,6 +39,25 @@ function reporter(url: string, exporter: Partial<EventLogOptions['exporter']> = 
   return { sender, onFailure }
 }
 const event = { eventName: 'synthetic', body: 'Synthetic test', timestamp: 1_800_000_000_000 }
+
+it('sends a gzip-encoded OTLP event when compression is requested', async () => {
+  const chunks: Buffer[] = []
+  const encodings: (string | undefined)[] = []
+  const url = await collector((req, res) => {
+    encodings.push(req.headers['content-encoding'])
+    req.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+    req.on('end', () => { res.end('{}') })
+  })
+  const { sender, onFailure } = reporter(url, { compression: CompressionAlgorithm.GZIP })
+  sender.emit(event)
+  await sender.shutdown()
+
+  expect(onFailure).not.toHaveBeenCalled()
+  expect(encodings).toEqual(['gzip'])
+  expect(JSON.parse(gunzipSync(Buffer.concat(chunks)).toString('utf8'))).toMatchObject({
+    resourceLogs: [{ scopeLogs: [{ logRecords: [{ eventName: event.eventName, body: { stringValue: event.body } }] }] }],
+  })
+})
 
 it('releases its dedicated agent after exporting explicit asynchronous headers', async () => {
   const headers: unknown[] = []

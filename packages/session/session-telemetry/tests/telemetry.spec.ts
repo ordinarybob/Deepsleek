@@ -28,6 +28,7 @@ import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import {
+  SessionTelemetryBackend,
   SessionTelemetryCoordinator,
   type SessionTelemetrySink,
   type SessionTelemetryCapture,
@@ -125,6 +126,23 @@ function appendAssistantMessage(
     ],
   }, { surfaceOp: 'append' })
 }
+
+it('exposes sessionTelemetry only while a backend is mounted', async () => {
+  class LocalBackend extends SessionTelemetryBackend {
+    readonly sharing = 'disabled'
+    emit = vi.fn<SessionTelemetrySink['emit']>()
+    shutdown = vi.fn<SessionTelemetrySink['shutdown']>().mockResolvedValue(undefined)
+  }
+
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  expect(ctx.get('sessionTelemetry')).toBeUndefined()
+  const fiber = await ctx.plugin(LocalBackend)
+  expect(ctx.get('sessionTelemetry')).toBeInstanceOf(LocalBackend)
+  expect(ctx.get('sessionTelemetry')?.sharing).toBe('disabled')
+  await fiber.dispose()
+  expect(ctx.get('sessionTelemetry')).toBeUndefined()
+})
 
 describe('SessionTelemetryCoordinator capture', () => {
   it('hands every appended event over with envelope identity and cloned body', async () => {
