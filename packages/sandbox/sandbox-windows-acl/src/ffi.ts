@@ -4,6 +4,8 @@ import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import {
   ERROR_INSUFFICIENT_BUFFER,
   Win32Error,
+  allocPtrSlot,
+  allocUint32,
   extendWin32ProcessBindings,
   isNullPtr,
   throwLastError,
@@ -166,6 +168,28 @@ export function allocBytes(length: number): NativePtr {
  */
 export function allocOverlapped(): NativePtr {
   return allocBytes(32)
+}
+
+/**
+ * Keep the temporary Koffi allocations for one synchronous Win32 operation.
+ * Pointers written into the slots retain their own Win32 lifetimes.
+ * @returns a scope that releases its storage on return or throw.
+ */
+export function temporarySlots() {
+  const slots: NativePtr[] = []
+  function track(slot: NativePtr): NativePtr {
+    slots.push(slot)
+    return slot
+  }
+  return {
+    pointer: () => track(allocPtrSlot()),
+    uint32: () => track(allocUint32()),
+    overlapped: () => track(allocOverlapped()),
+    [Symbol.dispose]() {
+      for (const slot of slots) requireKoffi().free(slot)
+      slots.length = 0
+    },
+  }
 }
 
 /**

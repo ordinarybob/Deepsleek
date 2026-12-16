@@ -8,7 +8,7 @@
  * the real-FFI round-trip lives in acl.spec.ts (win32 only).
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
@@ -17,10 +17,15 @@ import type { Mock } from 'vitest'
 import koffi from 'koffi'
 
 import { denyLowIntegrityRead, grantWrite, revokeWrite, withPathLock } from '../src/acl.ts'
-import { denyConfinedRead, volumeKeepsLabels } from '../src/read-deny.ts'
+import { denyConfinedRead, denyConfinedReadTree, denyReadTree, volumeKeepsLabels } from '../src/read-deny.ts'
 import { allocBytes, ptrAddress } from '../src/ffi.ts'
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import * as abi from '../src/win32-abi.ts'
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return { ...actual, readdirSync: vi.fn(actual.readdirSync) }
+})
 
 const PVOID = koffi.pointer('void')
 
@@ -947,19 +952,54 @@ describe('denyLowIntegrityRead failure paths', () => {
     })
   })
 
-  it('denyConfinedRead reports a failed Medium SID LocalFree after labeling', () => {
+  it('reports a folder once when both labeling and listing are denied', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-acl-denied-'))
+    try {
+      const api = aclApi({ setNamedSecurityInfoW: vi.fn(() => abi.ERROR_ACCESS_DENIED) })
+      const denied: string[] = []
+      vi.mocked(readdirSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('cannot list'), { code: 'EACCES' })
+      })
+      denyReadTree(api, dir, craftMediumLabelSid(), denied)
+      expect(readdirSync).toHaveBeenCalledWith(dir, { withFileTypes: true })
+      expect(denied).toEqual([dir])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('propagates a directory I/O failure without reporting it as access denied', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-acl-io-'))
+    try {
+      const failure = Object.assign(new Error('cannot list'), { code: 'EIO' })
+      const denied: string[] = []
+      vi.mocked(readdirSync).mockImplementationOnce(() => { throw failure })
+      expect(() => { denyReadTree(aclApi(), dir, craftMediumLabelSid(), denied) }).toThrow(failure)
+      expect(denied).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    { name: 'denyConfinedRead', deny: denyConfinedRead },
+    { name: 'denyConfinedReadTree', deny: denyConfinedReadTree },
+  ])('$name reports a failed Medium SID LocalFree after labeling', ({ deny }) => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-acl-deny-free-'))
     try {
       const file = join(dir, 'secret.yaml')
       writeFileSync(file, 'x')
+      const sid = 21n as NativePtr
+      const localFree = vi.fn((pointer: NativePtr) => pointer === sid ? sid : 0n as NativePtr)
       const api = aclApi({
         createWellKnownSid: vi.fn(() => 1),
         isValidSid: vi.fn(() => 1),
-        localFree: vi.fn(() => 1n as NativePtr),
+        localAlloc: vi.fn(() => 11n as NativePtr).mockReturnValueOnce(sid),
+        localFree,
       })
-      // The label apply's own LocalFree fails first; the finally still reports its SID free.
-      const error = caughtFrom(() => { denyConfinedRead(file, api) })
+      const error = caughtFrom(() => { deny(file, api) })
       expect(error.api).toBe('LocalFree')
+      expect(localFree.mock.calls).toEqual([[11n], [sid]])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -12,7 +12,7 @@ import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 import { describe, expect, it, vi } from 'vitest'
 import koffi from 'koffi'
 
-import { allocBytes, isNullPtr } from '../src/ffi.ts'
+import { allocBytes } from '../src/ffi.ts'
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import {
   createRestrictedToken, findLogonSid, makeWellKnownSid, openCurrentProcessToken, restrictTokenIntegrity, setTokenDefaultDaclGrant,
@@ -103,11 +103,24 @@ describe('openCurrentProcessToken failure paths', () => {
   })
 })
 
+/** Cleanup resets the last error, so a failed SID operation must capture its code before freeing the buffer. */
+function sidStorage(allocated = true) {
+  let lastError: number = allocated ? abi.ERROR_ACCESS_DENIED : 8 // ERROR_NOT_ENOUGH_MEMORY
+  return {
+    localAlloc: vi.fn(() => (allocated ? 88n : 0n) as NativePtr),
+    localFree: vi.fn(() => {
+      lastError = abi.ERROR_SUCCESS
+      return 0n as NativePtr
+    }),
+    getLastError: vi.fn(() => lastError),
+    formatMessageW: vi.fn(() => 0),
+  }
+}
+
 /**
  * The stub the logon-SID scan needs: the size probe writes `needed`, the
  * second call fills a TOKEN_GROUPS buffer (GroupCount@0, SID pointer@8,
- * attributes@16) with the state's one group. The CopySid mock comes back
- * beside the table for the one test that asserts on its arguments.
+ * attributes@16) with the state's one group.
  */
 function logonApi(state: {
   needed: number
@@ -116,10 +129,11 @@ function logonApi(state: {
   logon: boolean
   secondOk?: boolean
   sidLength?: number
+  allocated?: boolean
   copyOk?: boolean
-}): { api: Win32Bindings; copySid: ReturnType<typeof vi.fn> } {
-  const copySid = vi.fn(() => (state.copyOk === false ? 0 : 1))
-  const api = {
+}) {
+  const calls = {
+    ...sidStorage(state.allocated),
     getTokenInformation: vi.fn((_token: unknown, cls: number, info: Buffer | null, _length: number, needed: NativePtr) => {
       if (cls !== abi.TokenGroups) throw new Error(`unexpected token information class ${cls}`)
       if (info === null) {
@@ -135,11 +149,9 @@ function logonApi(state: {
       return 1
     }),
     getLengthSid: vi.fn(() => state.sidLength ?? 12),
-    copySid,
-    getLastError: vi.fn(() => 5),
-    formatMessageW: vi.fn(() => 0),
-  } as unknown as Win32Bindings
-  return { api, copySid }
+    copySid: vi.fn(() => (state.copyOk === false ? 0 : 1)),
+  }
+  return { api: stubBindings(calls), calls }
 }
 
 describe('findLogonSid failure paths', () => {
@@ -203,58 +215,67 @@ describe('findLogonSid failure paths', () => {
     expect((caught as Win32Error).api).toBe('GetLengthSid')
   })
 
-  it('reports a failed CopySid of the logon SID', () => {
-    const { api } = logonApi({ needed: 24, groupCount: 1, sidPtr: 77n, logon: true, copyOk: false })
-    let caught: unknown
-    try {
-      findLogonSid(api, token)
-    } catch (error) {
-      caught = error
-    }
-    expect(caught).toBeInstanceOf(Win32Error)
-    expect((caught as Win32Error).api).toBe('CopySid')
+  it('reports a failed allocation without copying or freeing the borrowed logon SID', () => {
+    const { api, calls } = logonApi({ needed: 24, groupCount: 1, sidPtr: 77n, logon: true, allocated: false })
+    expect(() => findLogonSid(api, token)).toThrow(expect.objectContaining({ api: 'LocalAlloc', win32Code: 8 }))
+    expect(calls.localAlloc).toHaveBeenCalledWith(abi.LPTR, 12)
+    expect(calls.copySid).not.toHaveBeenCalled()
+    expect(calls.localFree).not.toHaveBeenCalled()
+  })
+
+  it('frees only the destination and retains the CopySid error', () => {
+    const { api, calls } = logonApi({ needed: 24, groupCount: 1, sidPtr: 77n, logon: true, copyOk: false })
+    expect(() => findLogonSid(api, token)).toThrow(expect.objectContaining({ api: 'CopySid', win32Code: abi.ERROR_ACCESS_DENIED }))
+    expect(calls.copySid).toHaveBeenCalledWith(12, 88n, 77n)
+    expect(calls.localFree.mock.calls).toEqual([[88n]])
   })
 
   it('copies the logon SID and returns the new allocation', () => {
-    const { api, copySid } = logonApi({ needed: 24, groupCount: 1, sidPtr: 77n, logon: true })
+    const { api, calls } = logonApi({ needed: 24, groupCount: 1, sidPtr: 77n, logon: true })
     const copy = findLogonSid(api, token)
-    expect(isNullPtr(copy)).toBe(false)
-    expect(copySid).toHaveBeenCalledWith(12, copy, 77n)
+    expect(copy).toBe(88n)
+    expect(calls.localAlloc).toHaveBeenCalledWith(abi.LPTR, 12)
+    expect(calls.copySid).toHaveBeenCalledWith(12, copy, 77n)
+    expect(calls.localFree).not.toHaveBeenCalled()
   })
 })
 
 describe('makeWellKnownSid failure paths', () => {
-  it('reports when CreateWellKnownSid fails', () => {
-    const api = {
-      createWellKnownSid: vi.fn(() => 0),
-      getLastError: vi.fn(() => 5),
-      formatMessageW: vi.fn(() => 0),
-    } as unknown as Win32Bindings
-    let caught: unknown
-    try {
-      makeWellKnownSid(api, abi.WinWorldSid)
-    } catch (error) {
-      caught = error
-    }
-    expect(caught).toBeInstanceOf(Win32Error)
-    expect((caught as Win32Error).api).toBe('CreateWellKnownSid')
+  it('reports a failed allocation before creating the SID', () => {
+    const calls = { ...sidStorage(false), createWellKnownSid: vi.fn(() => 1) }
+    const api = stubBindings(calls)
+    expect(() => makeWellKnownSid(api, abi.WinWorldSid)).toThrow(expect.objectContaining({ api: 'LocalAlloc', win32Code: 8 }))
+    expect(calls.localAlloc).toHaveBeenCalledWith(abi.LPTR, abi.SECURITY_MAX_SID_SIZE)
+    expect(calls.createWellKnownSid).not.toHaveBeenCalled()
+    expect(calls.localFree).not.toHaveBeenCalled()
   })
 
-  it('reports when the created well-known SID is invalid', () => {
-    const api = {
-      createWellKnownSid: vi.fn(() => 1),
+  it.each(['CreateWellKnownSid', 'IsValidSid'])('frees the failed allocation and preserves the %s error', (failure) => {
+    const calls = {
+      ...sidStorage(),
+      createWellKnownSid: vi.fn(() => failure === 'CreateWellKnownSid' ? 0 : 1),
       isValidSid: vi.fn(() => 0),
-      getLastError: vi.fn(() => 5),
-      formatMessageW: vi.fn(() => 0),
-    } as unknown as Win32Bindings
-    let caught: unknown
-    try {
-      makeWellKnownSid(api, abi.WinWorldSid)
-    } catch (error) {
-      caught = error
     }
-    expect(caught).toBeInstanceOf(Win32Error)
-    expect((caught as Win32Error).api).toBe('IsValidSid')
+    const api = stubBindings(calls)
+    expect(() => makeWellKnownSid(api, abi.WinWorldSid))
+      .toThrow(expect.objectContaining({ api: failure, win32Code: abi.ERROR_ACCESS_DENIED }))
+    expect(calls.createWellKnownSid).toHaveBeenCalledWith(abi.WinWorldSid, null, 88n, expect.anything())
+    expect(calls.isValidSid.mock.calls).toEqual(failure === 'IsValidSid' ? [[88n]] : [])
+    expect(calls.localFree.mock.calls).toEqual([[88n]])
+  })
+
+  it('transfers the validated LocalAlloc buffer to the caller', () => {
+    const calls = {
+      ...sidStorage(),
+      createWellKnownSid: vi.fn(() => 1),
+      isValidSid: vi.fn(() => 1),
+    }
+    const api = stubBindings(calls)
+    expect(makeWellKnownSid(api, abi.WinMediumLabelSid)).toBe(88n)
+    expect(calls.localAlloc).toHaveBeenCalledWith(abi.LPTR, abi.SECURITY_MAX_SID_SIZE)
+    expect(calls.createWellKnownSid).toHaveBeenCalledWith(abi.WinMediumLabelSid, null, 88n, expect.anything())
+    expect(calls.isValidSid).toHaveBeenCalledWith(88n)
+    expect(calls.localFree).not.toHaveBeenCalled()
   })
 })
 

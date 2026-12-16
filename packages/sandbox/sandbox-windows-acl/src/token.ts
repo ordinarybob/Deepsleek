@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-sandbox-windows-acl/token
  */
 
-import { allocBytes, allocPtrSlot, allocUint32, decodePtr, decodePtrAt, decodeUint32, encodeUint32, isNullPtr, ptrAddress, throwLastError, throwWin32 } from './ffi.ts'
+import { decodePtr, decodePtrAt, decodeUint32, encodeUint32, isNullPtr, ptrAddress, temporarySlots, throwLastError, throwWin32 } from './ffi.ts'
 import type { NativePtr, Win32Bindings } from './ffi.ts'
 import { buildExplicitAccess } from './acl.ts'
 import * as abi from './win32-abi.ts'
@@ -21,10 +21,11 @@ import * as abi from './win32-abi.ts'
  * @returns the opened token handle.
  */
 export function openCurrentProcessToken(api: Win32Bindings): NativePtr {
+  using slots = temporarySlots()
+  const tokenSlot = slots.pointer()
   const processHandle = api.openProcess(abi.PROCESS_QUERY_INFORMATION, 0, process.pid)
   if (isNullPtr(processHandle)) throwLastError(api, 'OpenProcess', `pid ${process.pid}`)
 
-  const tokenSlot = allocPtrSlot()
   const opened = api.openProcessToken(
     processHandle,
     abi.TOKEN_QUERY | abi.TOKEN_DUPLICATE | abi.TOKEN_ADJUST_DEFAULT | abi.TOKEN_ASSIGN_PRIMARY,
@@ -42,15 +43,35 @@ export function openCurrentProcessToken(api: Win32Bindings): NativePtr {
 }
 
 /**
+ * Transfer a SID to its LocalFree owner only after initialization succeeds.
+ * @param api - the binding table.
+ * @param bytes - size of the SID buffer.
+ * @param initialize - fill and validate the SID or throw the original Win32 error.
+ * @returns the initialized LocalAlloc buffer.
+ */
+function allocateSid(api: Win32Bindings, bytes: number, initialize: (sid: NativePtr) => void): NativePtr {
+  const sid = api.localAlloc(abi.LPTR, bytes)
+  if (isNullPtr(sid)) throwLastError(api, 'LocalAlloc', 'SID')
+  try {
+    initialize(sid)
+    return sid
+  } catch (error) {
+    api.localFree(sid)
+    throw error
+  }
+}
+
+/**
  * Find and copy the token's logon session SID (S-1-5-5-x-y, attribute
  * SE_GROUP_LOGON_ID). The restricted token needs it for WinSta0/desktop and
  * other per-logon objects; the POC extracts it the same way.
  * @param api - the binding table.
  * @param token - the token whose groups are scanned.
- * @returns a copied logon SID (thrown when the token carries none).
+ * @returns a copied logon SID that the caller releases with LocalFree.
  */
 export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
-  const neededSlot = allocUint32()
+  using slots = temporarySlots()
+  const neededSlot = slots.uint32()
   api.getTokenInformation(token, abi.TokenGroups, null, 0, neededSlot) // expected to fail with ERROR_INSUFFICIENT_BUFFER
   const needed = decodeUint32(neededSlot)
   if (needed === 0) throwLastError(api, 'GetTokenInformation', 'TokenGroups size query')
@@ -69,9 +90,9 @@ export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
     if (sidPtr === null || !isLogonId) continue
     const sidLength = api.getLengthSid(sidPtr)
     if (sidLength === 0) throwLastError(api, 'GetLengthSid', `logon SID group ${index}`)
-    const copy = allocBytes(sidLength)
-    if (api.copySid(sidLength, copy, sidPtr) === 0) throwLastError(api, 'CopySid', `logon SID group ${index}`)
-    return copy
+    return allocateSid(api, sidLength, (copy) => {
+      if (api.copySid(sidLength, copy, sidPtr) === 0) throwLastError(api, 'CopySid', `logon SID group ${index}`)
+    })
   }
   throw new Error(`CreateRestrictedToken prerequisite failed: no logon SID found among ${groupCount} token groups`)
 }
@@ -80,17 +101,18 @@ export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
  * Create one well-known SID (68-byte buffer) and assert its validity.
  * @param api - the binding table.
  * @param type - the WELL_KNOWN_SID_TYPE to create.
- * @returns the created SID pointer.
+ * @returns the created SID that the caller releases with LocalFree.
  */
 export function makeWellKnownSid(api: Win32Bindings, type: number): NativePtr {
-  const sid = allocBytes(abi.SECURITY_MAX_SID_SIZE)
-  const sizeSlot = allocUint32()
+  using slots = temporarySlots()
+  const sizeSlot = slots.uint32()
   encodeUint32(sizeSlot, abi.SECURITY_MAX_SID_SIZE)
-  if (api.createWellKnownSid(type, null, sid, sizeSlot) === 0) {
-    throwLastError(api, 'CreateWellKnownSid', `type ${type}`)
-  }
-  if (api.isValidSid(sid) === 0) throwLastError(api, 'IsValidSid', `CreateWellKnownSid type ${type}`)
-  return sid
+  return allocateSid(api, abi.SECURITY_MAX_SID_SIZE, (sid) => {
+    if (api.createWellKnownSid(type, null, sid, sizeSlot) === 0) {
+      throwLastError(api, 'CreateWellKnownSid', `type ${type}`)
+    }
+    if (api.isValidSid(sid) === 0) throwLastError(api, 'IsValidSid', `CreateWellKnownSid type ${type}`)
+  })
 }
 
 /**
@@ -110,7 +132,8 @@ export function makeWellKnownSid(api: Win32Bindings, type: number): NativePtr {
  * @param sidPtr - the restricting SID whose full-access ACE joins the default DACL.
  */
 export function setTokenDefaultDaclGrant(api: Win32Bindings, token: NativePtr, sidPtr: NativePtr): void {
-  const neededSlot = allocUint32()
+  using slots = temporarySlots()
+  const neededSlot = slots.uint32()
   api.getTokenInformation(token, abi.TokenDefaultDacl, null, 0, neededSlot) // expected to fail with ERROR_INSUFFICIENT_BUFFER
   const needed = decodeUint32(neededSlot)
   if (needed === 0) throwLastError(api, 'GetTokenInformation', 'TokenDefaultDacl size query')
@@ -122,7 +145,7 @@ export function setTokenDefaultDaclGrant(api: Win32Bindings, token: NativePtr, s
   if (currentDacl === null) {
     throw new Error('setTokenDefaultDaclGrant: the token carries no default DACL to extend')
   }
-  const newDaclSlot = allocPtrSlot()
+  const newDaclSlot = slots.pointer()
   const result = api.setEntriesInAclW(
     1,
     buildExplicitAccess(sidPtr, abi.GRANT_ACCESS, abi.FILE_ALL_ACCESS),
@@ -226,7 +249,8 @@ export function createRestrictedToken(
     : writeSids.length === 0
       ? (() => { throw new Error('createRestrictedToken: workspace-write restricting list requires at least one write SID') })()
       : [logonSid, known.world, ...writeSids])
-  const tokenSlot = allocPtrSlot()
+  using slots = temporarySlots()
+  const tokenSlot = slots.pointer()
   const created = api.createRestrictedToken(
     currentToken,
     abi.DISABLE_MAX_PRIVILEGE | abi.WRITE_RESTRICTED,

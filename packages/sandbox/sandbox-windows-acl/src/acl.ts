@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { allocOverlapped, allocPtrSlot, decodePtr, decodeUint8At, decodeUint16At, decodeUint32At, getTempPath, isInvalidHandle, isNullPtr, ptrAddress, sameSidAt, throwLastError, throwWin32 } from './ffi.ts'
+import { decodePtr, decodeUint8At, decodeUint16At, decodeUint32At, getTempPath, isInvalidHandle, isNullPtr, ptrAddress, sameSidAt, temporarySlots, throwLastError, throwWin32 } from './ffi.ts'
 import type { NativePtr, Win32Bindings } from './ffi.ts'
 import * as abi from './win32-abi.ts'
 
@@ -93,6 +93,8 @@ export function lockFilePath(api: Win32Bindings, path: string): string {
 export function withPathLock<T>(api: Win32Bindings, path: string, action: () => T): T {
   const lockPath = lockFilePath(api, path)
   mkdirSync(dirname(lockPath), { recursive: true })
+  using slots = temporarySlots()
+  const overlapped = slots.overlapped() // stays zeroed: offset 0, hEvent NULL
   const handle = api.createFileW(
     lockPath,
     abi.GENERIC_READ | abi.GENERIC_WRITE,
@@ -100,7 +102,6 @@ export function withPathLock<T>(api: Win32Bindings, path: string, action: () => 
     null, abi.OPEN_ALWAYS, 0, null,
   )
   if (isInvalidHandle(handle)) throwLastError(api, 'CreateFileW', lockPath)
-  const overlapped = allocOverlapped() // stays zeroed: offset 0, hEvent NULL
   if (api.lockFileEx(handle, abi.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, overlapped) === 0) {
     const win32Code = api.getLastError()
     api.closeHandle(handle) // best-effort on the lock-failure path
@@ -142,11 +143,12 @@ function readCurrentSecurity(
   api: Win32Bindings,
   path: string,
 ): { oldAcl: NativePtr | null; labelAcl: NativePtr | null; descriptor: NativePtr | null } {
-  const ownerSlot = allocPtrSlot()
-  const groupSlot = allocPtrSlot()
-  const daclSlot = allocPtrSlot()
-  const saclSlot = allocPtrSlot()
-  const descriptorSlot = allocPtrSlot()
+  using slots = temporarySlots()
+  const ownerSlot = slots.pointer()
+  const groupSlot = slots.pointer()
+  const daclSlot = slots.pointer()
+  const saclSlot = slots.pointer()
+  const descriptorSlot = slots.pointer()
   const readResult = api.getNamedSecurityInfoW(
     path, abi.SE_FILE_OBJECT, abi.DACL_SECURITY_INFORMATION | abi.LABEL_SECURITY_INFORMATION,
     ownerSlot, groupSlot, daclSlot, saclSlot, descriptorSlot,
@@ -250,7 +252,8 @@ function mergeAndApply(
   descriptor: NativePtr | null,
   label: string,
 ): void {
-  const newAclSlot = allocPtrSlot()
+  using slots = temporarySlots()
+  const newAclSlot = slots.pointer()
   const mergeResult = api.setEntriesInAclW(entries.length / abi.EXPLICIT_ACCESS_W_SIZE, entries, oldAcl, newAclSlot)
   if (mergeResult !== abi.ERROR_SUCCESS) {
     if (descriptor !== null) api.localFree(descriptor) // frees the ACL block too

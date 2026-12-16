@@ -13,7 +13,7 @@
  */
 
 import { grantWrite, revokeWrite } from './acl.ts'
-import { allocPtrSlot, decodePtr, isNullPtr, throwLastError, win32Sync } from './ffi.ts'
+import { decodePtr, isNullPtr, temporarySlots, throwLastError, win32Sync } from './ffi.ts'
 import type { NativePtr, Win32Bindings } from './ffi.ts'
 import { makeWellKnownSid } from './token.ts'
 import * as abi from './win32-abi.ts'
@@ -64,7 +64,8 @@ export class AclWriteGrant {
    */
   static create(writeSid: string, api?: Win32Bindings): AclWriteGrant {
     const bindings = api ?? win32Sync()
-    const sidSlot = allocPtrSlot()
+    using slots = temporarySlots()
+    const sidSlot = slots.pointer()
     if (bindings.convertStringSidToSidW(writeSid, sidSlot) === 0) {
       throwLastError(bindings, 'ConvertStringSidToSidW', writeSid)
     }
