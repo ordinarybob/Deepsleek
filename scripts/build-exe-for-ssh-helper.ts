@@ -1,14 +1,14 @@
 /** Build a relocatable, native-host SSH helper archive with its private Node workers. */
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, globSync } from 'node:fs'
-import { chmod, copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { build } from 'tsdown'
 import { create as createTar } from 'tar'
 import { implementationArgs, resolveCompiler } from './typescript-compiler.ts'
 import { verifyRuntimeClosure } from './verify-runtime-closure.ts'
-import { pnpmInvocation, restoreLegacyHoists } from './executable-packaging.ts'
+import { pnpmInvocation, restoreLegacyHoists, stageNativeSystem } from './executable-packaging.ts'
 import { materializeStagedLinks, deduplicateStagedWorkspacePackages } from './build-exe-for-python-sdk-staging.ts'
 import { resolveLinuxNodePtyAddon } from './executable-native-pty.ts'
 import primaryLock from './primary-runtime/lock.json' with { type: 'json' }
@@ -73,17 +73,7 @@ async function prepareNative(staging: string, product: string, platform: string,
     await copyFile(join(pty, 'prebuilds', `darwin-${arch}`, 'spawn-helper'), destination)
     await chmod(destination, 0o755)
   }
-  const source = join(root, 'native/system/packages', `${platform}-${arch}`)
-  const destination = join(product, 'native/system')
-  await mkdir(destination, { recursive: true })
-  await copyFile(join(source, 'package.json'), join(destination, 'package.json'))
-  await cp(join(source, 'bin'), join(destination, 'bin'), { recursive: true })
-  // The Linux carrier targets glibc; no unused musl addon travels in this archive.
-  if (platform === 'linux') await rm(join(destination, 'bin/musl'), { recursive: true, force: true })
-  const binaries = platform === 'linux' ? ['bin/landlock-run', 'bin/glibc/system.node'] : ['bin/system.node']
-  for (const binary of binaries) {
-    if (!(await lstat(join(destination, binary))).isFile()) throw new Error(`Missing SSH native resource: ${binary}`)
-  }
+  await stageNativeSystem(join(root, 'native/system/packages', `${platform}-${arch}`), product, platform)
 }
 
 async function copyLicenses(staging: string, product: string): Promise<void> {

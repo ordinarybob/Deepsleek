@@ -10,6 +10,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'win' : process.platform
 const resourceDirectory = join(isSea() ? dirname(process.execPath) : dirname(dirname(fileURLToPath(import.meta.url))), `${platform}-${process.arch}`)
+// The kernel cannot execute landlock-run inside the SEA snapshot. The Node carrier
+// already resolves the package on disk through its installed dependencies.
+if (isSea() && platform === 'linux') {
+  const platformPackage = `@deepseek-ai/node-addon-system-linux-${process.arch}/package.json`
+  const url = pathToFileURL(join(resourceDirectory, 'native/system/package.json')).href
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === platformPackage) return { url, shortCircuit: true }
+      return nextResolve(specifier, context)
+    },
+  })
+}
+
 let downloads
 let cache
 if (existsSync(join(resourceDirectory, 'downloads.json'))) {

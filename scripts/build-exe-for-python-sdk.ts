@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto'
 import { build as bundle } from 'tsdown'
 import { spawn } from 'node:child_process'
-import { pnpmInvocation, verifyStagedDependencies } from './executable-packaging.ts'
+import { pnpmInvocation, stageNativeSystem, verifyStagedDependencies } from './executable-packaging.ts'
 import { existsSync, statSync } from 'node:fs'
 import { chmod, copyFile, cp, glob, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
@@ -389,6 +389,8 @@ class SingleExeBuild {
       ...OFFICE_ASSET_IGNORES,
       ...PUBLISHED_PAYLOAD_IGNORES,
       ...UNLOADED_BUNDLE_IGNORES,
+      // Linux resolves this package from the target resources beside the executable.
+      'node_modules/@deepseek-ai/node-addon-system-linux-*/**/*',
       `${sourceModules}/**`, `${sourceModules}/.pnpm/**`,
       ...['packages', 'apps', 'vendor', 'native', 'scripts'].map(directory => `${join(root, directory).replaceAll('\\', '/')}/**`),
       `${root.replaceAll('\\', '/')}/tsconfig*.json`,
@@ -463,6 +465,10 @@ class SingleExeBuild {
     } else {
       await rm(resources, { recursive: true, force: true })
       await mkdir(resources, { recursive: true })
+      if (platform === 'linux') {
+        const source = join(this.staging, 'node_modules/@deepseek-ai', `node-addon-system-linux-${target.arch}`)
+        await stageNativeSystem(source, resources, platform)
+      }
       const { version, packageManager } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { version: string; packageManager: string }
       const office = await officeSidecarArchives(this.staging, { platform, arch: target.arch })
       const pnpm = await runtimeNpmArchive('pnpm', packageManager.replace('pnpm@', ''))
