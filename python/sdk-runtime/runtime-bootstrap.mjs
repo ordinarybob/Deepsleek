@@ -82,11 +82,29 @@ if (office !== undefined) {
   })
 }
 
+/**
+ * A packaged child started with process.execPath re-enters this dispatcher.
+ * Only import known helper URLs, never a script or expression supplied by argv.
+ */
+function bundledHelper(entry) {
+  if (!entry || !isAbsolute(entry)) return
+  const urls = [new URL('./browser-opener.mjs', import.meta.resolve('@deepseek-ai/dsh-web-app/package.json')).href]
+  if (process.platform === 'win32') urls.push(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
+  if (process.send && process.env.DSH_DIALOG_TITLE) {
+    urls.push(import.meta.resolve('@deepseek-ai/dsh-host-directory-picker-native/worker'))
+  }
+  if (process.send && process.env.LIVESHARE_TUNNEL_MODE === 'gateway') {
+    urls.push(new URL('./owner-gateway/cli.js', import.meta.resolve('@deepseek-ai/dsh-experimental-liveshare')).href)
+  }
+  if (process.env.DSH_SPEECH_TOKEN) {
+    urls.push(import.meta.resolve('@deepseek-ai/dsh-experimental-speech-to-text-sensevoice/worker'))
+  }
+  return urls.find(url => fileURLToPath(url) === entry)
+}
+
 const selectorName = 'DSH_SUBPROCESS_RUNNER'
 const selection = process.env[selectorName]
-const aclRunner = process.platform === 'win32'
-  ? fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
-  : undefined
+const helper = bundledHelper(process.argv[2])
 
 const resource = process.env.DSH_RUNTIME_DOWNLOAD
 if (resource !== undefined) {
@@ -94,9 +112,9 @@ if (resource !== undefined) {
   if (resource !== 'office' && resource !== 'primary') throw new Error('DSH_RUNTIME_DOWNLOAD must select office or primary')
   const path = await downloadResource(resource)
   console.log(JSON.stringify(path))
-} else if (aclRunner !== undefined && process.argv[2] === aclRunner) {
+} else if (helper !== undefined) {
   process.argv.splice(1, 1)
-  await import('@deepseek-ai/dsh-sandbox-windows-acl/runner')
+  await import(helper)
 } else if (process.env.DSH_PTC_RUNTIME_NODE === '1') {
   Reflect.deleteProperty(process.env, 'DSH_PTC_RUNTIME_NODE')
   await import('@deepseek-ai/dsh-ptc-runtime-node/process')

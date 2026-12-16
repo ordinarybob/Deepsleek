@@ -1,4 +1,4 @@
-/** Explicit resource acquisition through the Python carrier's private dispatcher. */
+/** Resource acquisition and child-process dispatch through the Python runtime. */
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, copyFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -74,19 +74,20 @@ async function fixture() {
       }
     }
   `)
-  function run(resource?: string, extra: NodeJS.ProcessEnv = {}, args: string[] = []) {
+  function run(resource?: string, extra: NodeJS.ProcessEnv = {}, args: string[] = [], ipc = false) {
     const child = spawn(process.execPath, [bootstrap, ...args], {
       env: { ...process.env, DSH_RESOURCE_CACHE: cache, DSH_RUNTIME_DOWNLOAD: resource,
-        DSH_PRIMARY_RUNTIME: undefined, DSH_OFFICE_SIDECAR: undefined, ...extra },
-      stdio: ['pipe', 'pipe', 'pipe'],
+        DSH_PRIMARY_RUNTIME: undefined, DSH_OFFICE_SIDECAR: undefined, DSH_SPEECH_TOKEN: undefined,
+        LIVESHARE_TUNNEL_MODE: undefined, DSH_DIALOG_TITLE: undefined, ...extra },
+      stdio: ipc ? ['pipe', 'pipe', 'pipe', 'ipc'] : 'pipe',
     })
     let stdout = '', stderr = ''
-    child.stdout.on('data', (data) => { stdout += String(data) })
+    child.stdout!.on('data', (data) => { stdout += String(data) })
     let reportReady: (() => void) | undefined
     let failReady: ((error: Error) => void) | undefined
     const ready = extra.DSH_FIXTURE_BARRIER === undefined ? Promise.resolve()
       : new Promise<void>((resolve, reject) => { reportReady = resolve; failReady = reject })
-    child.stderr.on('data', (data) => { stderr += String(data); if (stderr.includes('ready\n')) reportReady?.() })
+    child.stderr!.on('data', (data) => { stderr += String(data); if (stderr.includes('ready\n')) reportReady?.() })
     const done = new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       child.once('error', reject)
       child.once('close', (code) => { failReady?.(new Error(`download exited before readiness: ${stderr}`)); resolve({ code, stdout, stderr }) })
@@ -95,6 +96,38 @@ async function fixture() {
   }
   return { root, cache, run, file }
 }
+
+it('dispatches only packaged helpers with their original argv and required launch context', async () => {
+  const { root, run, file } = await fixture()
+  try {
+    const packages = join(root, 'node/node_modules/@deepseek-ai')
+    const report = 'console.log(JSON.stringify({ child: process.argv.slice(1) }))'
+    const helpers = [
+      { name: 'web-app', subpath: './package.json', target: './package.json', entry: 'browser-opener.mjs', env: {}, ipc: false },
+      { name: 'host-directory-picker-native', subpath: './worker', entry: 'lib/worker.cjs',
+        env: { DSH_DIALOG_TITLE: 'Pick' }, ipc: true },
+      { name: 'experimental-liveshare', subpath: '.', target: './lib/index.js', entry: 'lib/owner-gateway/cli.js',
+        env: { LIVESHARE_TUNNEL_MODE: 'gateway' }, ipc: true },
+      { name: 'experimental-speech-to-text-sensevoice', subpath: './worker', entry: 'lib/worker.js',
+        env: { DSH_SPEECH_TOKEN: 'test' }, ipc: false },
+    ]
+    for (const { name, subpath, target, entry, env, ipc } of helpers) {
+      const dir = join(packages, 'dsh-' + name)
+      await file(join(dir, 'package.json'), JSON.stringify({ type: 'module', exports: { [subpath]: target ?? './' + entry } }))
+      await file(join(dir, entry), report)
+      const args = [join(dir, entry), 'argument with spaces']
+      const result = await run(undefined, env, args, ipc).done
+      expect(result.code, result.stderr).toBe(0)
+      expect(JSON.parse(result.stdout)).toEqual({ child: args })
+      if (ipc) expect(JSON.parse((await run(undefined, env, args).done).stdout)).toEqual({ argv: args })
+      if (name !== 'web-app') expect(JSON.parse((await run(undefined, {}, args, ipc).done).stdout)).toEqual({ argv: args })
+    }
+    const unrelated = join(root, 'browser-opener.mjs')
+    await file(unrelated, report)
+    const args = [unrelated, 'unchanged']
+    expect(JSON.parse((await run(undefined, {}, args).done).stdout)).toEqual({ argv: args })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
 
 it('supplies downloaded Node and pnpm to profile and CLI package operations without changing the host PATH', async () => {
   const { root, cache, run, file } = await fixture()
@@ -171,7 +204,7 @@ it('publishes one complete cache when two processes download concurrently', asyn
   const jobs = [run('office', { DSH_FIXTURE_BARRIER: '1' }), run('office', { DSH_FIXTURE_BARRIER: '1' })]
   try {
     await Promise.all(jobs.map(job => job.ready))
-    for (const job of jobs) job.child.stdin.end('continue')
+    for (const job of jobs) job.child.stdin!.end('continue')
     const results = await Promise.all(jobs.map(job => job.done))
     for (const result of results) expect(result.code, result.stderr).toBe(0)
     expect(results[0]!.stdout).toBe(results[1]!.stdout)

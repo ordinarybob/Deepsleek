@@ -1,7 +1,8 @@
 /** Native browser helper handoff keeps Harness credentials out of the child environment. */
 import { EventEmitter } from 'node:events'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { PassThrough } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
 import { internals } from '../src/index.ts'
 
@@ -9,6 +10,32 @@ vi.mock('node:child_process', async importOriginal => ({
   ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(),
 }))
 afterEach(() => { vi.restoreAllMocks(); vi.mocked(spawn).mockReset(); vi.unstubAllEnvs() })
+
+const helper = fileURLToPath(new URL('../browser-opener.mjs', import.meta.url))
+const fixture = new URL('./fixtures/browser-opener.mjs', import.meta.url)
+
+function runHelper(url: string, exitCode = 0) {
+  return spawnSync(process.execPath, ['--import', fixture.href, helper, url], {
+    encoding: 'utf8', env: { LAUNCHER_EXIT_CODE: String(exitCode) }, timeout: 5_000,
+  })
+}
+
+it('hands HTTP and HTTPS URLs to the launcher and waits for the Windows exit status', () => {
+  const target = 'https://example.test/harness/?sample=fixture'
+  const success = runHelper(target)
+  expect(success.status, success.stderr).toBe(0)
+  expect(success.stdout.trim()).toBe(target)
+  const failure = runHelper('http://127.0.0.1:4567/', 7)
+  expect(failure.status).toBe(1)
+  expect(failure.stderr).toContain('browser operating-system launcher exited with code 7')
+})
+
+it.each(['file:///tmp/example', 'not-a-url'])('rejects %s before calling the operating system', (target) => {
+  const result = runHelper(target)
+  expect(result.status).toBe(1)
+  expect(result.stdout).toBe('')
+  expect(result.stderr).toContain('browser launcher requires an HTTP(S) URL')
+})
 
 type BrowserLauncher = ChildProcess & { stderr: PassThrough; kill: ReturnType<typeof vi.fn<() => boolean>> }
 function launcher(): BrowserLauncher {
@@ -23,9 +50,7 @@ it('scrubs the helper environment and reports spawn or exit failures', async () 
   const completion = internals.openBrowser('http://127.0.0.1:4567')
   const [command, args, options] = vi.mocked(spawn).mock.calls[0]!
   expect(command).toBe(process.execPath)
-  expect(args).toEqual(['--input-type=module', '--eval', expect.stringContaining('await import('), '--', 'http://127.0.0.1:4567'])
-  expect(args?.[2]).toContain("if (process.platform === 'win32')")
-  expect(args?.[2]).toContain('launcher.ref()')
+  expect(args).toEqual([helper, 'http://127.0.0.1:4567'])
   expect(options?.env).not.toHaveProperty('DEEPSEEK_API_KEY')
   expect(options?.env).not.toHaveProperty('DSH_HOME')
   expect(options?.env?.PATH).toBe(process.env.PATH)
