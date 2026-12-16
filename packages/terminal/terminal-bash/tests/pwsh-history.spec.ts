@@ -64,22 +64,29 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh history isolation', () => {
         timeoutMs: 8_000,
       }, 'pwsh')
       const created = await ctx.terminals.spawn(agent, { type: 'shell', name: 'main', cwd: root })
+      // Readiness can precede delivery of the printable prompt or the command output to the PTY reader.
+      const read = () => ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
+      await expect.poll(read, { timeout: 8_000 }).toContain('dsh> ')
       // Nothing is typed during startup, so no setup source is echoed.
       expect(created.motd).not.toContain('function prompt')
+      expect(read()).not.toContain('function prompt')
       // GetHistoryItems is the list that up-arrow recall and history predictions draw from.
       const probe = ctx.terminals.startSend(agent, created.sessionId, {
         text: "$o = Get-PSReadLineOption; Write-Output ('style={0} pred={1} recorded={2}' -f $o.HistorySaveStyle, $o.PredictionSource, @(Get-History).Count)",
         submit: true,
       })
-      const probed = await probe.done
+      expect(['stdin_read', 'inferred_idle']).toContain((await probe.done).waitReason)
       // PredictionSource exists from PSReadLine 2.1; Windows PowerShell 5.1 ships 2.0, which has no predictions.
-      expect(probed.viewport).toMatch(/style=SaveNothing pred=(None)? recorded=0/)
+      await expect.poll(read, { timeout: 8_000 }).toMatch(/style=SaveNothing pred=(None)? recorded=0/)
       const listing = ctx.terminals.startSend(agent, created.sessionId, {
-        text: "[Microsoft.PowerShell.PSConsoleReadLine]::GetHistoryItems() | % { 'item:' + $_.CommandLine.Substring(0, [Math]::Min(12, $_.CommandLine.Length)) }",
+        text: "[Microsoft.PowerShell.PSConsoleReadLine]::GetHistoryItems() | % { 'item:' + $_.CommandLine.Substring(0, [Math]::Min(12, $_.CommandLine.Length)) }; 'history-' + 'done'",
         submit: true,
       })
+      expect(['stdin_read', 'inferred_idle']).toContain((await listing.done).waitReason)
+      // Only the shell can print the complete marker, after all history items have been listed.
+      await expect.poll(read, { timeout: 8_000 }).toContain('history-done')
       // Only the two probe lines are in the recall list: no planted owner command, no bootstrap.
-      const listed = (await listing.done).viewport
+      const listed = read()
       expect(listed).not.toContain('owner-history-marker')
       expect(listed).not.toContain('item:Write-Output')
       expect(listed).not.toContain('item:[Console]::')
