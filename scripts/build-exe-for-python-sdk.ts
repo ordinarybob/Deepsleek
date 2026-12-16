@@ -15,6 +15,7 @@ import { chmod, copyFile, cp, glob, mkdir, readFile, readdir, rm, writeFile } fr
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
+import { PACKAGE_ASSET_FILES_ENTRY } from '../packages/client/modules/src/assets.ts'
 import { resolveLinuxNodePtyAddon, resolveWindowsNodePtyAddons } from './executable-native-pty.ts'
 import { officeSidecarArchives, runtimeNpmArchive, OFFICE_ASSET_IGNORES } from './build-exe-for-python-sdk-office.ts'
 import { syncPythonRuntimeProduct } from './build-exe-for-python-sdk-resources.ts'
@@ -56,10 +57,18 @@ const ASSET_GLOBS = [
   'node_modules/**/*.json',
   // Plugin display metadata resolves these package-owned images at runtime.
   'node_modules/@deepseek-ai/dsh-*/**/*.{svg,png,jpg,jpeg,webp}',
+  // The Web host resolves client assets such as KaTeX fonts through package exports.
+  `node_modules/@deepseek-ai/dsh-*/${PACKAGE_ASSET_FILES_ENTRY}/**/*`,
+  // The opt-in inspector serves a complete DevTools distribution, including extensionless files.
+  'node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/**/*',
+  // SQLite loads its statements by name when the selected store opens.
+  'node_modules/@deepseek-ai/dsh-session-persistence-sqlite/resources/sql/**/*.sql',
   // Package-owned Markdown includes runtime skill instructions.
   'node_modules/**/*.md',
   'node_modules/**/*.dylib',
   'node_modules/**/*.dll',
+  // node-pty loads conpty.dll with its matching console host from the selected Windows prebuild.
+  'node_modules/node-pty/prebuilds/win32-*/conpty/OpenConsole.exe',
   'node_modules/**/*.node',
   'node_modules/**/*.so',
   'node_modules/**/*.so.*',

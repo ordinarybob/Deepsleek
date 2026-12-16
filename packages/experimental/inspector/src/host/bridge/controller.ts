@@ -2,6 +2,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { MessageChannel, Worker, type MessagePort, type WorkerOptions } from 'node:worker_threads'
 import type {
   InspectorClientBootstrap,
@@ -411,7 +412,8 @@ function spawnWorker(boot: InspectorWorkerBoot<MessagePort>): Worker {
     execArgv: [],
   }
   if (!import.meta.url.endsWith('.ts')) {
-    return new Worker(new URL('./worker.js', import.meta.url), options)
+    // The packaged SDK resolves Worker entries in its virtual filesystem by absolute path.
+    return new Worker(fileURLToPath(new URL('./worker.js', import.meta.url)), options)
   }
   const workerEntry = new URL('../../worker/entry.ts', import.meta.url)
   const tsxEsmApiEntry = import.meta.resolve('tsx/esm/api')
