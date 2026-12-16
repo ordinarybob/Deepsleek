@@ -11,6 +11,7 @@ import { verifyRuntimeClosure } from './verify-runtime-closure.ts'
 import { pnpmInvocation, restoreLegacyHoists } from './executable-packaging.ts'
 import { materializeStagedLinks, deduplicateStagedWorkspacePackages } from './build-exe-for-python-sdk-staging.ts'
 import { resolveLinuxNodePtyAddon } from './executable-native-pty.ts'
+import primaryLock from './primary-runtime/lock.json' with { type: 'json' }
 import {
   artifactManifestSchema, fileDigest, preparePayloadFiles, SSH_HELPER_TARGETS, verifyPayload, type SshHelperTarget,
 } from './ssh-helper/artifact.ts'
@@ -121,12 +122,15 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
   if (!SSH_HELPER_TARGETS.some(target => target === selected)) throw new Error(`Unsupported SSH helper target: ${selected}`)
   if (!values['dry-run'] && selected !== host) throw new Error(`SSH helper target ${selected} requires its native host; current host is ${host}`)
   const target = selected as SshHelperTarget
+  const platformArch = target.slice('node24-'.length)
+  // A major-only pkg target fetches the release index even when the SDK's Node archive is cached.
+  const pkgArgs = ['--sea', '--targets', `node${primaryLock.nodeVersion}-${platformArch}`]
   const definition = await manifest(join(root, closureDirectory, 'package.json'))
   const closure = await verifyRuntimeClosure(root, `${closureDirectory}/package.json`, false)
   if (closure.failures.length > 0) throw new Error(`SSH helper runtime dependencies are incomplete:\n${closure.failures.join('\n')}`)
   const output = resolve(root, values.output ?? 'dist-exe/ssh-helper')
   if (values['dry-run']) {
-    console.log(`SSH helper ${target}: ${values['skip-build'] ? 'reuse built modules' : 'compile runtime'} -> deploy ${closureName} -> pkg --sea -> handshake -> ${output}`)
+    console.log(`SSH helper ${target}: ${values['skip-build'] ? 'reuse built modules' : 'compile runtime'} -> deploy ${closureName} -> pkg ${pkgArgs.join(' ')} -> handshake -> ${output}`)
     return
   }
   if (!values['skip-build']) await compileRuntime(definition.dependencies ?? {})
@@ -153,7 +157,7 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
       bin: 'runtime-bootstrap.mjs', pkg: { assets, ignore: ['node_modules/@deepseek-ai/node-addon-system-*/**/*'] },
     }, null, 2)}\n`)
     const executable = join(product, 'dsh-ssh-helper')
-    await pnpm('exec', 'pkg', staging, '--sea', '--targets', target, '--output', executable)
+    await pnpm('exec', 'pkg', staging, ...pkgArgs, '--output', executable)
     await chmod(executable, 0o755)
     await verifyNativePayload(product, target)
     await copyLicenses(staging, product)
@@ -169,7 +173,7 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
     await writeFile(join(product, 'manifest.json'), `${JSON.stringify(metadata, null, 2)}\n`)
     await verifyPayload(product)
     await mkdir(output, { recursive: true })
-    const archive = join(output, `dsh-ssh-helper-${definition.version}-${target.slice('node24-'.length)}.tar.gz`)
+    const archive = join(output, `dsh-ssh-helper-${definition.version}-${platformArch}.tar.gz`)
     await createTar({ cwd: temporary, file: archive, gzip: true, portable: true }, ['dsh-ssh-helper'])
     await writeFile(`${archive}.sha256`, `${await fileDigest(archive)}  ${basename(archive)}\n`)
     console.log(`SSH helper archive: ${archive}`)

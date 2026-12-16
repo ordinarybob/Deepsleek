@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { chmod, cp, link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -7,6 +8,7 @@ import { artifactManifestSchema, fileDigest, payloadFiles, preparePayloadFiles, 
 import { macosDeploymentVersions } from './native.ts'
 import { extractHelper } from '../verify-ssh-helper-artifact.ts'
 import { prepareSshRelease } from './release.ts'
+import primaryLock from '../primary-runtime/lock.json' with { type: 'json' }
 
 async function fixture(mask = 0o022) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-helper-archive-'))
@@ -29,6 +31,14 @@ async function fixture(mask = 0o022) {
   await save()
   return { root, payload, metadata, save }
 }
+
+it('pins pkg to the shared Node release while keeping the public SSH target', () => {
+  const plan = execFileSync(process.execPath, [
+    '--import', 'tsx/esm', 'scripts/build-exe-for-ssh-helper.ts', '--dry-run', '--target=node24-macos-arm64',
+  ], { cwd: join(import.meta.dirname, '../..'), encoding: 'utf8' })
+  expect(plan).toContain('SSH helper node24-macos-arm64:')
+  expect(plan).toContain(`pkg --sea --targets node${primaryLock.nodeVersion}-macos-arm64`)
+})
 
 it('validates the exact unpacked inventory and rejects altered bytes', async () => {
   const test = await fixture()

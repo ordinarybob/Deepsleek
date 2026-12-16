@@ -44,6 +44,11 @@ describe('verifyRuntimeClosure', () => {
     expect((await verifyRuntimeClosure(root, 'apps/desktop/package.json', false)).failures).toEqual([])
   })
 
+  it('supplies required workspace peers of the private SSH helper runtime', async () => {
+    const root = resolve(import.meta.dirname, '..')
+    expect((await verifyRuntimeClosure(root, 'packages/ssh/ssh-helper-runtime/package.json', false)).failures).toEqual([])
+  })
+
   it('checks a private worker closure without requiring application presets', async () => {
     const manifestPath = 'packages/ssh/ssh-helper-runtime/package.json'
     const root = fixture({ [manifestPath]: { name: 'helper', dependencies: { '@scope/worker': 'workspace:^' } } })
