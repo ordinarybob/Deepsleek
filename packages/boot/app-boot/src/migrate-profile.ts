@@ -1,11 +1,12 @@
-/** Upgrade the profile selection of Computer Use to its built-in settings row. */
+/** Migrate the profile's bundle selection before composing its layers. */
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isMap, isSeq, parseDocument, type Document, type YAMLSeq } from 'yaml'
+import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import type { ProfileManifest } from './profile.ts'
 
-const retired = '@deepseek-ai/dsh-cua-bundle'
+const retiredCua = '@deepseek-ai/dsh-cua-bundle'
 const web = '@deepseek-ai/dsh-web-app'
 
 function replaceFile(path: string, contents: string): void {
@@ -30,19 +31,34 @@ function sequence(text: string, path: string): { document: Document; rows: YAMLS
   return { document, rows: document.contents }
 }
 
+/** Return whether two bundle lists have the same values in the same order. */
+function sameBundles(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
 /**
- * Preserve an enabled installation before removing its old package reference. A custom profile without
- * the Web composition receives the native rows in its own patch. Retried loads recognize those rows.
+ * Retiring a bundle can expose an old shipped tuple. Match it on this load so
+ * the first launch composes the same layers as the next. Preserve an enabled
+ * Computer Use selection in the patch before publishing the final manifest.
  * @param dir Profile directory.
  * @param manifest Current profile manifest.
  * @param webDirectory Resolve the installed Web composition for a custom profile.
- * @returns Manifest after any required migration.
+ * @param cliName CLI profile name, absent for application-owned directories.
+ * @returns Ordered bundle selection after migration.
  */
-export function migrateCuaBundle(dir: string, manifest: ProfileManifest, webDirectory: () => string): ProfileManifest {
-  const bundles = manifest.dsh?.profile?.bundles ?? []
-  const selected = bundles.includes(retired)
-  if (!selected && !Object.hasOwn(manifest.dependencies ?? {}, retired)) return manifest
-  if (selected) {
+export function migrateProfileBundles(
+  dir: string, manifest: ProfileManifest, webDirectory: () => string, cliName?: string,
+): string[] {
+  const stored = manifest.dsh?.profile?.bundles ?? []
+  let bundles = stored.filter(name => name !== retiredCua && !RETIRED_BUNDLES.has(name))
+  if (cliName !== undefined) {
+    const template = PROFILE_TEMPLATES[cliName]
+    const legacy = INSTALLATION_OWNED_PROFILE_TUPLES[cliName]
+    if (template !== undefined && legacy !== undefined && sameBundles(bundles, legacy)) bundles = [...template.bundles]
+  }
+  const changed = !sameBundles(stored, bundles)
+  if (!changed && !Object.hasOwn(manifest.dependencies ?? {}, retiredCua)) return bundles
+  if (stored.includes(retiredCua)) {
     const path = join(dir, 'cordis.patch.yml')
     const { document, rows } = sequence(existsSync(path) ? readFileSync(path, 'utf8') : '[]', path)
     rows.flow = false
@@ -68,10 +84,10 @@ export function migrateCuaBundle(dir: string, manifest: ProfileManifest, webDire
     replaceFile(path, String(document))
   }
   const next = { ...manifest }
-  if (selected) next.dsh = { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles: bundles.filter(name => name !== retired) } }
-  if (manifest.dependencies && Object.hasOwn(manifest.dependencies, retired)) {
-    next.dependencies = Object.fromEntries(Object.entries(manifest.dependencies).filter(([name]) => name !== retired))
+  if (changed) next.dsh = { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles } }
+  if (manifest.dependencies && Object.hasOwn(manifest.dependencies, retiredCua)) {
+    next.dependencies = Object.fromEntries(Object.entries(manifest.dependencies).filter(([name]) => name !== retiredCua))
   }
   replaceFile(join(dir, 'package.json'), JSON.stringify(next, undefined, 2) + '\n')
-  return next
+  return bundles
 }

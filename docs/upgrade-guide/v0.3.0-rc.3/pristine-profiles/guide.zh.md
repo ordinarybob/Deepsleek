@@ -11,7 +11,7 @@ description: "切换到基于 Harness 0.3.0-rc.3 的 Deepsleek 时，配置模�
 
 Deepsleek 沿用 0.2.1-rc.3 的 `dsh` 命令和配置目录结构。默认的 JSONL 会话无需转换。随附的配置移除了 DeepSeek 账号登录、聊天导入、托管搜索和语音服务、产品分析、会话上传、反馈和远程配置。桌面应用不会轮询更新源。默认关闭注册表探测。
 
-准备配置时，程序会移除已停用的定时任务、智能体团队、个性化推荐、聊天导入和自动电脑操作插件包。如果旧版 `headless` 配置恰好按顺序包含 `base`、`web-app` 和 `headless`，程序会移除 `web-app`。其余插件包选择保持不变。原来的自动电脑操作选项会迁移到 `ui-cua.enabled`。现在 macOS 和 Windows 上的 Web 和桌面端默认启用[自动电脑操作](../../v0.3.0-rc.2/cua-default-enabled/guide.zh.md)。
+准备配置时，程序会移除已停用的定时任务、智能体团队、个性化推荐、聊天导入和自动电脑操作插件包。移除这些插件包后，CLI 会检查名称恰好为 `headless` 的配置。如果仅剩 `base`、`web-app` 和 `headless` 且顺序一致，首次加载时就会移除 `web-app`。如果还有其他启用的插件包、配置使用自定义名称或由应用管理，则保留其余插件包选择。原来的自动电脑操作选项会迁移到 `ui-cua.enabled`。现在 macOS 和 Windows 上的 Web 和桌面端默认启用[自动电脑操作](../../v0.3.0-rc.2/cua-default-enabled/guide.zh.md)。
 
 ## 迁移
 

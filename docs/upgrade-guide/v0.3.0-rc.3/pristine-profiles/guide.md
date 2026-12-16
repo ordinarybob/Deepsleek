@@ -11,7 +11,7 @@ English | [中文](guide.zh.md)
 
 Deepsleek keeps the `dsh` command and the profile layout from 0.2.1-rc.3. Its default JSONL sessions need no conversion. The shipped profiles omit DeepSeek account sign-in, chat import, hosted search and speech, product analytics, session uploads, feedback and remote configuration. Desktop skips update polling. Registry probes are off by default.
 
-Profile preparation removes the retired Schedule, Agent Teams, personalized recommendations, chat import and computer use bundles. A legacy `headless` profile with exactly `base`, `web-app` and `headless` drops `web-app`. Other bundle selections stay in place. The old computer use selection moves to `ui-cua.enabled`. Web and Desktop now enable [computer use](../../v0.3.0-rc.2/cua-default-enabled/guide.md) by default on macOS and Windows.
+Profile preparation removes the retired Schedule, Agent Teams, personalized recommendations, chat import and computer use bundles. After removing retired bundles, the CLI checks the profile named exactly `headless`. If only `base`, `web-app` and `headless` remain in that order, it drops `web-app` on the first load. Profiles with additional active bundles, custom names or application-managed directories keep their remaining bundles. The old computer use selection moves to `ui-cua.enabled`. Web and Desktop now enable [computer use](../../v0.3.0-rc.2/cua-default-enabled/guide.md) by default on macOS and Windows.
 
 ## Migration
 

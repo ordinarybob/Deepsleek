@@ -383,34 +383,60 @@ describe('loadProfile', () => {
       .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
   })
 
-  it('normalizes only the exact installation-owned headless bundle tuple', () => {
+  it('normalizes only the exact installation-owned headless bundle tuple after retirement', () => {
     const anchor = stageInstallation({
       '@deepseek-ai/dsh-base': { patch: '[]\n' },
       '@deepseek-ai/dsh-web-app': { patch: '[]\n' },
       '@deepseek-ai/dsh-headless': { patch: '[]\n' },
       'custom-bundle': { patch: '[]\n' },
     })
-    const home = tmp()
-    const stock = resolveProfileDir('headless', home)
-    initProfile(stock, [
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless',
-    ])
-    const retiredManifest = readProfileManifest('t', stock)
-    writeProfileManifest(stock, retiredManifest)
-    loadProfile('t', 'headless', anchor, home)
-    expect(readProfileManifest('t', stock).dsh?.profile).toEqual({
-      bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'],
-    })
+    const legacy = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless']
+    const current = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless']
+    const team = '@deepseek-ai/dsh-experimental-agent-team-profile'
+    for (const [name, before, expected] of [
+      ['headless', legacy, current],
+      ['headless', [...legacy, team], current],
+      ['headless', [...legacy, team, 'custom-bundle'], [...legacy, 'custom-bundle']],
+      ['custom', [...legacy, team], legacy],
+    ] as const) {
+      const home = tmp()
+      const dir = resolveProfileDir(name, home)
+      initProfile(dir, before)
+      for (const phase of ['upgrade', 'restart']) {
+        const profile = loadProfile('t', name, anchor, home)
+        expect(profile.skippedBundles).toEqual([])
+        expect(profile.layers.map(layer => layer.packageName), phase).toEqual(expected)
+        expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(expected)
+      }
+    }
 
-    const customHome = tmp()
-    const custom = resolveProfileDir('headless', customHome)
-    initProfile(custom, [
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless', 'custom-bundle',
+    const app = join(tmp(), 'headless')
+    initProfile(app, [...legacy, team])
+    expect(loadProfileDirectory('t', app, anchor).layers.map(layer => layer.packageName)).toEqual(legacy)
+    expect(readProfileManifest('t', app).dsh?.profile?.bundles).toEqual(legacy)
+  })
+
+  it('preserves Computer Use in the patch when the headless migration removes the Web layer', () => {
+    const web = '@deepseek-ai/dsh-web-app'
+    const anchor = stageInstallation({
+      '@deepseek-ai/dsh-base': { patch: '[]' },
+      [web]: { patch: '[]' },
+      '@deepseek-ai/dsh-headless': { patch: '[]' },
+    })
+    writeFileSync(join(dirname(anchor), 'node_modules', web, 'cua.patch.yml'),
+      '- insert: [{id: ui-cua, name: "@deepseek-ai/dsh-cua"}, {id: cua-runtime, name: native}]\n')
+    const home = tmp()
+    const dir = resolveProfileDir('headless', home)
+    const cua = '@deepseek-ai/dsh-cua-bundle'
+    initProfile(dir, ['@deepseek-ai/dsh-base', web, '@deepseek-ai/dsh-headless', cua])
+    writeProfileManifest(dir, { ...readProfileManifest('t', dir), dependencies: { [cua]: '1', other: '2' } })
+    const first = loadProfile('t', 'headless', anchor, home)
+    expect(first.layers.map(layer => layer.packageName)).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'])
+    expect(composeEntries([first.patches])).toMatchObject([
+      { id: 'ui-cua', config: { enabled: true } }, { id: 'cua-runtime' },
     ])
-    loadProfile('t', 'headless', anchor, customHome)
-    expect(readProfileManifest('t', custom).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless', 'custom-bundle',
-    ])
+    expect(readProfileManifest('t', dir).dependencies).toEqual({ other: '2' })
+    expect(loadProfile('t', 'headless', anchor, home)).toEqual(first)
   })
 
   it.each([
