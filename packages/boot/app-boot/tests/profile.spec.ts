@@ -5,7 +5,7 @@
  */
 
 import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
@@ -414,6 +414,31 @@ describe('loadProfile', () => {
     initProfile(app, [...legacy, team])
     expect(loadProfileDirectory('t', app, anchor).layers.map(layer => layer.packageName)).toEqual(legacy)
     expect(readProfileManifest('t', app).dsh?.profile?.bundles).toEqual(legacy)
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps the manifest inode and group write access across upgrade and restart', () => {
+    const anchor = stageInstallation({
+      '@deepseek-ai/dsh-base': { patch: '[]' },
+      '@deepseek-ai/dsh-headless': { patch: '[]' },
+    })
+    const home = tmp()
+    const dir = resolveProfileDir('headless', home)
+    initProfile(dir, [
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless',
+      '@deepseek-ai/dsh-experimental-agent-team-profile',
+    ])
+    const path = join(dir, 'package.json')
+    chmodSync(path, 0o660)
+    const original = lstatSync(path)
+    for (const phase of ['upgrade', 'restart']) {
+      const profile = loadProfile('t', 'headless', anchor, home)
+      expect(profile.skippedBundles, phase).toEqual([])
+      expect(readProfileManifest('t', dir).dsh?.profile?.bundles, phase)
+        .toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'])
+      const current = lstatSync(path)
+      expect(current.ino, phase).toBe(original.ino)
+      expect(current.mode & 0o777, phase).toBe(0o660)
+    }
   })
 
   it('preserves Computer Use in the patch when the headless migration removes the Web layer', () => {

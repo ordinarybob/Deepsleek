@@ -29,13 +29,15 @@ import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
-import { migrateProfileBundles } from './migrate-profile.ts'
+import { migrateProfileBundles, writeProfileManifest } from './migrate-profile.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileVersionExemptions } from './profile-compatibility.ts'
 import { loadOverlayPatches } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
+
+export { writeProfileManifest }
 
 /** Directory under the Harness home holding every profile. */
 export const PROFILES_DIR = 'profiles'
@@ -238,7 +240,7 @@ export function initProfile(
       dependencies: {},
       dsh: { profile: { bundles: [...bundles] } },
     }
-    writeFileSync(manifestPath, JSON.stringify(manifest, undefined, 2) + '\n')
+    writeProfileManifest(dir, manifest)
   }
   const patchPath = join(dir, PROFILE_PATCH_FILENAME)
   if (!existsSync(patchPath)) writeFileSync(patchPath, PROFILE_PATCH_TEMPLATE)
@@ -662,15 +664,6 @@ export function readProfileManifest(binName: string, dir: string): ProfileManife
     throw new Error(`${binName}: profile manifest ${path} must hold a JSON object`)
   }
   return parsed
-}
-
-/**
- * Write a profile's manifest back (2-space JSON, trailing newline).
- * @param dir - the profile directory.
- * @param manifest - the manifest value to persist.
- */
-export function writeProfileManifest(dir: string, manifest: ProfileManifest): void {
-  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, undefined, 2) + '\n')
 }
 
 /**

@@ -9,6 +9,19 @@ import type { ProfileManifest } from './profile.ts'
 const retiredCua = '@deepseek-ai/dsh-cua-bundle'
 const web = '@deepseek-ai/dsh-web-app'
 
+function manifestText(manifest: ProfileManifest): string {
+  return JSON.stringify(manifest, undefined, 2) + '\n'
+}
+
+/**
+ * Write a profile's manifest in place, preserving its existing permissions.
+ * @param dir - the profile directory.
+ * @param manifest - the manifest value to persist.
+ */
+export function writeProfileManifest(dir: string, manifest: ProfileManifest): void {
+  writeFileSync(join(dir, 'package.json'), manifestText(manifest))
+}
+
 function replaceFile(path: string, contents: string): void {
   const target = existsSync(path) ? realpathSync(path) : path
   const temporary = target + '.' + randomUUID()
@@ -57,8 +70,10 @@ export function migrateProfileBundles(
     if (template !== undefined && legacy !== undefined && sameBundles(bundles, legacy)) bundles = [...template.bundles]
   }
   const changed = !sameBundles(stored, bundles)
-  if (!changed && !Object.hasOwn(manifest.dependencies ?? {}, retiredCua)) return bundles
-  if (stored.includes(retiredCua)) {
+  const cuaDependency = Object.hasOwn(manifest.dependencies ?? {}, retiredCua)
+  if (!changed && !cuaDependency) return bundles
+  const cuaSelected = stored.includes(retiredCua)
+  if (cuaSelected) {
     const path = join(dir, 'cordis.patch.yml')
     const { document, rows } = sequence(existsSync(path) ? readFileSync(path, 'utf8') : '[]', path)
     rows.flow = false
@@ -85,9 +100,10 @@ export function migrateProfileBundles(
   }
   const next = { ...manifest }
   if (changed) next.dsh = { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles } }
-  if (manifest.dependencies && Object.hasOwn(manifest.dependencies, retiredCua)) {
+  if (manifest.dependencies && cuaDependency) {
     next.dependencies = Object.fromEntries(Object.entries(manifest.dependencies).filter(([name]) => name !== retiredCua))
   }
-  replaceFile(join(dir, 'package.json'), JSON.stringify(next, undefined, 2) + '\n')
+  if (cuaSelected || cuaDependency) replaceFile(join(dir, 'package.json'), manifestText(next))
+  else writeProfileManifest(dir, next)
   return bundles
 }
