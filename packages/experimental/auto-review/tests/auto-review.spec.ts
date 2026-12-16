@@ -23,6 +23,7 @@ import LlmRuntime, {
 } from '@deepseek-ai/dsh-llm'
 import PermissionPresetService, {
   AUTO_PRESET,
+  CUSTOM_PRESET,
   type Config as PermissionConfig,
 } from '@deepseek-ai/dsh-permission-presets'
 import {
@@ -290,6 +291,25 @@ async function until(predicate: () => boolean): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
   if (!predicate()) throw new Error('condition did not become true')
+}
+
+/** Durable permission facts in one Session: preset identity, sandbox mode and approval policy records. */
+function permissionRecordCount(session: Session): number {
+  return session.snapshotEvents().filter(event =>
+    event.type === 'permission/preset' || event.type === 'sandbox/mode' || event.type === 'approval/policy').length
+}
+
+/**
+ * Whether Auto admission has closed. Selecting Auto again for a Session already on Auto writes
+ * nothing while the integration accepts, and throws once it is closing.
+ */
+function closing(ctx: Context, session: Session): boolean {
+  try {
+    ctx.permissionPresets.set(session, AUTO_PRESET)
+    return false
+  } catch (error) {
+    return error instanceof Error && error.message === 'auto-review: integration is closing'
+  }
 }
 
 describe('native review request', () => {
@@ -1358,12 +1378,13 @@ describe('PTC and bypass semantics', () => {
     })
   })
 
-  it('does not review unscoped, non-Auto, or outer run_code executions', async () => {
-    const { ctx, adapter } = await harness([])
+  it.each(['running', 'unloaded'])('skips unscoped, non-Auto, and outer run_code calls with the reviewer %s', async (state) => {
+    const { ctx, adapter, auto: reviewer } = await harness([])
     const probe = registerProbe(ctx)
     const ordinary = await createLiveSession(ctx, { id: brandString<SessionId>('ordinary'), meta: { cwd: '/workspace' } })
     const ordinaryAgent = agentFor(ordinary)
     const auto = await autoSession(ctx, 'outer-run-code')
+    if (state === 'unloaded') await reviewer.dispose()
 
     await expect(executeToolFixture(ctx, {
       signal: new AbortController().signal,
@@ -1386,8 +1407,40 @@ describe('PTC and bypass semantics', () => {
       agent: auto.agent,
     })).resolves.toMatchObject({ isError: true })
 
+    expect(auto.session.snapshotEvents().some(event => event.type === 'approval/asked')).toBe(false)
     expect(probe.runs()).toBe(2)
     expect(adapter.requests).toHaveLength(0)
+  })
+
+  it('ends a native call to a tool the agent does not have as unknown, without a review', async () => {
+    const { ctx, adapter } = await harness([])
+    registerProbe(ctx)
+    const { session, agent } = await autoSession(ctx, 'unknown-tool')
+    // The latest header no longer lists the tool, as after a restart that dropped it.
+    appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
+    const callId = brandString<ToolCallId>('gone-call')
+    appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'gone', arguments: '{}' }])
+    appendNativeCall(session, callId, 'gone', '{}')
+    // A tool of that name registered after this gate (as by an MCP reconnect) must not run unreviewed.
+    let late: { readonly runs: () => number } | undefined
+    ctx.on('tools/pre-execute', (_exec, next) => {
+      late ??= registerProbe(ctx, 'gone')
+      return next()
+    })
+
+    await expect(executeToolFixture(ctx, {
+      signal: new AbortController().signal,
+      callId,
+      name: 'gone',
+      arguments: {},
+      agent,
+    })).resolves.toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'Error: unknown tool "gone"' }],
+      error: { message: 'unknown tool "gone"', info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } },
+    })
+    expect(adapter.requests).toHaveLength(0)
+    expect(late?.runs() ?? 0).toBe(0)
   })
 })
 
@@ -1497,17 +1550,63 @@ describe('out-of-process delegation boundary', () => {
 })
 
 describe('cancellation and integration teardown', () => {
-  it('migrates live Auto Sessions when the integration restarts under an active root', async () => {
+  it('keeps a live Auto selection across a reviewer restart', async () => {
     const { ctx, auto } = await harness([])
     const { session } = await autoSession(ctx, 'restart-auto')
+    const before = permissionRecordCount(session)
 
     await auto.restart()
 
     expect(ctx[Context.root].fiber.state).toBe(FiberState.ACTIVE)
-    expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
     expect(ctx.permissionPresets.names).toContain(AUTO_PRESET)
-    expect(session.snapshotEvents().filter(event => event.type === 'approval/policy').at(-1)?.data)
-      .toEqual({ policy: 'never' })
+    expect(permissionRecordCount(session)).toBe(before)
+  })
+
+  it.each([
+    { policy: 'ask', outcome: 'allowed-once', prompts: 1, runs: 1 },
+    { policy: 'ask', outcome: 'rejected', prompts: 1, runs: 0 },
+    { policy: 'never', outcome: 'allowed-once', prompts: 0, runs: 0 },
+  ] as const)('requires a fresh grant with Auto unavailable ($policy, $outcome)', async ({ policy, outcome, prompts, runs }) => {
+    const { ctx, adapter, auto } = await harness([])
+    const probe = registerProbe(ctx)
+    const { session, agent } = await autoSession(ctx, 'missing-reviewer')
+    if (policy === 'never') setApprovalPolicy(session, policy)
+    const before = permissionRecordCount(session)
+    await auto.dispose()
+    let asked = 0
+    ctx.on('approval/request', () => {
+      asked += 1
+      return Promise.resolve<ApprovalOutcome>(outcome)
+    })
+    session.append('turn/start', { turn: 1 })
+    for (const id of ['first', 'second']) {
+      const callId = brandString<ToolCallId>(id)
+      appendNativeCall(session, callId, 'probe', '{}')
+      const result = await executeToolFixture(ctx, {
+        signal: new AbortController().signal, callId, name: 'probe', arguments: {}, agent,
+      })
+      expect(result.isError).toBe(runs === 0)
+    }
+    expect(asked).toBe(2 * prompts)
+    expect(probe.runs()).toBe(2 * runs)
+    expect(adapter.requests).toHaveLength(0)
+    expect(ctx.permissionPresets.current(session)).toBe(CUSTOM_PRESET)
+    expect(permissionRecordCount(session)).toBe(before)
+  })
+
+  it('preserves a guard denial while the Auto reviewer is absent', async () => {
+    const { ctx, auto } = await harness([])
+    const probe = registerProbe(ctx)
+    const { session, agent } = await autoSession(ctx, 'missing-reviewer-guard')
+    await auto.dispose()
+    ctx.on('tools/pre-execute', () => Promise.resolve<PreToolDecision>({ kind: 'deny', reason: 'downstream guard' }))
+    const result = await executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId: brandString<ToolCallId>('probe-call'), name: 'probe', arguments: {}, agent,
+    })
+    expect(result).toMatchObject({ isError: true, error: { message: 'downstream guard' } })
+    expect(session.snapshotEvents().some(event => event.type === 'approval/asked')).toBe(false)
+    expect(probe.runs()).toBe(0)
   })
 
   it.each(['allow', 'deny', 'failure'] as const)(
@@ -1637,7 +1736,7 @@ describe('cancellation and integration teardown', () => {
   })
 
   it.each(['allow', 'deny', 'failure'] as const)(
-    'migrates live sessions to Full access and cancels a late lifecycle %s before removal',
+    'keeps live sessions on Auto and cancels a late lifecycle %s before removal',
     async (outcome) => {
       const entered = Promise.withResolvers<undefined>()
       const release = Promise.withResolvers<undefined>()
@@ -1658,10 +1757,11 @@ describe('cancellation and integration teardown', () => {
         signal: new AbortController().signal, callId, name: 'probe', arguments: {}, agent,
       })
       await entered.promise
+      const permissionRecords = permissionRecordCount(session)
 
       const disposal = auto.dispose()
       await until(() => adapter.requests[0]?.signal?.aborted === true)
-      expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
+      expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
       expect(ctx.permissionPresets.names).toContain(AUTO_PRESET)
 
       const afterClose = await executeToolFixture(ctx, {
@@ -1671,65 +1771,66 @@ describe('cancellation and integration teardown', () => {
         arguments: {},
         agent,
       })
-      expect(afterClose).toMatchObject({ isError: false })
+      expect(afterClose).toMatchObject({
+        isError: true,
+        error: { info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } },
+      })
       expect(adapter.requests).toHaveLength(1)
 
       release.resolve(undefined)
       const result = await pending
       await disposal
 
-      expect(probe.runs()).toBe(1)
+      expect(probe.runs()).toBe(0)
       expect(result).toMatchObject({
         isError: true,
         error: { info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } },
       })
       expect(ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
+      expect(permissionRecordCount(session)).toBe(permissionRecords)
+      expect(ctx.permissionPresets.current(session)).toBe(CUSTOM_PRESET)
     })
 
-  it('closes Auto admission before migration observers can start another review', async () => {
-    const { ctx, adapter, auto } = await harness([
-      decisionChunks('{"risk":"low","decision":"allow"}'),
-    ])
+  it('refuses Auto selection while the integration closes and leaves sessions as they are', async () => {
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const controlled = async function* (): AsyncIterable<StreamChunk> {
+      entered.resolve(undefined)
+      await release.promise
+      yield* decisionChunks('{"risk":"low","decision":"allow"}')
+    }
+    const { ctx, adapter, auto } = await harness([controlled])
     const probe = registerProbe(ctx)
-    const first = await autoSession(ctx, 'dispose-migration-first')
-    const second = await autoSession(ctx, 'dispose-migration-second')
+    const first = await autoSession(ctx, 'dispose-closing-first')
+    const second = await autoSession(ctx, 'dispose-closing-second')
+    const third = await createLiveSession(ctx, { id: brandString<SessionId>('dispose-closing-third'), meta: { cwd: '/workspace' } })
+    ctx.permissionPresets.set(third, 'workspace-write')
     appendHeader(second.session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
-    const callId = brandString<ToolCallId>('dispose-migration-call')
+    const callId = brandString<ToolCallId>('dispose-closing-call')
     appendAssistant(second.session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
     appendNativeCall(second.session, callId, 'probe', '{}')
-    let observedPreset: string | undefined
-    let selectionFailure: unknown
-    let competingCall: ReturnType<typeof executeToolFixture> | undefined
-    ctx.on('session/event', (session, event) => {
-      if (session !== first.session || event.type !== 'permission/preset'
-        || event.data.preset !== 'danger-full-access') return
-      observedPreset = ctx.permissionPresets.current(second.session)
-      try {
-        ctx.permissionPresets.set(second.session, AUTO_PRESET)
-      } catch (error) {
-        selectionFailure = error
-      }
-      competingCall = executeToolFixture(ctx, {
-        signal: new AbortController().signal,
-        callId,
-        name: 'probe',
-        arguments: {},
-        agent: second.agent,
-      })
+    const pending = executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId, name: 'probe', arguments: {}, agent: second.agent,
     })
+    await entered.promise
+    const records = [first.session, second.session, third].map(permissionRecordCount)
 
-    await auto.dispose()
+    const disposal = auto.dispose()
+    await until(() => closing(ctx, first.session))
+    expect(() => { ctx.permissionPresets.set(third, AUTO_PRESET) }).toThrow(new Error('auto-review: integration is closing'))
+    expect(ctx.permissionPresets.current(first.session)).toBe(AUTO_PRESET)
+    expect(ctx.permissionPresets.current(third)).toBe('workspace-write')
 
-    expect(observedPreset).toBe(AUTO_PRESET)
-    expect(selectionFailure).toEqual(new Error('auto-review: integration is closing'))
-    await expect(competingCall).resolves.toMatchObject({
+    release.resolve(undefined)
+    await expect(pending).resolves.toMatchObject({
       isError: true,
       error: { info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } },
     })
-    expect(adapter.requests).toHaveLength(0)
+    await disposal
+    expect(adapter.requests).toHaveLength(1)
     expect(probe.runs()).toBe(0)
-    expect(ctx.permissionPresets.current(first.session)).toBe('danger-full-access')
-    expect(ctx.permissionPresets.current(second.session)).toBe('danger-full-access')
+    expect([first.session, second.session, third].map(permissionRecordCount)).toEqual(records)
+    expect(ctx.permissionPresets.current(third)).toBe('workspace-write')
     expect(ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
   })
 
@@ -1757,8 +1858,8 @@ describe('cancellation and integration teardown', () => {
     await downstreamEntered.promise
 
     const disposal = auto.dispose()
-    await until(() => ctx.permissionPresets.current(session) === 'danger-full-access')
-    expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
+    await until(() => closing(ctx, session))
+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
     releaseDownstream.resolve(undefined)
 
     await expect(pending).resolves.toMatchObject({
@@ -1796,17 +1897,19 @@ describe('cancellation and integration teardown', () => {
     await expect(auto.dispose()).resolves.toBeUndefined()
   })
 
-  it('reinstall restores Auto availability without re-enabling a migrated session', async () => {
+  it('reinstall restores Auto availability and the identity a live session kept', async () => {
     const { ctx, auto } = await harness([])
     const { session } = await autoSession(ctx, 'reinstall-after-dispose')
+    const records = permissionRecordCount(session)
 
     await auto.dispose()
-    expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
+    expect(ctx.permissionPresets.current(session)).toBe(CUSTOM_PRESET)
     expect(ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
 
     const reinstalled = await ctx.plugin(AutoReview)
     expect(ctx.permissionPresets.names).toContain(AUTO_PRESET)
-    expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
+    expect(permissionRecordCount(session)).toBe(records)
     await reinstalled.dispose()
   })
 

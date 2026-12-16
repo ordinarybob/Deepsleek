@@ -343,7 +343,7 @@ export class SessionProjectionRegistry extends Service {
       // is the only state access until the batch-tail publication: a read here would advance
       // the cell past the driven event over a batch append, and a transition that throws there
       // would stop in a read instead of `sessionData`'s drive, which warns.
-      this.publishView(session, event)
+      if (event.seq === session.seq - 1) this.publishView(session, event.seq)
     })
   }
 
@@ -668,26 +668,33 @@ export class SessionProjectionRegistry extends Service {
   }
 
   /**
+   * Refresh a view that depends on a live service as well as the Session log.
+   * The update has the current watermark and appends no event.
+   * @param session - live Session whose external input changed.
+   * @param key - affected projection. Released and host-only units have no live view.
+   */
+  republish(session: Session, key: Extract<keyof SessionProjectionMap, string>): void {
+    const seq = cursorBefore(session.seq)
+    if (seq !== -1) this.publishView(session, seq, key)
+  }
+
+  /**
    * View pass of the eager drive: compare each client-visible unit's state
    * with the reference this pass last compared — a unit without one publishes
    * its current view once — notify per-key listeners on each changed raw view
-   * reference, then event listeners once. It runs only on the event whose seq
-   * is the log's folded watermark, so a published seq is the watermark its
-   * values reflect through. Stopped units publish nothing and are not warned
+   * reference, then event listeners once. A live input refresh recomputes only its
+   * selected view at the same watermark. A batch append publishes only its
+   * final event, whose sequence covers every value in the batch. Stopped units publish nothing and are not warned
    * again. When a per-key listener throws, event listeners still receive the
    * changes collected before the throw, and the error then propagates.
    */
-  private publishView(session: Session, event: SessionEvent): void {
-    // A batch enters the log whole before its members publish in order: earlier
-    // members dispatch while a read may already have folded the state past
-    // them, so only the event at the log watermark labels a frame.
-    if (event.seq !== session.seq - 1) return
+  private publishView(session: Session, seq: SessionSeq, refreshKey?: string): void {
     const observed = this.listeners.size > 0 || this.eventListeners.size > 0
     const changes: { key: Extract<keyof SessionProjectionMap, string>; val: unknown }[] = []
     const view = session.readonlyView()
     try {
       for (const registration of this.viewCells.values()) {
-        if (registration.refs === 0) continue
+        if (registration.refs === 0 || (refreshKey !== undefined && registration.def.key !== refreshKey)) continue
         const entry = view.getState(registration.def.key)
         if (entry === undefined || entry.meta.error) continue
         const state = entry.value
@@ -697,7 +704,7 @@ export class SessionProjectionRegistry extends Service {
           registration.cells.set(view, cell)
         }
         // A property check, not `=== undefined`: the state itself may be undefined.
-        const changed = !Object.hasOwn(cell, 'previousState') || !Object.is(state, cell.previousState)
+        const changed = refreshKey !== undefined || !Object.hasOwn(cell, 'previousState') || !Object.is(state, cell.previousState)
         cell.previousState = state
         const wire = registration.def.wire
         if (changed && wire !== undefined) {
@@ -710,7 +717,7 @@ export class SessionProjectionRegistry extends Service {
               const value = wire.viewSchema.parse(views[1])
               changes.push({ key, val: value })
               for (const listener of this.listeners) {
-                listener(session, key, value, event.seq)
+                listener(session, key, value, seq)
               }
             }
           } else {
@@ -723,7 +730,7 @@ export class SessionProjectionRegistry extends Service {
     } finally {
       if (changes.length > 0) {
         for (const listener of this.eventListeners) {
-          listener(session, changes, event.seq)
+          listener(session, changes, seq)
         }
       }
     }

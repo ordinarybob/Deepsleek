@@ -16,7 +16,7 @@ declare module '@deepseek-ai/dsh-llm/types' {
 
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { Context, FiberState } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-instructions'
 import {
@@ -36,6 +36,7 @@ import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import {
   RUN_CODE_NAME,
+  ToolNotFoundError,
   type PreToolDecision,
   type ToolExecution,
 } from '@deepseek-ai/dsh-tools'
@@ -150,7 +151,7 @@ interface ScopedPtcStart {
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'experimental-auto-review'
 /** Complete host services required before Auto may be advertised. */
-export const inject = ['approval', 'llm', 'permissionPresets', 'sessions', 'tools', 'workingDirectory']
+export const inject = ['approval', 'llm', 'permissionPresets', 'tools', 'workingDirectory']
 
 /** Return JSON text for one immutable logged value. */
 function json(value: unknown): string {
@@ -732,7 +733,7 @@ function failed(exec: ToolExecution, error: unknown): PreToolDecision {
   }
 }
 
-/** Install the Auto preset and its review gate; preserve Session selection on application shutdown. */
+/** Install the Auto preset and its review gate; preserve Session selection across shutdown and plugin removal. */
 export function apply(ctx: Context): void {
   // Retain the injected service while this context drains on disposal.
   const permissionPresets = ctx.permissionPresets
@@ -749,6 +750,13 @@ export function apply(ctx: Context): void {
       }
       if (permissionPresets.current(agent.session) !== AUTO_PRESET) {
         return next()
+      }
+      // A native call to a tool this agent does not have can only fail; nothing to review.
+      // It ends here with the runtime's own `unknown tool "<name>"` result, not a missing-schema
+      // review failure; dispatch looks the tool up again, and one registered meanwhile must not run unreviewed.
+      if (exec.parent === undefined && ctx.tools.get(exec.name, agent) === undefined) {
+        const unknown = new ToolNotFoundError(exec.name)
+        return { kind: 'deny', reason: unknown.message, info: { name: unknown.name, code: unknown.code } }
       }
       if (!accepting || lifecycle.signal.aborted) {
         return { kind: 'cancel' }
@@ -788,20 +796,12 @@ export function apply(ctx: Context): void {
       if (!accepting) throw new Error('auto-review: integration is closing')
     })
     yield stopContribution
+    // Live Sessions keep their Auto identity: without the integration, permission-presets asks before
+    // each of their tool calls (a `never` child is refused), so no switch to Full access is needed.
     yield async () => {
       accepting = false
-      try {
-        // Root unload begins before child cleanup; only live plugin removal changes Session policy.
-        if (ctx[Context.root].fiber.state === FiberState.ACTIVE) {
-          for (const session of ctx.sessions.list()) {
-            if (permissionPresets.current(session) !== AUTO_PRESET) continue
-            permissionPresets.set(session, 'danger-full-access')
-          }
-        }
-      } finally {
-        lifecycle.abort(new Error('auto-review integration disposed'))
-        await Promise.allSettled([...active])
-      }
+      lifecycle.abort(new Error('auto-review integration disposed'))
+      await Promise.allSettled([...active])
     }
   }, 'auto-review lifecycle')
 }

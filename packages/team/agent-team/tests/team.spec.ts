@@ -55,6 +55,7 @@ async function setup(
   script: ConstructorParameters<typeof MockAdapter>[0],
   config: ConstructorParameters<typeof TeamService>[1] = {},
   enabled = true,
+  maxActiveSubagents = 8,
 ) {
   const ctx = new Context()
   contexts.push(ctx)
@@ -65,7 +66,7 @@ async function setup(
   await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
   await ctx.plugin(TestSessionQuery)
   await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(SubagentService)
+  await ctx.plugin(SubagentService, { maxActiveSubagents })
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
   const teamFiber = await ctx.plugin(TeamService, config)
@@ -304,6 +305,21 @@ describe('Tree-owned task boards', () => {
     for (const key of ['maxMembers', 'maxMessageBytes', 'disposalTimeoutMs']) {
       await expect(setup([], { [key]: 1 })).rejects.toThrow(`${key} is no longer supported`)
     }
+  })
+
+  it('counts live teammates against the subagent limit and reuses capacity after settlement', async () => {
+    const { ctx, lead } = await setup(['hang', textResponse('replacement done')], {}, true, 1)
+    const first = await spawn(ctx, lead, 'first')
+    await waitRunning(ctx, first.childId)
+    expect(ctx.subagents.capacityOf(lead)).toEqual({ running: 1, limit: 1 })
+    await expect(spawn(ctx, lead, 'blocked')).rejects.toMatchObject({ code: 'ACTIVATION_LIMIT_REACHED' })
+    await first.dispose()
+    await waitNoAgent(ctx, first.childId)
+    expect(ctx.subagents.capacityOf(lead)).toEqual({ running: 0, limit: 1 })
+    const replacement = await spawn(ctx, lead, 'replacement')
+    await waitNoAgent(ctx, replacement.childId)
+    expect(ctx.subagents.capacityOf(lead)).toEqual({ running: 0, limit: 1 })
+    expect(replacement.childId).not.toBe(first.childId)
   })
 
   it('makes every root a Lead and every live subagent below it a teammate', async () => {

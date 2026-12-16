@@ -61,7 +61,7 @@ kind: "package-reference"
 
 ### 会话默认值
 
-`permission` 设置命名空间为未来会话持有 `defaultPreset`，且只接受配置预设。创建 Agent 时读取它，将其应用于 Session 的沙箱模式与审批策略，并把应用的预设记录为一次 `permission/preset` 选择。之后的设置变更绝不会改变现有会话。日志中带有 `session/end-seed` 的 Session（包括从空的已存日志恢复的 Session）会保留其有效权限，并只接收缺失的持久事实，而不会接收最新用户默认值；持久化的 `auto` 身份在发布前必须存在 live Auto 注册并通过准入。
+`permission` 设置命名空间为未来会话持有 `defaultPreset`，且只接受配置预设。创建 Agent 时读取它，将其应用于 Session 的沙箱模式与审批策略，并把应用的预设记录为一次 `permission/preset` 选择。之后的设置变更绝不会改变现有会话。日志中带有 `session/end-seed` 的 Session（包括从空的已存日志恢复的 Session）会保留其有效权限，并只接收缺失的持久事实，而不会接收最新用户默认值。如果已注册 Auto，恢复 `auto` 时需先通过准入检查，Agent 才可供使用。
 
 -----
 
@@ -92,11 +92,11 @@ kind: "package-reference"
 
 ### 会话固定与空白复用
 
-挂载时会固定所有存活与未来 Agent 的 Session：真正全新的会话获得配置默认预设与两个旋钮事实，而 seed 会话或部分初始化的会话保留其有效旋钮值，只补充缺失的持久事实。投影自有的 seed 标记让该判断与旋钮值共用同一份增量状态。服务在投影注册开始前安装 `agent/created` 监听器，因此激活期间的创建会失败，而不会跳过权限固定。`prepend: true` 使权限固定先于普通创建观察者执行，后者可以读取已记录的权限事实。后来使用 `prepend` 的监听器可能更早执行，不能假定权限已固定。读取句柄尚未就绪时，Agent 创建回滚；调用方必须等待插件激活完成后再创建或恢复 Agent。只创建 Session 而不创建 Agent 时，不会初始化权限。存储的 `auto` 身份在 Auto integration 缺失或拒绝准入时无法发布；服务既不会改写它，也不会静默推导为 Full access。
+挂载时会固定所有存活与未来 Agent 的 Session：真正全新的会话获得配置默认预设与两个旋钮事实，而 seed 会话或部分初始化的会话保留其有效旋钮值，只补充缺失的持久事实。投影自有的 seed 标记让该判断与旋钮值共用同一份增量状态。服务在投影注册开始前安装 `agent/created` 监听器，因此激活期间的创建会失败，而不会跳过权限固定。`prepend: true` 使权限固定先于普通创建观察者执行，后者可以读取已记录的权限事实。后来使用 `prepend` 的监听器可能更早执行，不能假定权限已固定。读取句柄尚未就绪时，Agent 创建回滚；调用方必须等待插件激活完成后再创建或恢复 Agent。只创建 Session 而不创建 Agent 时，不会初始化权限。已注册的审查器可以拒绝恢复已保存的 `auto` 选择。审查器缺失时仍可重新打开 Session。当前预设显示为 `custom`，权限服务会在执行原属 Auto 审查范围且其他检查均已放行的每个动作前请求审批。策略固定为 `never` 的子会话无法批准该动作。
 
 ### 目录、投影与可选命令
 
-该服务要求 `ctx.sessionProjections`，并等待 `permissions` 注册完成；其客户端视图只含 `currentValue`。进程级 `catalog()` Remote 返回一份完整的可选快照。注册或移除 Auto 会发出无 payload 的 `permission-presets/catalog-changed` 通知，因此客户端先订阅再重新读取目录；该过程不会追加 Session 事件、发布 Session 投影帧或改变 Session 序列。`/permission` 命令仅在组合了 `ctx.commands` 注册表时注册。派生当前预设或固定初始选择的调用使用保留的投影句柄。
+该服务要求 `ctx.sessionProjections`，并等待 `permissions` 注册完成；其客户端视图只含 `currentValue`。进程级 `catalog()` Remote 返回一份完整的可选快照。注册或移除 Auto 时，服务先刷新当前值发生变化的 Session 的 `permissions` 投影，再发出 `permission-presets/catalog-changed`。客户端先订阅再读取目录，收到通知后重新读取。刷新时保留现有 Session 序号，不追加事件。`/permission` 命令仅在组合了 `ctx.commands` 注册表时注册。派生当前预设或固定初始选择的调用使用保留的投影句柄。
 
 </details>
 

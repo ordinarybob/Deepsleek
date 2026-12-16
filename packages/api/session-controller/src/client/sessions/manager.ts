@@ -631,7 +631,7 @@ export class SessionManager {
     }
     const store = this.projectionStore(frame.sessionId)
     const seq = SessionSeq(frame.seq)
-    for (const change of frame.changes) store.apply(change.key, change.val, seq)
+    for (const change of frame.changes) store.applyFrame(change.key, change.val, seq)
     this.notifier.markDirty()
   }
 

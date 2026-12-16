@@ -57,6 +57,8 @@ const definition = {
 
 `await register(definition)` 从 `stateSchema` 推导宿主状态类型，安装单元，并返回提供同步 `stateOf(session)` 读取和 `dispose(): Promise<void>` 的 handle。等待 `dispose()` 完成即可释放注册；重复调用是安全的。具有相同 key 和 `stateVersion` 的注册方共享 cell；版本不兼容或非法时注册会拒绝。注册归调用方 fiber 所有。最后一个注册方注销后，单元退出全局事件驱动、快照和变更通知；`sessionData.getStates()` 仍提供每个 Session 中该单元的最后一个 cell，持久缓存因此仍会为它写检查点，直到同一 key 再次注册、由新单元重新折叠日志。注册表不再推进这个 cell，但已保留的 handle 读取时仍会把它向前推进，检查点输出推进后的 cell。已有 handle 仍可读取：它保留原有单元，按需折叠新增的 Session 事件，即使同一 key 后来注册了其他版本也不受影响。读取 handle 不会初始化无关单元，也不会重新注册。载体用 `getProjections(session)` 读取一致的客户端视图切面，用 `onChanged(listener)` 按每个变化的单元接收一次调用，用 `onEventChanged(listener)` 按每个被驱动事件接收一次调用，列出该事件改变了视图或该遍首次比较的全部客户端可见单元；`seq` 是值反映到的日志 watermark（批量追加只发布日志末尾事件的那一帧，其值为整批的最终值）。
 
+如果日志以外的实时输入改变了视图，可调用 `republish(session, key)`。例如，权限选择器会随 Auto 审查器的加载状态而变化。两类变更监听器都会在当前水位收到刷新后的视图。即使序号与已有视图相同，客户端也会接收该帧。空 Session、已释放的注册项和仅供宿主使用的单元没有可刷新的视图。
+
 ```text
 const todoProjectionHandle = await ctx.sessionProjections.register(definition)
 const state = todoProjectionHandle.stateOf(session)

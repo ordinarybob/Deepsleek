@@ -1562,6 +1562,7 @@ describe('default one-shot summarizer', () => {
       Include:
       - Current progress and key decisions made
       - Important context, constraints, or user preferences
+      - Keep each user restriction with its exact scope. Quote the user’s words and identify the full path, folder, or object they refer to.
       - What remains to be done (clear next steps)
       - Any critical data, examples, or references needed to continue
 

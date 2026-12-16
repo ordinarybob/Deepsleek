@@ -2,7 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createDetachedSession, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
-import PermissionPresetService, { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
+import PermissionPresetService, { AUTO_PRESET, CUSTOM_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -81,14 +81,13 @@ describe('permission admission during activation', () => {
     expect(ctx.sessions.get(id)).toBeUndefined()
 
     if (kind === 'auto') {
-      await expect(ctx.agents.create(options)).rejects.toThrow(/cannot restore preset "auto"/)
-      expect(published).not.toHaveBeenCalled()
-      expect(ctx.agents.get(id)).toBeUndefined()
-      expect(ctx.sessions.get(id)).toBeUndefined()
+      const { agent } = await ctx.agents.create(options)
+      expect(ctx.permissionPresets.current(agent.session)).toBe(CUSTOM_PRESET)
+      const before = agent.session.seq
       const admit = vi.fn()
       ctx.permissionPresets.registerAuto(admit)
-      const { agent } = await ctx.agents.create(options)
-      expect(admit).toHaveBeenCalledTimes(1)
+      expect(admit).not.toHaveBeenCalled()
+      expect(agent.session.seq).toBe(before)
       expect(ctx.permissionPresets.current(agent.session)).toBe(AUTO_PRESET)
       expect(ctx.approval.overrideOf(agent.session)).toBe('never')
     } else {
