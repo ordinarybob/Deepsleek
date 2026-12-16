@@ -1,4 +1,4 @@
-/** Main-owned update confirmations; closing or replacing a dialog never grants installation permission. */
+/** Main-owned shell prompts. Replacing or closing a prompt cancels its pending action. */
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
 import type { DesktopLocale } from './locale.ts'
 import type { DesktopUpdateOverlays, DesktopUpdateOverlay } from './update-overlay.ts'
@@ -42,7 +42,7 @@ export interface UpdateDialogApi {
 // main.ts's protocol.handle shell route serves this document and its renderer assets; the modal requires that route.
 const page = 'dsh-app://shell/update-dialog.html'
 
-/** One fading backdrop with replaceable confirmation content; aborted checks and mandatory policy cancel ordinary prompts. */
+/** Reuse one backdrop when a command replaces its prompt with confirmation or status. */
 export class DesktopUpdateDialog {
   private disposed = false
   private revision = 0

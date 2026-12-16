@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/computer-use-mcp.md
 /computer-use-mcp:
-  en: fb62aa89929008c3
-  zh: 072e71f40a84058c
+  en: 8c6020d4e84ea6ca
+  zh: 002562df8a22f51b
 /computer-use-mcp/table-of-contents:
   en: 7e9a3d292b32c421
   zh: 26baaa7b302c27fa
 /computer-use-mcp/install-the-dsh-command:
-  en: a98515974123d703
-  zh: 130ab9dda159cca0
+  en: 2a3b58b41cc621fe
+  zh: abdd00968f523ea6
 /computer-use-mcp/grant-system-permissions:
-  en: fa525458202a88a0
-  zh: 1ba221780b9e1dc4
+  en: 1db7c45efdd9002e
+  zh: 2568cb1053f9b54f
 /computer-use-mcp/connect-your-mcp-client:
   en: 9eaecc52b61ec2c5
   zh: ae2f3e73799ad011

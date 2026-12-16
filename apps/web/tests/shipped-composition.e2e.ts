@@ -502,6 +502,7 @@ const EXPECTED_TOOLS = [
   'update_goal',
   'wait_agent',
   'web_fetch',
+  'web_search',
   'workflow',
   'write',
 ]
@@ -644,12 +645,7 @@ it('assembles the shipped Web transport, catalog, guidance, and defaults', async
     agentOptions: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
   })
   try {
-    expect(scaffold.ctx.commands.list(commandHandle.agent)).toContainEqual({
-      definitionId: '@deepseek-ai/dsh-command-feedback',
-      name: 'feedback',
-      description: 'Record feedback about this session',
-      input: { hint: '<text>' },
-    })
+    expect(scaffold.ctx.commands.list(commandHandle.agent).map(command => command.name)).not.toContain('feedback')
   } finally {
     await commandHandle.dispose()
   }
@@ -1068,7 +1064,7 @@ it('rolls back a failed shipped Auto initialization before publishing or interce
   expect(ctx.permissionPresets.names).toContain('auto')
 }, 120_000)
 
-it('withdraws Auto on shipped Loader unload and does not restore migrated live sessions', async () => {
+it('keeps live Auto sessions on the ask policy during Loader unload and restores Auto on reinstall', async () => {
   scaffold = await launchWebScaffold(AUTO_REVIEW_FIXTURE)
   const ctx = scaffold.ctx
   const autoEntry = [...ctx.loader.entries()].find(entry => entry.options.id === 'auto-review')
@@ -1089,9 +1085,9 @@ it('withdraws Auto on shipped Loader unload and does not restore migrated live s
     await autoEntry.update({ disabled: true })
     await ctx.loader.await()
     expect(ctx.permissionPresets.names).not.toContain('auto')
-    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('danger-full-access')
+    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('custom')
     expect(ctx.sandboxPolicy.overrideOf(handle.agent.session)).toBe('danger-full-access')
-    expect(ctx.approval.overrideOf(handle.agent.session)).toBe('never')
+    expect(ctx.approval.overrideOf(handle.agent.session)).toBe('ask')
     expect(terminals.list(handle.agent)).toMatchObject([
       { sessionId: terminal.sessionId, pid: terminal.pid, status: { kind: 'running' } },
     ])
@@ -1104,7 +1100,7 @@ it('withdraws Auto on shipped Loader unload and does not restore migrated live s
     await autoEntry.update({ disabled: false })
     await ctx.loader.await()
     expect(ctx.permissionPresets.names).toContain('auto')
-    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('danger-full-access')
+    expect(ctx.permissionPresets.current(handle.agent.session)).toBe('auto')
   } finally {
     await handle.dispose()
   }

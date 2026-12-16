@@ -5,11 +5,11 @@
  */
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 
-/** A way to authenticate a DeepSeek API request: the API key, or the account sign-in. */
-export type DeepSeekAuthKind = 'api-key' | 'account'
+/** Credential supplied by the configured route. */
+export type DeepSeekAuthKind = 'api-key'
 
-/** Which credential pays for an operation: one kind only, or `auto`, which follows the conversation's model route. */
-export type DeepSeekAuthBilling = 'auto' | DeepSeekAuthKind
+/** Harness plugins can request account billing. That request cannot use an API key. */
+export type DeepSeekAuthBilling = 'auto' | 'account' | DeepSeekAuthKind
 
 /** Request header an API key is sent in: `authorization` as `Bearer <key>`, `x-api-key` as the bare key. */
 export type DeepSeekApiKeyHeader = 'authorization' | 'x-api-key'
@@ -38,19 +38,19 @@ export interface DeepSeekAuthRequest {
   /** Name of the requesting plugin, prefixed to the diagnostic of an unusable key whose connection names no owner. */
   readonly consumer: string
   /** Kinds the destination API accepts; a kind outside this list is never a candidate. */
-  readonly accepts: readonly DeepSeekAuthKind[]
+  readonly accepts: readonly (DeepSeekAuthKind | 'account')[]
   /** Which credential pays; `auto` when omitted. */
   readonly billing?: DeepSeekAuthBilling
-  /** Provider route of the model request this operation serves; only `auto` billing reads it. */
+  /** Provider route of the model request this operation serves, when known. */
   readonly route?: string | undefined
   /** Where the request goes. */
   readonly destination: DeepSeekAuthDestination
   /**
-   * The caller's own connection of a kind, used in place of the connected or default one: the configuration
+   * The caller's own connection of a kind, used in place of the connected or environment-provided one: the configuration
    * generation a model route captured for one request, or a consumer's own endpoint and key.
    */
   readonly connections?: Readonly<Partial<Record<DeepSeekAuthKind, DeepSeekAuthConnection>>>
-  /** Headers an API key is sent in; `authorization` when omitted. The account sign-in chooses its own header. */
+  /** Headers an API key is sent in; `authorization` when omitted. */
   readonly apiKeyHeaders?: readonly DeepSeekApiKeyHeader[]
 }
 
@@ -60,7 +60,7 @@ export interface DeepSeekAuthorization {
   readonly kind: DeepSeekAuthKind
   /** Absolute URL the request is sent to. */
   readonly endpoint: string
-  /** Request headers ready to send, including any account client identity. */
+  /** API-key headers ready to send. */
   readonly headers: Readonly<Record<string, string>>
   /** Credential-only headers for cache scopes. When omitted, {@link headers} already contains only credentials. */
   readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
@@ -74,7 +74,7 @@ export interface DeepSeekAuthorization {
    */
   reject?(): Promise<void>
   /**
-   * Aborts when the owner withdraws the credential while requests may carry it, as an account sign-out does. A
+   * Aborts when the owner withdraws the credential while requests may carry it, before the request settles. A
    * consumer ends each request it authenticated with this authorization and reports that end as its own failure,
    * not as the caller's cancellation. Absent for kinds that are never withdrawn.
    */
@@ -109,7 +109,7 @@ export interface DeepSeekAuthUnresolved {
   readonly kind: DeepSeekAuthKind
   /**
    * What did not resolve: the `connection` a model route plugin connected or the caller supplied, or the `deployment`
-   * the launch environment names for the account sign-in without a connected account route.
+   * named by DEEPSEEK_BASE_URL without a connected API-key route.
    */
   readonly unresolved: 'connection' | 'deployment'
   /** The failure. */

@@ -23,10 +23,7 @@ export interface SynthesisProviderInfo {
   readonly voices: readonly string[]
 }
 
-/**
- * Why a provider refuses text until the user acts. `sign-in-required`: neither a DeepSeek account sign-in nor a
- * DeepSeek API key is available.
- */
+/** The provider requires credentials before it can accept text. */
 export type SynthesisUnavailableReason = 'sign-in-required'
 
 /** Whether a provider synthesizes now; `failed` carries a Host diagnostic for a configuration that does not resolve. */
@@ -53,8 +50,8 @@ export interface SynthesisProviderView extends SynthesisProviderInfo {
 /** One consistent observation of the provider roster and the configured selection. */
 export interface SynthesisSnapshot {
   readonly providers: readonly SynthesisProviderView[]
-  /** Configured provider id; it may name no registered provider. */
-  readonly selected: SynthesisProviderId
+  /** Configured provider id, absent until configured. It may name no registered provider. */
+  readonly selected?: SynthesisProviderId
 }
 
 /** A saved preference change; the voice must be one the selected provider offers. */

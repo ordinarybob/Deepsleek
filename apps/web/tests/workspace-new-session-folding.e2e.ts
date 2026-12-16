@@ -1,6 +1,5 @@
 /** Blank New Session folding and the session watermark through the shipped Web composition. */
 
-import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
@@ -20,7 +19,16 @@ import { newEnglishPage, saveFailureShot } from './support.ts'
 
 const EXPECTED_DIR = fileURLToPath(new URL('./expected/workspace-new-session-folding', import.meta.url))
 const SIDEBAR_EXPECTED = join(EXPECTED_DIR, 'sidebar.expected.md')
-const SEED = fileURLToPath(new URL('../../../snapshots/web/message-feedback-protocol/session.v3.jsonl', import.meta.url))
+// One completed turn, seeded once per established session row.
+const SEED = [
+  '{"type":"session","version":3,"id":"{{session:1}}","createdAt":1786406400000,"cwd":"{{cwd}}","isSeeded":false,"delegationDepth":0}',
+  '{"type":"turn/start","data":{"turn":1}}',
+  '{"type":"user/message","data":{"role":"user","content":[{"type":"text","text":"Give one useful answer."}],"source":{"kind":"user"},"id":"{{message:1}}"},"surfaceOp":"append"}',
+  '{"type":"step/start","data":{"turn":1,"step":1}}',
+  '{"type":"assistant/message","data":{"turn":1,"step":1,"message":{"role":"assistant","content":[{"type":"text","text":"A useful answer."}],"source":{"kind":"model","provider":"fixture","model":"fixture"},"id":"{{message:2}}"},"usage":{"inputTokens":4,"outputTokens":4},"stream":[]},"surfaceOp":"append"}',
+  '{"type":"step/end","data":{"turn":1,"step":1}}',
+  '{"type":"turn/end","data":{"turn":1,"reason":{"kind":"completed"}}}',
+].join('\n') + '\n'
 const MODE = webSnapshotMode()
 const EXISTING_SESSION_COUNT = 16
 
@@ -32,12 +40,11 @@ describe('web e2e: blank New Session folding quota', () => {
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
-    const fixture = await readFile(SEED, 'utf8')
     const sessionIds = []
     for (let index = 1; index <= EXISTING_SESSION_COUNT; index += 1) {
       sessionIds.push(await seedSession(
         scaffold,
-        fixture,
+        SEED,
         `workspace-new-session-folding-${String(index).padStart(2, '0')}`,
       ))
     }

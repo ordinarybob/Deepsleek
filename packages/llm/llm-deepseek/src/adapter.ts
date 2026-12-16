@@ -4,6 +4,7 @@ import { attributionHeaders, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
+import { requireEndpoint } from './config.ts'
 import { modelInfo } from './model-info.ts'
 import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions as Connection } from './types.ts'
 import { DeepSeekFileStore } from './file-store.ts'
@@ -97,16 +98,17 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     options: GenerateOptions<string>, connection: C, signal: AbortSignal, activity: () => void,
   ): AsyncGenerator<StreamChunk> {
     signal.throwIfAborted()
+    const baseURL = requireEndpoint(connection)
     const { messages, versions } = await prepareImages(
       options.messages, connection, options.model, this.dependencies.resolveAttachments?.(), this.imageAccess, signal,
     )
-    const auth = await this.dependencies.resolveAuth(connection, connection.baseURL)
+    const auth = await this.dependencies.resolveAuth(connection, baseURL)
     if (auth === undefined) throw this.missingCredential(connection, options.provider)
     // The request ends with its credential: a withdrawal closes the upstream response as the caller's cancellation does.
     const live = auth.revoked === undefined ? signal : AbortSignal.any([signal, auth.revoked])
     try {
       const files = new RequestFiles(this.files, {
-        baseURL: connection.baseURL, headers: auth.headers, credentialHeaders: auth.credentialHeaders,
+        baseURL, headers: auth.headers, credentialHeaders: auth.credentialHeaders,
       },
       connection.filePolicy, live, activity)
       let inline = false
@@ -127,7 +129,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
         const body = serialize(options, connection, history, versions, this.imageAccess, (reason) => {
           this.dependencies.onReplayDegrade?.({ provider: options.provider, model: options.model, reason })
         }, fileIds)
-        const messagesURL = `${messagesApiRoot(connection.baseURL)}/messages`
+        const messagesURL = `${messagesApiRoot(baseURL)}/messages`
         const requestIdentity = {
           signal: live,
           ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
@@ -155,7 +157,6 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             'content-type': 'application/json', 'accept': 'text/event-stream',
             'anthropic-version': '2023-06-01',
             ...betas.length === 0 ? {} : { 'anthropic-beta': betas.join(',') },
-            'x-deepseek-harness-user-id': this.dependencies.resolveUserId(),
             ...options.sessionId === undefined ? {} : { 'x-deepseek-harness-session-id': String(options.sessionId) },
             ...this.dependencies.resolveHeaders?.(requestIdentity),
             ...auth.headers,

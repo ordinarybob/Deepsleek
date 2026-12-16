@@ -6,21 +6,35 @@ This guide assumes you started the Web UI through the [root README](../../../REA
 
 ## Configure DeepSeek
 
-Open **Settings → Models**. The DeepSeek API card exposes one API-key field; enter the key and save it.
+Open **Settings → Models**. On the **DeepSeek API** card, expand **Advanced settings** and enter the **Base URL** of a Messages-compatible service you trust, such as `https://gateway.example/anthropic`. Supply its API key and select **Apply**. The adapter appends `/v1/messages` to this example. If the base URL already ends in `/v1`, it appends only `/messages`.
 
-![The Models page: the DeepSeek card, with Add model provider below it](providers-models-page.png)
+You can also set `DEEPSEEK_BASE_URL` and `DEEPSEEK_API_KEY` in your shell or `$DSH_HOME/.env` before launching `dsh`. The CLI rejects `DEEPSEEK_BASE_URL` in a project's `.env` file. A saved base URL overrides the environment URL. For the active credential reference, a saved key takes priority over its environment value. Check the address and key together before saving. The selected endpoint receives the credential and your model requests.
 
-Keys are write-only. The page receives a redacted descriptor after saving, never the literal secret. The key is stored in `$DSH_HOME/.credentials.yaml`, while settings retain only its credential reference.
+![The DeepSeek API card with Advanced settings expanded to show the Base URL field](providers-models-page.png)
 
-With a key saved and the default endpoint, DeepSeek's models follow the list the DeepSeek API publishes. The list loads when the models are first needed, refreshes in the background about every ten minutes while they are in use, and falls back to the built-in models when it cannot load. Editing **Models** keeps your own list instead and stops following the published one; **Restore defaults** follows it again and reloads it. While the published list is in use, the card shows the built-in models, so a newly published model appears only in the model picker. The [API-key provider reference](../../../packages/llm/llm-deepseek-api-key/README.md) owns the listing, fallback, and gating rules.
+Keys are write-only. The page receives a redacted descriptor after saving, never the literal secret. The key is stored in `$DSH_HOME/.credentials.yaml`, while settings retain only its credential reference (`apiKeyEnv`).
+
+When you explicitly configure DeepSeek's public API origin and keep the built-in model catalog, the picker follows the provider's published model list. With a key set, opening the Web UI can trigger the first lookup. After ten minutes, the next model lookup starts a background refresh. There is no idle polling. Set `modelsMaxAgeMs` to `0` on `llm-deepseek` to refresh on every lookup. A failed refresh keeps the last successful list, or the built-in catalog if none has loaded. A custom gateway or an edited **Models** list uses the configured catalog. See the [API-key provider reference](../../../packages/llm/llm-deepseek-api-key/README.md) for listing and version requirements.
+
+## Change an endpoint or key
+
+For any provider, changing only **Base URL** keeps the active credential. Changing only the key updates that reference for every feature that shares it.
+
+To switch an existing provider to a gateway with a different key, change or reset **Base URL** and enter the replacement key before selecting **Apply** once. The page stores the replacement under a new reference and saves the address and reference together. Other features can still use the previous credential. First setup uses the usual reference when neither endpoint nor credential is configured and the name is available.
+
+Check any custom headers in the profile before switching gateways. They still apply to model requests. [Model discovery](#discover-models) handles unsaved addresses separately.
 
 ## Add a third-party provider
 
-Choose **Add model provider**. The card opens on **Third-party model provider**: pick a provider dsh ships with — the list shows provider ids such as `anthropic`, `openai`, `moonshotai` for Kimi, or `zai` for GLM — enter its API key, and save. The installed catalog supplies the endpoint, protocol, and model list.
+Choose **Add model provider**, then **Third-party model provider**. Select an installed provider, such as `anthropic`, `openai`, `moonshotai` for Kimi or `zai` for GLM. Enter its API key and save. Installed catalogs supply the protocol, model list and usually the endpoint. The `deepseek` route in pi-ai always requires an explicit base URL.
 
 The authentication **?** explains saved-credential priority and environment fallbacks. Leave the key blank to use a saved credential or try the listed environment variables. A green hint identifies a detected environment variable. A yellow hint means no credential variable was detected; enter an API key or configure the listed variable. An unconfirmed hint means the status read failed. Detection does not validate the credential or test the connection. Provider-managed credential files, including AWS profiles and Google application-default credentials, are outside this check. Providers without native key authentication, such as `openai-codex`, show no key field unless the profile explicitly names a credential reference.
 
-A saved key appears as read-only text: its masked preview, followed by the **Replace API key** and **Clear API key** icon buttons. The preview retains the identifier before the first hyphen or underscore, then five leading and four trailing key characters, only when at least eight middle characters stay hidden; otherwise the entire key and identifier become dots. Counts use Unicode code points. The saved key itself cannot be revealed, copied, or partially edited. To replace it, select **Replace API key**, type or paste the whole new key, then select **Apply**. When focus leaves the field, or you press Enter, a draft that passes validation returns to read-only text shown entirely as dots; select **Replace API key** again to keep editing it. A draft with a format error stays in the input with its error. An emptied draft keeps the saved key. To remove the stored override and use environment authentication, select **Clear API key**, then **Apply**. **Cancel** preserves the saved key before saving. A refused deletion leaves settings unchanged. If the key is removed but settings fail, the warning reports that deletion cannot be undone; retry **Apply** to finish settings, or **Close** to leave the partial result. Clearing a shared credential affects every feature using the same reference. Without an environment credential, the provider has no authentication after clearing. Environment fallback uses **Leave blank to use env as auth** and one detection hint while the input is empty. After **Clear API key**, the empty input shows only the **Leave blank to use env as auth** placeholder until **Apply**. No hint appears below it, because the saved key still hides the environment status. Other nonempty inputs show no authentication status text. Address configuration variables appear under **Base URL** and do not count as credentials.
+A saved key appears as read-only text: its masked preview, followed by the **Replace API key** and **Clear API key** icon buttons. The preview retains the identifier before the first hyphen or underscore, then five leading and four trailing key characters, only when at least eight middle characters stay hidden; otherwise the entire key and identifier become dots. Counts use Unicode code points. The saved key itself cannot be revealed, copied, or partially edited. To replace it, select **Replace API key**, type or paste the whole new key, then select **Apply**. When focus leaves the field, or you press Enter, a draft that passes validation returns to read-only text shown entirely as dots; select **Replace API key** again to keep editing it. A draft with a format error stays in the input with its error. An emptied draft keeps the saved key.
+
+To remove the stored key, select **Clear API key**, then **Apply**. **Cancel** preserves the saved key before saving. A refused deletion leaves settings unchanged. If the key is removed but settings fail, the warning reports that deletion cannot be undone; retry **Apply** to finish settings, or **Close** to leave the partial result. Clearing a shared credential affects every feature using the same reference. Clearing a key stored under a new reference keeps that reference. The old environment variable does not take over. Supply the variable named by the current `apiKeyEnv` or enter a new key.
+
+Environment fallback uses **Leave blank to use env as auth** and one detection hint while the input is empty. After **Clear API key**, the empty input shows only the **Leave blank to use env as auth** placeholder until **Apply**. No hint appears below it, because the saved key still hides the environment status. Other nonempty inputs show no authentication status text. Address configuration variables appear under **Base URL** and do not count as credentials.
 
 An editable, nonempty key draft has an eye button. Select **Show secret** to check what you typed, and **Hide secret** to mask it again. Changing the input or returning to read-only text masks it again. Native password fields do not offer cut; select the draft and press Backspace to erase it, or reveal it before cutting. Stored credentials remain write-only.
 
@@ -30,13 +44,15 @@ Switch the card to **Custom model API** for a relay, a company gateway, a self-h
 
 ![The custom model API form: Provider ID, display name, base URL, API protocol, and API key](providers-custom-form.png)
 
-The Provider ID is permanent because requests, saved sessions, model defaults, and credential references use it. To rename a provider, add a new provider and delete the old one. The display name, base URL, protocol, credential, and models remain editable.
+The Provider ID is permanent because requests, saved sessions, model defaults, and credential references use it. To rename a provider, add a new provider and delete the old one. The display name, base URL, protocol, credential, and models remain editable. When you first supply a key for a custom provider without a named reference, the page creates a separate reference if another provider uses or reserves the usual name.
 
 ### Discover models
 
-Under **Models**, choose **Fetch available models** to ask the endpoint which models it serves. The request uses the base URL, protocol, and key currently in the form, or a saved provider's stored key, and the reply opens a searchable picker: models already in the list start ticked, so search, tick the models to add, untick the ones to remove, and choose **Update list**. Configured models the endpoint does not list stay. Nothing is stored until you save or create the provider.
+Under **Models**, choose **Fetch available models**. For a custom provider, discovery uses the base URL and protocol in the form. A key you enter takes priority. Discovery reuses saved credentials and custom headers only for the same provider and saved base URL, including its path. Trailing slashes do not matter. If you change the host or path, enter a key for the new endpoint if it requires authentication. Discovery refuses redirects.
 
-Discovery reads the listing formats common gateways publish, but not every endpoint answers in one of them, so treat it as a convenience rather than a guarantee: when it fails or lists nothing, add the model ids by hand and they work just the same. A built-in provider is always answered from the installed catalog, even when its base URL points at a gateway, so fetch through a custom provider to see what the gateway really serves.
+In the searchable picker, select the models to add, clear the ones to remove, then choose **Update list**. Existing models start selected. Configured models absent from the reply stay in the list. Save or create the provider to keep your changes.
+
+If discovery fails or lists nothing, add model IDs by hand. For a built-in pi-ai provider, discovery reads the installed catalog, even when you change its base URL. To query a gateway directly, use a custom provider.
 
 ## Select a model
 
@@ -115,21 +131,6 @@ If every model you entered by hand takes images, set the fallback once on the ro
 In pi-ai configuration, every list must name at least one modality except a model's own `input`, where an empty list means the same as omitting it. An unknown modality is refused wherever it is written.
 
 Both fields state a claim about your endpoint rather than checking it. A model that declares images its endpoint does not serve is not caught here; the provider rejects the request instead.
-
-### DeepSeek account models
-
-A signed-in DeepSeek account lists its models from the account service, so the Models page offers no model editor for it. Adjust a single model with `modelOverrides` in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`; the fields match a DeepSeek `models` entry, and unset fields keep the listed values:
-
-```yaml
-- id: llm-deepseek-account
-  config:
-    modelOverrides:
-      deepseek-flash:
-        contextWindow: 524288
-        maxTokens: 131072
-```
-
-A model that needs a newer DeepSeek Harness fails with `CLIENT_UPGRADE_REQUIRED`, which names the version to install. The [account provider reference](../../../packages/llm/llm-deepseek-account/README.md) owns the listing, fallback, and gating rules.
 
 ### Reasoning effort
 
@@ -233,10 +234,11 @@ A deployment can supply providers to every profile on a machine by writing provi
           - id: team-model
 ```
 
-The Models page lists such a provider beside your own and opens it with the settings the deployment gave it. It cannot be deleted there. You can enter your own API key for it; a change to any other field is refused when you save, because the deployment's file holds that provider. Your own providers stay in your profile's file and are not affected when the deployment replaces its file. A provider ID selects one configuration, so when both files use the same ID the deployment's row is in effect, your provider of that ID is not shown, and it serves again once the deployment removes its row. A deployment that offers a vendor you may also configure yourself gives its row an ID of its own and a display name. Only an ID that names a built-in provider takes that provider's address and models; any other ID declares `api`, `baseURL`, and `models`, as in the example.
+The Models page lists such a provider beside your own and opens it with the settings the deployment gave it. It cannot be deleted there. You can enter your own API key for it; a change to any other field is refused when you save, because the deployment's file holds that provider. Your own providers stay in your profile's file and are not affected when the deployment replaces its file. A provider ID selects one configuration, so when both files use the same ID the deployment's row is in effect, your provider of that ID is not shown, and it serves again once the deployment removes its row. A deployment that offers a vendor you may also configure yourself gives its row an ID of its own and a display name. Built-in provider IDs use the installed catalog. The `deepseek` route also requires `baseURL`. Custom IDs require `api`, `baseURL`, and `models`, as in the example.
 
 ## Troubleshooting
 
+- **`INVALID_CONFIG` with no endpoint configured** — Set **Base URL** on the DeepSeek API card or launch `dsh` with `DEEPSEEK_BASE_URL`. An API key may make the offline catalog visible even when the route cannot send requests.
 - **`MISSING_CREDENTIAL`** — Store the provider key through the Models page or supply the referenced environment variable.
 - **`UNKNOWN_MODEL`** — Select a configured model or add the missing model to the custom provider.
 - **A built-in provider cannot serve a model you added by hand** — The installed catalog does not list the model, and that provider's models use more than one API protocol, so dsh cannot tell which protocol the new model speaks. Add the model through **Custom model API** instead, with the provider's base URL and the protocol that model's endpoint speaks.

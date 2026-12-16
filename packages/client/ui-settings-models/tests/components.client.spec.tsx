@@ -7,7 +7,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
 import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
-  CredentialInfo, RemoteResult, SettingsNamespaceView,
+  CredentialInfo, LlmConfigurableProvider, RemoteResult, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
@@ -23,7 +23,7 @@ import {
 import { apiKeyFailure } from '../src/client/apiKey.ts'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { deriveKeyRef, ModelsSettingsStore } from '../src/client/store.ts'
-import { createModelsOperations } from '../src/client/operations.ts'
+import { createModelsOperations, managedCredential } from '../src/client/operations.ts'
 import type { ModelsOperations } from '../src/client/operations.ts'
 import type { ProviderRow } from '../src/client/store.ts'
 import { en } from '../src/client/locales.ts'
@@ -175,21 +175,6 @@ function wireNamespaces(): SettingsNamespaceView[] {
       secrets: [],
       revision: 4,
     },
-    {
-      ns: 'llm-deepseek-account',
-      schema: JSON.parse(JSON.stringify(DeepSeekConfig.toJSON())) as JsonValue,
-      value: {
-        baseURL: 'https://base',
-        defaultContextWindow: 1_000_000,
-        maxTokens: 256_000,
-        models: DEFAULT_DEEPSEEK_MODELS,
-      },
-      base: { defaultContextWindow: 1_000_000, maxTokens: 256_000, models: DEFAULT_DEEPSEEK_MODELS },
-      user: {},
-      autoGenerate: true, applies: 'live',
-      secrets: [],
-      revision: 0,
-    },
   ]
 }
 
@@ -229,7 +214,7 @@ function scriptedFace(overrides: {
         { id: 'deepseek-official', name: 'DeepSeek' },
         { id: 'openai', name: 'openai' },
       ]))),
-      listConfigurableProviders: vi.fn(() => Promise.resolve(remoteOk([
+      listConfigurableProviders: vi.fn(() => Promise.resolve(remoteOk<LlmConfigurableProvider[]>([
         { provider: 'deepseek-official', displayName: 'DeepSeek', settingsNs: 'llm-deepseek', settingsPath: [], active: true },
         {
           provider: 'openai', displayName: 'openai', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'], active: true,
@@ -280,9 +265,7 @@ const contexts = new WeakMap<object, PageContext>()
 function ctxWith(face: object): PageContext {
   const existing = contexts.get(face)
   if (existing !== undefined) return existing
-  const ctx = Object.assign(new Context(), { remote: { ...face,
-    models: { initializeDefaultModel: async () => ({ ok: true, value: undefined }) },
-  } })
+  const ctx = Object.assign(new Context(), { remote: face })
   contexts.set(face, ctx)
   return ctx
 }
@@ -795,23 +778,28 @@ describe('ModelsSection', () => {
     expect(document.body.textContent).toBe('')
   })
 
-  it('shows a configuration diagnostic inside the first-run setup card', async () => {
+  it.each([true, false])('exposes the missing endpoint on the first-run card (key configured: %s)', async (configured) => {
     const scripted = scriptedFace()
-    const failure = 'The provider configuration needs repair'
+    const failure = 'Set a base URL to use this provider'
+    const profile = { ...wireNamespaces()[0]!, value: { apiKeyEnv: 'DEEPSEEK_API_KEY' }, user: {} }
+    scripted.face.settings.describe.mockResolvedValue(remoteOk({ writable: true, hasDocument: false, namespaces: [profile] }))
     scripted.face.llm.listProviders.mockResolvedValue(remoteOk([
       { id: 'deepseek-official', name: 'DeepSeek' },
     ]))
     scripted.face.llm.listConfigurableProviders.mockResolvedValue(remoteOk([
-      { provider: 'deepseek-official', displayName: 'DeepSeek', settingsNs: 'llm-deepseek', settingsPath: [], error: failure },
+      { provider: 'deepseek-official', displayName: 'DeepSeek', settingsNs: 'llm-deepseek', settingsPath: [], baseURLEnv: ['DEEPSEEK_BASE_URL'], error: failure },
     ]))
     scripted.face.credentials.describe.mockResolvedValue(remoteOk({
-      DEEPSEEK_API_KEY: { configured: false, writable: true },
+      DEEPSEEK_API_KEY: { configured, writable: true },
     }))
     await mountFace(scripted)
 
     const card = screen.getByRole('listitem')
     expect(within(card).getByRole('alert').textContent).toBe(failure)
-    expect(within(card).getByLabelText(en.keyInput)).toBeTruthy()
+    const url = within(card).getByRole<HTMLInputElement>('textbox', { name: en.baseUrl })
+    expect(url.value).toBe('')
+    expect(url.placeholder).toBe(en.baseUrlDefault)
+    expect(within(card).getByText(/DEEPSEEK_BASE_URL/).textContent).toContain(en.deepSeekEndpointHint)
     expect(within(card).queryByRole('button', { name: deepSeekCopy(en.editProvider) })).toBeNull()
   })
 
@@ -979,6 +967,10 @@ describe('ModelsSection', () => {
   it('derives conventional credential references from route ids', () => {
     expect(deriveKeyRef('anthropic')).toBe('ANTHROPIC_API_KEY')
     expect(deriveKeyRef('minimax-cn')).toBe('MINIMAX_CN_API_KEY')
+    const alias = 'DSH_MINIMAX_CN_API_KEY_0123456789ABCDEF0123456789ABCDEF'
+    expect(managedCredential('minimax-cn', alias)).toBe(true)
+    expect(managedCredential('minimax-cn', alias + '_SHARED')).toBe(false)
+    expect(managedCredential('openai', alias)).toBe(false)
   })
 
   it('uses one stable provider identity in action copy', () => {
@@ -1018,95 +1010,14 @@ describe('ModelsSection', () => {
     expect(screen.queryByText(providerCopy(en.savedProvider, { provider: 'deepseek-official', displayName: 'DeepSeek' }))).toBeNull()
   })
 
-  it('reuses the provider editor as a required credential-only onboarding form', async () => {
-    let finishSet: ((response: { ok: true; value: undefined }) => void) | undefined
-    const set = vi.fn(() => new Promise<{ ok: true; value: undefined }>((resolve) => {
-      finishSet = resolve
-    }))
-    const { face, mutate } = scriptedFace({ set })
-    const onClose = vi.fn()
-    const onSubmitCredential = vi.fn()
-    const { ProviderEditor } = await import('../src/client/ProviderEditor.tsx')
-
-    render(<ProviderEditor
-      provider="deepseek-official"
-      displayName="DeepSeek"
-      hideTitle
-      namespace={wireNamespaces()[0]!}
-      schema={settingsSchema}
-      settingsPath={[]}
-      operations={operationsWith(face)}
-      t={t}
-      readOnly={false}
-      credentialOnly
-      credentialRequired
-      autoFocusCredential
-      cancelLabelKey="onboardingLater"
-      submitLabelKey="onboardingSave"
-      submitBusyLabelKey="onboardingSaving"
-      onClose={onClose}
-      onSubmitCredential={onSubmitCredential}
-    />)
-
-    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
-    const save = screen.getByText<HTMLButtonElement>(en.onboardingSave)
-    expect(document.activeElement).toBe(key)
-    expect(key.required).toBe(true)
-    expect(save.disabled).toBe(true)
-    expect(screen.getByText(en.onboardingLater)).toBeTruthy()
-    expect(screen.queryByText(en.customized)).toBeNull()
-    expect(screen.queryByText(en.models)).toBeNull()
-    expect(screen.queryByLabelText(en.baseUrl)).toBeNull()
-    // A form this short never scrolls its actions out of view, so its footer does not stick.
-    expect(editorFooter(en.onboardingSave).className).not.toContain('editorFooterSticky')
-
-    fireEvent.change(key, { target: { value: '   ' } })
-    expect(screen.getByText(en.keyRequired)).toBeTruthy()
-    expect(key.getAttribute('aria-invalid')).toBe('true')
-    expect(save.disabled).toBe(true)
-
-    // An ill-formed key leaves Save available; pressing it stores nothing and
-    // returns the keyboard to the field.
-    fireEvent.change(key, { target: { value: 'DEEPSEEK_API_KEY=sk-onboarding' } })
-    expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
-    expect(key.getAttribute('aria-invalid')).toBe('true')
-    expect(save.disabled).toBe(false)
-    save.focus()
-    fireEvent.click(save)
-    expect(document.activeElement).toBe(key)
-    expect(onSubmitCredential).not.toHaveBeenCalled()
-    expect(set).not.toHaveBeenCalled()
-
-    fireEvent.change(key, { target: { value: '  sk-onboarding  ' } })
-    expect(screen.queryByText(en.keyRequired)).toBeNull()
-    expect(screen.queryByText(en.keyIllegalCharacters)).toBeNull()
-    expect(key.getAttribute('aria-invalid')).toBe('false')
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
-
-    expect(onSubmitCredential).toHaveBeenCalledOnce()
-    expect(await screen.findByText(en.onboardingSaving)).toBeTruthy()
-    expect(set).toHaveBeenCalledWith('DEEPSEEK_API_KEY', 'sk-onboarding')
-    expect(mutate).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
-
-    if (finishSet === undefined) throw new Error('credential write did not start')
-    await act(async () => {
-      finishSet?.(remoteOk(undefined))
-      await Promise.resolve()
-    })
-    expect(onClose).toHaveBeenCalledWith(true)
-  })
-
   it('applies customized deepseek fields as path ops', async () => {
     const { mutate } = await mountDeepSeekCard({
       mutate: vi.fn(() => Promise.resolve(remoteOk(wireNamespaces()[0]))),
     })
     fireEvent.click(screen.getByText(en.customized))
     const baseURL = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
-    // The deepseek placeholder is pinned to the public endpoint, not the
-    // effective value (which may reflect a launch-environment override).
-    expect(baseURL.placeholder).toBe('https://api.deepseek.com/anthropic (Default to use DEEPSEEK_BASE_URL)')
+    // A user-supplied endpoint is not a deployment default.
+    expect(baseURL.placeholder).toBe(en.baseUrlDefault)
     fireEvent.change(baseURL, { target: { value: 'https://next2' } })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
@@ -1182,7 +1093,7 @@ describe('ModelsSection', () => {
     />)
     fireEvent.click(screen.getByText(en.customized))
     expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).placeholder)
-      .toBe('https://api.deepseek.com/anthropic (Default to use DEEPSEEK_BASE_URL)')
+      .toBe(en.baseUrlDefault)
     expect(screen.queryByLabelText(en.customApi)).toBeNull()
     expect(screen.getByText(en.deepSeekEndpointHint)).toBeTruthy()
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-messages-test' } })
@@ -1697,21 +1608,116 @@ describe('ModelsSection', () => {
     />)
     fireEvent.click(screen.getByText(en.customized))
     const baseURL = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
-    expect(baseURL.placeholder).toBe('https://api.deepseek.com/anthropic (Default to use DEEPSEEK_BASE_URL)')
+    expect(baseURL.placeholder).toBe(en.baseUrlDefault)
     fireEvent.change(baseURL, { target: { value: 'https://x' } })
     expect(baseURL.value).toBe('https://x')
     fireEvent.change(baseURL, { target: { value: '' } })
     expect(baseURL.value).toBe('')
   })
 
-  it('saves credentials without changing the default model', async () => {
-    const { ctx, set } = await mountDeepSeekCard()
-    const initialize = vi.spyOn(ctx.remote.models, 'initializeDefaultModel')
+  it.each([false, true])('never pairs a changed endpoint with the previous key during Apply (credential refused: %s)', async (refused) => {
+    const namespace = wireNamespaces()[0]!
+    const previous = 'fixture-gateway-key'
+    const replacement = 'fixture-replacement-key'
+    const target = 'https://replacement.example/anthropic'
+    const ref = 'DEEPSEEK_API_KEY'
+    const credentials = new Map([[ref, previous]])
+    const profile = { baseURL: 'https://base', apiKeyEnv: ref }
+    // Both writes publish invalidations before the RPC returns. A listener
+    // may resolve the model listing's endpoint and key at either boundary.
+    const observed: [string, string | undefined][] = []
+    const observe = (): void => { observed.push([profile.baseURL, credentials.get(profile.apiKeyEnv)]) }
+    const operations: ModelsOperations = {
+      ...operationsWith(scriptedFace().face),
+      writeSettings: (_ns, ops) => {
+        for (const op of ops) {
+          if (op.op === 'unset' || typeof op.value !== 'string') continue
+          if (op.path[0] === 'baseURL') profile.baseURL = op.value
+          if (op.path[0] === 'apiKeyEnv') profile.apiKeyEnv = op.value
+        }
+        observe()
+        return Promise.resolve({ kind: 'written', view: { ...namespace, user: profile, revision: 1 } })
+      },
+      storeCredential: (name, key) => {
+        if (refused) return Promise.resolve('credential store unavailable')
+        credentials.set(name, key)
+        observe()
+        return Promise.resolve(undefined)
+      },
+    }
+    const onClose = vi.fn()
+    render(<ProviderEditor {...DEEPSEEK_TARGET} namespace={namespace} settingsPath={[]} schema={settingsSchema}
+      operations={operations} t={t} readOnly={false} onClose={onClose} showAdvanced
+      credential={{ configured: true, source: 'file', masked: '••••••••', writable: true }} />)
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: target } })
+    fireEvent.change(replaceSavedKey(), { target: { value: replacement } })
+    fireEvent.click(screen.getByText(en.apply))
+    if (refused) await screen.findByText('credential store unavailable')
+    else await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    expect(observed).not.toContainEqual([target, previous])
+    expect(observed).not.toContainEqual(['https://base', replacement])
+    expect(credentials.get(ref)).toBe(previous)
+    if (refused) expect(observed).toEqual([])
+    else expect(observed).toEqual([['https://base', previous], [target, replacement]])
+  })
+
+  it('reserves references in other provider namespaces and ignores unrelated scalar settings', async () => {
+    const { face } = scriptedFace()
+    const views = wireNamespaces()
+    face.settings.describe.mockResolvedValue(remoteOk({
+      writable: true, hasDocument: true, namespaces: [{ ...views[0]!, ns: 'feature-switch', value: false }, ...views],
+    }))
+    await expect(operationsWith(face).checkCredentialTarget('llm-pi-ai', 0, 'DEEPSEEK_API_KEY'))
+      .resolves.toEqual({ kind: 'current', bound: true })
+    expect(face.credentials.describe).not.toHaveBeenCalled()
+  })
+
+  it('keeps both writes pending when the proposed credential cannot be checked', async () => {
+    const { face, mutate, set } = scriptedFace()
+    face.credentials.describe.mockResolvedValue(remoteFail('credential check failed', 'gateway/internal'))
+    render(<ProviderEditor {...DEEPSEEK_TARGET} namespace={wireNamespaces()[0]!} settingsPath={[]} schema={settingsSchema}
+      operations={operationsWith(face)} t={t} readOnly={false} onClose={vi.fn()} showAdvanced />)
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://next.example/anthropic' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-key' } })
+    fireEvent.click(screen.getByText(en.apply))
+    await screen.findByText('credential check failed')
+    expect(set).not.toHaveBeenCalled()
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['settings/rejected', false], ['settings/rejected', true], ['settings/conflict', false], ['gateway/internal', false],
+  ] as const)('cleans up a reset only on a definite refusal (%s, cleanup fails: %s)', async (code, cleanupFails) => {
+    const set = vi.fn((_ref: string, _key: string) => Promise.resolve(remoteOk(undefined)))
+    const unset = vi.fn(() => Promise.resolve(cleanupFails ? remoteFail('cleanup refused') : remoteOk(undefined)))
+    const mutate = vi.fn(() => Promise.resolve(remoteFail('profile refused', code)))
+    const { face } = scriptedFace({ set, unset, mutate })
+    const namespace = { ...wireNamespaces()[0]!, base: { baseURL: 'https://inherited.example/anthropic' } }
+    render(<ProviderEditor {...DEEPSEEK_TARGET} namespace={namespace} settingsPath={[]} schema={settingsSchema}
+      operations={operationsWith(face)} t={t} readOnly={false} onClose={vi.fn()} showAdvanced
+      credential={{ configured: true, source: 'file', masked: '••••••••', writable: true }} />)
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: '' } })
+    fireEvent.change(replaceSavedKey(), { target: { value: 'fixture-key' } })
+    fireEvent.click(screen.getByText(en.apply))
+    await screen.findByText(code === 'settings/conflict' ? en.conflict : /profile refused/)
+    const fresh = set.mock.calls[0]?.[0]
+    expect(fresh).toMatch(/^DSH_DEEPSEEK_OFFICIAL_API_KEY_[A-F0-9]{32}$/)
+    expect(mutate).toHaveBeenCalledExactlyOnceWith('llm-deepseek', [
+      { op: 'set', path: ['apiKeyEnv'], value: fresh },
+      { op: 'unset', path: ['baseURL'] },
+    ], 0)
+    if (code === 'gateway/internal') expect(unset).not.toHaveBeenCalled()
+    else expect(unset).toHaveBeenCalledExactlyOnceWith(fresh)
+    expect(screen.queryByText(/cleanup refused/) !== null).toBe(cleanupFails)
+  })
+
+  it('saves credentials without rewriting the provider profile', async () => {
+    const { mutate, set } = await mountDeepSeekCard()
     fireEvent.change(await screen.findByLabelText(en.keyInput), { target: { value: 'test-key' } })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(screen.queryByText(en.apply)).toBeNull() })
     expect(set).toHaveBeenCalledOnce()
-    expect(initialize).not.toHaveBeenCalled()
+    expect(mutate).not.toHaveBeenCalled()
   })
 
   it('reveals only the current key draft and masks it again on change', async () => {
@@ -1754,12 +1760,14 @@ describe('ModelsSection', () => {
     expect(await screen.findByText('••••••••')).toBeTruthy()
     expect(screen.queryByLabelText(en.keyInput)).toBeNull()
     // pi-ai carries Base URL too: the stored override shows as the value and
-    // the effective profile endpoint, ahead of the catalog's, as its placeholder.
+    // clearing it restores the catalog endpoint shown by the placeholder.
     fireEvent.click(screen.getByText(en.customized))
     const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
     expect(url.value).toBe('https://proxy')
-    expect(url.placeholder).toBe('https://proxy')
+    expect(url.placeholder).toBe('https://api.openai.com/v1')
+    expect(screen.queryByText(en.endpointCurrentKey)).toBeNull()
     fireEvent.change(url, { target: { value: 'https://proxy/v2' } })
+    expect(screen.getByText(en.endpointCurrentKey)).toBeTruthy()
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     // Only the edited field travels: apiKeyEnv and headers were already stored
@@ -1980,7 +1988,7 @@ describe('ModelsSection', () => {
     expect(mutate.mock.calls[0]).toEqual([
       'llm-pi-ai',
       [{ op: 'unset', path: ['providers', 'openai'] }],
-      undefined,
+      0,
     ])
   })
 
@@ -2478,12 +2486,13 @@ describe('ModelsSection', () => {
     await removeProviderProfile(
       operationsWith(face),
       controller,
-      { settingsNs: 'llm-plain', settingsPath: ['ghost-profile'] },
+      { settingsNs: 'llm-plain', settingsPath: ['ghost-profile'], revision: 0 },
+      en.conflict,
     )
     expect(mutate.mock.calls[0]).toEqual([
       'llm-plain',
       [{ op: 'unset', path: ['ghost-profile'] }],
-      undefined,
+      0,
     ])
   })
 
@@ -2495,7 +2504,8 @@ describe('ModelsSection', () => {
     const failure = await removeProviderProfile(
       operationsWith(face),
       controller,
-      { settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'] },
+      { settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'], revision: 0 },
+      en.conflict,
     )
     expect(failure).toBe('read-only')
     expect(controller.store.getSnapshot().rows).toBe(before)
@@ -2535,8 +2545,35 @@ describe('ModelsSection', () => {
     expect(mutate.mock.calls[0]).toEqual([
       'llm-pi-ai',
       [{ op: 'unset', path: ['providers', 'zombie'] }],
-      undefined,
+      0,
     ])
+  })
+
+  it.each(['stale', 'unreadable'])('leaves a managed key intact when its provider is %s', async (state) => {
+    const { face, controller, unset, mutate } = await mountSection()
+    const describe = state === 'stale' ? face.settings.describe : () => Promise.resolve(remoteFail('unavailable', 'gateway/internal'))
+    const operations = operationsWith({ ...face, settings: { ...face.settings, describe } })
+    const failure = await removeProviderProfile(operations, controller, {
+      settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'], revision: 1, credentialRef: 'OPENAI_API_KEY',
+    }, en.conflict)
+    expect(failure).toBe(state === 'stale' ? en.conflict : 'unavailable')
+    expect(unset).not.toHaveBeenCalled()
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('keeps a conventional key used by another provider when removing its original row', async () => {
+    const scripted = scriptedFace()
+    const settings = piAiNamespaceWith('zombie', { apiKeyEnv: 'OPENAI_API_KEY' })
+    scripted.face.settings.describe.mockResolvedValue(remoteOk({
+      writable: true, hasDocument: true,
+      namespaces: wireNamespaces().map(view => view.ns === settings.ns ? settings : view),
+    }))
+    const { mutate, unset } = await mountFace(scripted)
+    fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.removeProvider) }))
+    const dialog = screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) })
+    fireEvent.click(within(dialog).getByRole('button', { name: openaiCopy(en.deleteConfirm) }))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(unset).not.toHaveBeenCalled()
   })
 
   it('does not remove provider settings when its managed credential removal is refused', async () => {
@@ -2550,7 +2587,9 @@ describe('ModelsSection', () => {
         settingsNs: 'llm-pi-ai',
         settingsPath: ['providers', 'openai'],
         credentialRef: 'OPENAI_API_KEY',
+        revision: 0,
       },
+      en.conflict,
     )
     expect(failure).toBe('credential is read-only')
     expect(mutate).not.toHaveBeenCalled()
@@ -2850,6 +2889,7 @@ it.each([
   ['google', 'GOOGLE_API_KEY', { env: ['GEMINI_API_KEY'], oauth: false }, true],
   ['openai', 'TEAM_API_KEY', { env: ['OPENAI_API_KEY'], oauth: false }, false],
   ['acme', 'ACME_API_KEY', undefined, false],
+  ['openai', 'DSH_OPENAI_API_KEY_12345678123456781234567812345678', { env: ['OPENAI_API_KEY'], oauth: false }, false],
 ] as const)('clears %s through its saved reference and preserves the endpoint', async (provider, ref, nativeAuth, removesReference) => {
   const { face, unset, set, mutate } = scriptedFace()
   const namespace = piAiNamespaceWith(provider, { apiKeyEnv: ref, baseURL: 'https://gateway.example/v1' })
@@ -2957,18 +2997,28 @@ it.each(['retry', 'close'])('reports a completed deletion when settings fail, th
   expect(unset).toHaveBeenCalledExactlyOnceWith('GOOGLE_API_KEY')
 })
 
-it('clears the selected reference when refreshed metadata names a different credential', async () => {
-  const { face, unset, mutate } = scriptedFace()
+it.each(['clear', 'replace', 'unseen'])('refuses a stale credential edit (%s)', async (action) => {
+  const { face, unset, set, mutate } = scriptedFace()
   const props: ProviderEditorProps = {
     provider: 'openai', displayName: 'OpenAI', namespace: piAiNamespaceWith('openai', { apiKeyEnv: 'OLD_KEY' }),
     settingsPath: ['providers', 'openai'], schema: settingsSchema, operations: operationsWith(face),
     t, readOnly: false, onClose: vi.fn(), credential: { configured: true, source: 'file', writable: true, masked: '••••••••' },
   }
   const view = render(<ProviderEditor {...props} />)
-  fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
-  view.rerender(<ProviderEditor {...props} namespace={piAiNamespaceWith('openai', { apiKeyEnv: 'NEW_KEY' })} />)
+  if (action === 'clear') fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
+  else fireEvent.change(replaceSavedKey(), { target: { value: 'fixture-replacement' } })
+  const changed = piAiNamespaceWith('openai', { apiKeyEnv: 'NEW_KEY' })
+  if (action === 'unseen') {
+    face.settings.describe.mockResolvedValue(remoteOk({
+      writable: true, hasDocument: true, namespaces: [{ ...changed, revision: changed.revision + 1 }],
+    }))
+  } else {
+    view.rerender(<ProviderEditor {...props} namespace={changed} />)
+  }
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
-  await waitFor(() => { expect(unset).toHaveBeenCalledExactlyOnceWith('OLD_KEY') })
+  await screen.findByText(en.conflict)
+  expect(unset).not.toHaveBeenCalled()
+  expect(set).not.toHaveBeenCalled()
   expect(mutate).not.toHaveBeenCalled()
 })
 
@@ -3174,18 +3224,6 @@ it('keeps an inherited profile endpoint ahead of dynamic provider configuration'
   const input = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
   expect(input.placeholder).toBe('https://team.example/openai/v1')
   expect(input.getAttribute('aria-describedby')).toBeNull()
-})
-
-it('renders the localized account row as signed in without an edit action', async () => {
-  const scripted = scriptedFace({})
-  const { controller } = await mountFace(scripted)
-  const row = controller.store.getSnapshot().rows[0]!
-  await act(async () => { controller.store.update((state) => {
-    state.rows = [{ ...row, accountAvailable: true, entry: { ...row.entry, provider: 'deepseek-account' } }]
-  }) })
-  const item = screen.getByText(en.deepSeekAccount).closest('li')!
-  expect(within(item).getByText(en.accountSignedIn)).toBeTruthy()
-  expect(within(item).queryByText(en.edit)).toBeNull()
 })
 
 it.each([es, fr, de, ru, pt])('keeps capacity examples in translated validation messages parseable', (dictionary) => {

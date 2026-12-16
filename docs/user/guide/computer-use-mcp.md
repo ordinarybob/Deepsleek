@@ -2,9 +2,9 @@
 
 English | [中文](computer-use-mcp.zh.md)
 
-Apps such as Claude Code, Cursor, or VS Code can use DeepSeek Harness's built-in Computer Use MCP server (`@deepseek-ai/dsh-cua-mcp`). The client communicates with DSH over `stdio`, and when the model calls a tool, DSH runs the desktop action on your computer and returns the results.
+Apps such as Claude Code, Cursor, or VS Code can use Deepsleek's built-in Computer Use MCP server (`@deepseek-ai/dsh-cua-mcp`). The client communicates with DSH over `stdio`, and when the model calls a tool, DSH runs the desktop action on your computer and returns the results.
 
-If you already use computer use directly inside DSH, see [Computer use](./computer-use.md) instead. The third-party client examples below are provided for interoperability only and do not imply endorsement or support by DeepSeek.
+If you already use computer use directly inside DSH, see [Computer use](./computer-use.md) instead. These third-party client examples illustrate interoperability and do not imply endorsement or support by Deepsleek.
 
 ## Table of Contents
 
@@ -18,8 +18,8 @@ If you already use computer use directly inside DSH, see [Computer use](./comput
 <a id="install-the-dsh-command"></a>
 ## Install the `dsh` command
 
-1. Install the DSH Desktop app (or install the `dsh` npm CLI).
-2. If you use Desktop, open the app and select **Manage dsh Command…** from the **DeepSeek Harness** menu on macOS or the **Application** menu on Windows. Click **Install** and authenticate as an administrator if prompted.
+1. Install a [packaged build of Deepsleek Desktop](../../../apps/desktop/packaging/README.md). Deepsleek does not publish an npm CLI.
+2. Open the app and select **Manage dsh Command…** from the **DeepSeek Harness** menu on macOS or the **Application** menu on Windows. Click **Install** and authenticate as an administrator if prompted.
 
    ![Manage dsh Command in the macOS DeepSeek Harness menu and the Windows Application menu](computer-use-install-dsh.png)
 
@@ -32,7 +32,7 @@ If you already use computer use directly inside DSH, see [Computer use](./comput
 
 On macOS, follow [Enable computer use](./computer-use.md#enable-computer-use) to grant Accessibility and Screen Recording permissions. If you have already done so in DSH, you can skip this step.
 
-If you installed only the `dsh` npm CLI, run `dsh web` in a terminal first, follow the same steps on the page it opens, and close it afterwards. `dsh web` and the MCP server use the same helper, so you grant the permissions once.
+If you use a standalone `dsh` executable, run `dsh web` and grant permissions in the page that opens. The Web UI and MCP server use the same helper when launched from the same installation.
 
 <a id="connect-your-mcp-client"></a>
 ## Connect your MCP client

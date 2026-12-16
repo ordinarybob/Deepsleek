@@ -1,0 +1,5 @@
+# Electron receives the authenticated session over IPC. A browser login URL
+# would disclose a separate loopback credential in the Desktop output.
+- id: web-runtime
+  config:
+    printUrl: false

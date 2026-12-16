@@ -1,17 +1,12 @@
 # Pack the vendored framework sequence: the nine rescoped Cordis packages under
 # vendor/, each on its own version line. This sequence releases independently of
 # dsh and of the native packages.
-#
-# Pack runs without credentials on every pull request and master push.
-# Publication is a manual workflow_dispatch of release-vendor-publish.yml from a
-# vendor-* tag; a vendor release can carry several versions, so each package has
-# its own tag.
 name: Release (vendor)
 
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +19,6 @@ concurrency:
 
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
-  DSH_TELEMETRY_DISABLED: '1'
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
@@ -34,9 +28,9 @@ jobs:
     # Persistent runners accept only trusted, credential-free rehearsals.
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
-        && github.repository == 'deepseek-harness/deepseek-harness'
+        && github.repository == 'ordinarybob/Deepsleek'
         && github.actor != 'dependabot[bot]'
-        && ((github.event_name == 'push' && github.ref == 'refs/heads/master')
+        && ((github.event_name == 'push' && github.ref == 'refs/heads/main')
           || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && github.event.pull_request.head.repo.fork == false
@@ -93,8 +87,6 @@ jobs:
       - name: Build
         run: ${{ github.event_name == 'pull_request' && 'pnpm exec tsx scripts/compile-referenced-projects.ts host-libraries' || 'pnpm run build:lib:host' }}
 
-      # Concurrency bounds pnpm's scheduler; the recorded publish order, not the
-      # packing order, drives publication.
       - name: Pack release tarballs
         run: pnpm run release:pack --family vendor --out dist/npm-vendor --concurrency 8
 

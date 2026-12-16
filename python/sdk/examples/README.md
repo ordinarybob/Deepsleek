@@ -6,9 +6,10 @@ Runnable Python SDK examples over the sole application launcher, `dsh`. The Pyth
 
 ## Run the minimal agent
 
-Install `deepseek-harness-sdk`, export a model credential, then supply an isolated Harness home and workspace:
+[Install the SDK and matching runtime](../README.md), set both variables for a trusted Messages-compatible endpoint and pass an isolated Harness home and workspace. Replace the example URL and key with your own values.
 
 ```sh
+export DEEPSEEK_BASE_URL=https://gateway.example/anthropic
 export DEEPSEEK_API_KEY=sk-your-key-here
 python python/sdk/examples/minimal.py \
   --dsh-home /absolute/path/to/example-dsh-home \
@@ -17,7 +18,7 @@ python python/sdk/examples/minimal.py \
   "Inspect the repository and fix the failing tests."
 ```
 
-Set `DEEPSEEK_BASE_URL` for a compatible proxy, `DSH_MODEL` for the script's default model, or `DSH_SYSTEM_PROMPT` for the deployment persona. `--model` is the single runtime model selection; no matching environment variable is required. `--profile` can select another SDK-serving profile. The selected home stores the generated `sdk-minimal` profile and uncompressed JSONL session logs under `sessions/`; the script never reads `~/.dsh` implicitly.
+`DSH_MODEL` supplies the script's default model. `--model` overrides it. Set `DSH_SYSTEM_PROMPT` for the deployment persona or use `--profile` to select another SDK-serving profile. The selected home stores the generated `sdk-minimal` profile and uncompressed JSONL logs under `sessions/`. The script never reads `~/.dsh` implicitly.
 
 The shipped [`@deepseek-ai/dsh-sdk-minimal` bundle](../../../packages/bundle/sdk-minimal/README.md) is the complete explicit Cordis tree for this mode. It exposes exactly:
 

@@ -4,9 +4,9 @@ English | [中文](otel.zh.md)
 
 The [OTel plugin](../../packages/telemetry/otel/README.md) registers `ctx.otel`, a shared factory for independent ordinary-event and Session-log channels and the owner of cached execution-environment snapshots. It owns transport, SDK batching, and local shell/sandbox probe caches. Business consumers inject the service, supply explicit transport/resource/scope options, and own each returned channel's shutdown.
 
-UI feedback reaches the Session feedback services through their existing Remote APIs. Feedback recording authorizes the Session adapter's canonical-prefix capture and redaction before it reports through an OTel channel. Ordinary product consumers submit selected fields through the product adapter. The shared service has no automatic identity or capture policy: snapshot calls read local facts and start only their own bounded probes, while channels never share queues or requests.
+Deepsleek leaves this plugin unloaded. A custom deployment chooses which events to send, how to authorize and redact them, and the destination. Execution environment snapshots read local facts and run only bounded local probes.
 
-The [product adapter](../../packages/host/product-telemetry-otel/README.md) and [Session adapter](../../packages/session/session-telemetry-otel/README.md) retain their deployment configuration and disposal deadlines. Consumers must not reuse a channel after shutdown. Mounting only the OTel service allocates no provider, transport, or probe.
+Each channel owns a separate queue and requests. Its caller must close it on unload and stop using it after shutdown. Mounting the OTel service alone allocates no provider, transport, or probe.
 
 ## Execution environment snapshots
 

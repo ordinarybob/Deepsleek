@@ -141,7 +141,7 @@ describe('present', () => {
   it('rejects missing, non-file, empty, and excessive inputs', async () => {
     const { root, owner, execute } = await setup()
     await writeFile(join(root, 'large'), 'four')
-    await symlink(tmpdir(), join(root, 'outside'))
+    await symlink(tmpdir(), join(root, 'outside'), process.platform === 'win32' ? 'junction' : 'dir')
     const invalidArgs = { name: 'ToolArgsError', code: 'INVALID_ARGS' }
     const notRegular = { name: 'FsError', code: 'FS_NOT_REGULAR_FILE' }
     for (const [files, info] of [

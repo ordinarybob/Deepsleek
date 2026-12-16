@@ -53,9 +53,13 @@ const windowsUnsupportedPackages = process.platform === 'win32'
 
 const windowsUnsupportedTests = process.platform === 'win32'
   ? [
-      ...windowsUnsupportedPackages.map(path => path === 'packages/experimental/exec-host-ssh'
-        ? `${path}/tests/**/!(windows-launch|runtime-platform|node-runtime).spec.ts`
-        : `${path}/tests/**/*.spec.ts`),
+      ...windowsUnsupportedPackages.map((path) => {
+        if (path === 'packages/experimental/exec-host-ssh') return `${path}/tests/**/!(windows-launch|runtime-platform|node-runtime).spec.ts`
+        // Exercise the interactive PowerShell history boundary on native Windows.
+        if (path === 'packages/terminal/terminal-bash') return `${path}/tests/**/!(pwsh-history|index|config).spec.ts`
+        if (path === 'packages/sandbox/sandbox-local') return `${path}/tests/**/!(acl-grants).spec.ts`
+        return `${path}/tests/**/*.spec.ts`
+      }),
       'packages/subprocess/subprocess/tests/**/*.spec.ts',
       'packages/subprocess/subprocess-local/tests/local.spec.ts',
       'packages/subprocess/subprocess-local/tests/process-inspector.spec.ts',
@@ -225,7 +229,6 @@ const claudeCodeTestingAliases = {
 // only in built `lib/` output. On a clean checkout Vite resolves that import while transforming the
 // entry, before `vi.mock` can answer it, so the jsdom assembly suites need a resolvable stand-in.
 const liveshareRemoteBuild = fileURLToPath(new URL('./packages/experimental/liveshare/lib/typert.remote-client.js', import.meta.url))
-const chatImportRemoteBuild = fileURLToPath(new URL('./packages/account/deepseek-chat-import/lib/typert.remote-client.js', import.meta.url))
 const autoResumeRemoteBuild = fileURLToPath(new URL('./packages/experimental/session-auto-resume/lib/typert.remote-client.js', import.meta.url))
 const hmrRemoteBuild = fileURLToPath(new URL('./packages/client/hmr/lib/typert.remote-client.js', import.meta.url))
 const connectorsRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-connectors/lib/typert.remote-client.js', import.meta.url))
@@ -240,9 +243,6 @@ const generatedRemoteAliases = {
   },
   ...existsSync(liveshareRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-experimental-liveshare/remote': fileURLToPath(new URL('./packages/experimental/liveshare/tests/generated-remote-stub.ts', import.meta.url)),
-  },
-  ...existsSync(chatImportRemoteBuild) ? {} : {
-    '@deepseek-ai/dsh-deepseek-chat-import/remote': fileURLToPath(new URL('./packages/account/deepseek-chat-import/tests/generated-remote-stub.ts', import.meta.url)),
   },
   ...existsSync(connectorsRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-client-ui-connectors/remote': fileURLToPath(new URL('./packages/experimental/client-ui-connectors/tests/generated-remote-stub.ts', import.meta.url)),
@@ -486,7 +486,7 @@ export default defineConfig({
         'packages/client/ui-workspace/src/client/index.ts',
         'packages/test-support/client-runtime/src/translate.ts',
         'packages/client/ui-primitives/src/client/JsonTree.tsx',
-        'packages/client/ui-settings-models/src/client/DeepSeekOnboardingDialog.tsx',
+        'packages/client/ui-settings-models/src/client/ModelsOnboardingDialog.tsx',
         'packages/client/ui-settings-models/src/client/welcome-store.ts',
         'packages/extensions/{cordis-client-runner,cordis-host-runner,tool-cordis,ui-cordis}/src/**/*.{ts,tsx}',
         // Typert correctness is checked by its uninstrumented suites,

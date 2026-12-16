@@ -65,6 +65,7 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
+import { catalogProvider, endpointBase } from './catalog.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
@@ -152,19 +153,37 @@ export interface PiAiAuthInjection {
   authContext: AuthContext
 }
 
+/** Keep prompts and provider-specific credentials on the selected HTTP endpoint. */
+const inferenceFetch: typeof globalThis.fetch = (input, init) => globalThis.fetch(input, { ...init, redirect: 'error' })
+
 /** Copy profile stream knobs into pi-ai's common option vocabulary. */
 function profileOptions(
   profile: ResolvedPiAiProviderProfile,
+  api: Api,
   reasoning: ModelThinkingLevel | undefined,
   apiKey: string | undefined,
 ): SimpleStreamOptions {
   const enabledReasoning: ThinkingLevel | undefined = reasoning === 'off' ? undefined : reasoning
+  let { transport, cacheRetention } = profile
+  if (api === 'openai-codex-responses' && profile.baseURL !== undefined
+    && endpointBase(profile.baseURL) !== endpointBase(catalogProvider(profile.provider)?.baseUrl ?? '')) {
+    // pi-ai 1.9 indexes Codex sockets by session and account, without the URL. Use HTTP for
+    // alternate endpoints or a fresh connection when the user explicitly chose WebSocket.
+    if (transport === 'websocket' || transport === 'websocket-cached') cacheRetention = 'none'
+    else transport = 'sse'
+  }
   return {
     ...apiKey === undefined ? {} : { apiKey },
+    // Bedrock uses the AWS SDK's own HTTP handler and rejects a fetch override.
+    ...api === 'bedrock-converse-stream' ? {} : { fetch: inferenceFetch },
+    // Both Azure APIs consult the environment before model.baseUrl. Pin the profile locally.
+    ...profile.provider === 'azure' && profile.baseURL !== undefined
+      ? { env: { AZURE_OPENAI_BASE_URL: profile.baseURL } }
+      : {},
     ...enabledReasoning === undefined ? {} : { reasoning: enabledReasoning },
     ...profile.thinkingBudgets === undefined ? {} : { thinkingBudgets: profile.thinkingBudgets },
-    ...profile.cacheRetention === undefined ? {} : { cacheRetention: profile.cacheRetention },
-    ...profile.transport === undefined ? {} : { transport: profile.transport },
+    ...cacheRetention === undefined ? {} : { cacheRetention },
+    ...transport === undefined ? {} : { transport },
     ...profile.timeoutMs === undefined ? {} : { timeoutMs: profile.timeoutMs },
     ...profile.websocketConnectTimeoutMs === undefined ? {} : { websocketConnectTimeoutMs: profile.websocketConnectTimeoutMs },
     // The agent recovery layer owns visible attempts; one adapter call is one SDK attempt.
@@ -519,7 +538,7 @@ export class PiAiAdapter extends LlmAdapter {
       // resends ends on the response to the request it sent last.
       let lastResponse: ProviderResponse | undefined
       const events = snapshot.models.streamSimple(model, context, {
-        ...profileOptions(profile, reasoning, apiKey),
+        ...profileOptions(profile, model.api, reasoning, apiKey),
         onResponse: (response) => { lastResponse = response },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },

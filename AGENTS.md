@@ -1,6 +1,6 @@
 # AGENTS.md
 
-DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
+Deepsleek is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
 
 ## Coding standards
 
@@ -44,7 +44,7 @@ pnpm run build          # build:artifacts + build:check concurrently (or run sep
 pnpm run hygiene        # publint + workspace/package/dependency + NodeNext consumer checks
 pnpm run test:docs      # quick doc gates (full doc + website build: pnpm run doc-sync)
 pnpm run dev:web | dev:desktop  # build:artifacts then launch (start:* skips build; make web|dev-web|desktop|dev-desktop|build)
-pnpm dsh --profile headless "task"  # run from source (needs DEEPSEEK_API_KEY)
+pnpm dsh --profile headless "task"  # run from source (needs DEEPSEEK_API_KEY and DEEPSEEK_BASE_URL)
 ```
 
 Full script and test-tier inventories live in [`package.json`](package.json), [development.md](docs/development.md), and [testing.md](docs/testing.md). Run `pnpm run check:windows-wine` only when diagnosing a known Windows failure (needs wine; CI owns this signal).
@@ -67,7 +67,7 @@ Before pushing, follow [dsh-pre-push-checks](.agents/skills/dsh-pre-push-checks/
 
 Windows packaging/signing: [required reading](apps/desktop/windows-signing/README.md).
 
-Never commit credentials. Real-API tests and demos read `DEEPSEEK_API_KEY` and optional `DEEPSEEK_BASE_URL` from the environment or root `.env` ([key policy](docs/testing.md)). In `cordis.yml`, use `!!js` (never `!js`) per [loader configuration](docs/cordis-primer.md#loader-configuration).
+Never commit credentials. Export `DEEPSEEK_API_KEY` and `DEEPSEEK_BASE_URL` in the shell before running [live tests](docs/testing.md) or demos. Keep the endpoint out of the repository’s `.env` because the CLI rejects it there even when the shell supplies a value. In `cordis.yml`, use `!!js` (never `!js`) per [loader configuration](docs/cordis-primer.md#loader-configuration).
 
 ## Conventions
 

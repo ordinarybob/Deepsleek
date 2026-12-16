@@ -43,9 +43,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'desktopFiles/canOpen': 'reader-global-read', // the page asks whether a path can be opened
   'models/catalog': 'reader-global-read', // the page reads the model catalog
   'pluginEvents/follow': 'reader-global-read', // the page follows the plugin graph; the Host sends a non-owner schema defaults, never configured values
-  'productAnalytics/enabled': 'reader-global-read', // the page asks whether this host accepts analytics
-  'productAnalytics/report': 'reader-global-read', // the page reports its own product events
-  'productAnalytics/watchPolicy': 'reader-global-read', // the page follows the analytics policy
   'speech/cancelPreparation': 'reader-global-read', // the page cancels its recognizer preparation
   'speech/catalog': 'reader-global-read', // the page reads recorder providers and limits
   'speech/follow': 'reader-global-read', // the page follows recognizer readiness
@@ -103,24 +100,11 @@ export const VIEWER_ENDPOINT_CLASSES = {
   // No reader role names these, so the conservative class is owner-only. A share's method policy
   // decides whether one installed plugin's method reaches its viewers; this table only decides what
   // the core share roles grant.
-  'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getState': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getNotificationContent': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getNotifications': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/reportNotificationEvent': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
   'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
   'userQuestions/holdTimeout': 'owner-only', // only owners can disable expiry
-  'account/startSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/watch': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
   'session/create': 'owner-only', // owner creates a Session
-  'models/initializeDefaultModel': 'owner-only', // owner initializes the deployment default model
   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
   'session/search': 'owner-only', // owner searches across Sessions
   'session/selectModel': 'owner-only', // owner selects a Session model
@@ -236,10 +220,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'dynamicCordisRunner/stopFromPanel': 'owner-only', // owner dynamic plugin runner
   'dynamicCordisRunner/syncInspectManifest': 'owner-only', // owner dynamic plugin runner
   'dynamicCordisRunner/undefineFromPanel': 'owner-only', // owner dynamic plugin runner
-  'sessionFeedback/record': 'owner-only', // owner command feedback
-  'messageFeedback/delete': 'owner-only', // owner message feedback
-  'messageFeedback/list': 'owner-only', // owner message feedback
-  'messageFeedback/put': 'owner-only', // owner message feedback
   'pluginInventory/list': 'owner-only', // owner plugin inventory
   'mcpManager/probe': 'owner-only', // owner MCP server management
   'mcpManager/restart': 'owner-only', // owner MCP server management
@@ -248,6 +228,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'permissionPresets/set': 'owner-only', // owner switches the sandbox and approval preset; a viewer may not call it at any tier
   'llm/discoverModels': 'owner-only', // owner discovers models
   'web/listProviders': 'owner-only', // owner web search and fetch settings
+  'web/providers': 'owner-only', // owner web search and fetch settings
   'agentPresets/composed': 'owner-only', // owner agent presets
   'agentPresets/list': 'owner-only', // owner agent presets
   'agentPresets/read': 'owner-only', // owner agent presets

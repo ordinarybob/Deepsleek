@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
+import { ModelListingCache } from '@deepseek-ai/dsh-llm-deepseek'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import * as ApiKey from '../src/index.ts'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
@@ -40,6 +41,7 @@ const listing = (...rows: object[]) => () => new Response(JSON.stringify({ objec
 
 async function host(key: string | undefined = 'fixture-api-key') {
   vi.stubEnv('DEEPSEEK_API_KEY', key)
+  vi.stubEnv('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/anthropic')
   const diagnostics = vi.spyOn(console, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const ctx = new Context()
@@ -48,6 +50,45 @@ async function host(key: string | undefined = 'fixture-api-key') {
   return { ctx, diagnostics, warn }
 }
 const ids = async (ctx: Context) => (await ctx.llm.listModels('deepseek-official')).map(model => model.id)
+
+it('discovers the built-in catalog without using the API key when no endpoint is set', async () => {
+  const { ctx } = await host()
+  vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'))
+  await ctx.plugin(DeepSeekAuth)
+  const live = await liveConfig(ctx, ApiKey, {})
+  const directory = () => ctx.llm.listConfigurableProviders()[0]
+  expect(directory()?.baseURLEnv).toEqual(['DEEPSEEK_BASE_URL'])
+  expect(directory()?.error).toContain('no endpoint configured')
+  expect(directory()).not.toHaveProperty('defaultBaseURL')
+  expect(await ids(ctx)).toEqual(BUILT_IN)
+  await live.update({ baseURL: 'https://gateway.example/anthropic' })
+  expect(directory()).not.toHaveProperty('error')
+  await live.replace({})
+  expect(directory()?.error).toContain('DEEPSEEK_BASE_URL')
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('withholds the key when the endpoint is removed before a pending listing reads its credential', async () => {
+  const { ctx } = await host()
+  vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
+  const requests = officialListing(listing(FLASH))
+  await ctx.plugin(DeepSeekAuth)
+  const live = await liveConfig(ctx, ApiKey, { baseURL: 'https://api.deepseek.com/anthropic' })
+  // The caller has selected the old listing URL. Let the Loader remove it before the cache asks for a key.
+  const lookup = vi.spyOn(ModelListingCache.prototype, 'view')
+  lookup.mockImplementationOnce(async function (this: ModelListingCache, ...args) {
+    lookup.mockRestore()
+    await live.replace({})
+    return this.view(...args)
+  })
+  expect(await ids(ctx)).toEqual([])
+  await expect(ctx.deepseekAuth.authorize({
+    consumer: 'catalog-test', accepts: ['api-key'], destination: { url: LISTING_URL },
+  })).resolves.toBeUndefined()
+  expect(await ids(ctx)).toEqual(BUILT_IN)
+  expect(requests).toEqual([])
+})
 
 it('follows the official listing while the catalog is the built-in one', async () => {
   const requests = officialListing(listing(FLASH, { ...PRO, id: 'deepseek-v5', ...requires('0.0.1') }, PRO))
@@ -188,10 +229,10 @@ it('keeps following the listing across an update the adapter rejects', async () 
   expect(requests).toHaveLength(1)
 })
 
-it.each([undefined, null])('notifies an idle client when a badge is replaced and cleared with %s', async (clear) => {
+it.each([undefined, null])('refreshes badges on the next catalog access and stays idle between reads (clear with %s)', async (clear) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   let badge: { text: string; tone: string } | null | undefined = { text: 'New', tone: 'info' }
-  officialListing(() => listing({ ...FLASH, client_metadata: { 'deepseek-harness': { badge } } })())
+  const requests = officialListing(() => listing({ ...FLASH, client_metadata: { 'deepseek-harness': { badge } } })())
   const { ctx } = await host()
   await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(ApiKey, {})
@@ -199,12 +240,21 @@ it.each([undefined, null])('notifies an idle client when a badge is replaced and
   ctx.on('llm/models-updated', changed)
   expect((await ctx.llm.listModels('deepseek-official'))[0]?.badge?.text).toBe('New')
   badge = { text: 'Updated', tone: 'success' }
-  await vi.advanceTimersByTimeAsync(600_000)
+  await vi.advanceTimersByTimeAsync(1_800_000)
+  expect(requests).toHaveLength(1)
+  expect(changed).toHaveBeenCalledTimes(1)
+  await ctx.llm.listModels('deepseek-official')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(requests).toHaveLength(2)
   expect(changed).toHaveBeenCalledTimes(2)
   expect(changed).toHaveBeenLastCalledWith('deepseek-official')
   expect((await ctx.llm.listModels('deepseek-official'))[0]?.badge).toEqual(badge)
   badge = clear
   await vi.advanceTimersByTimeAsync(600_000)
+  expect(requests).toHaveLength(2)
+  await ctx.llm.listModels('deepseek-official')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(requests).toHaveLength(3)
   expect(changed).toHaveBeenCalledTimes(3)
   expect((await ctx.llm.listModels('deepseek-official'))[0]).not.toHaveProperty('badge')
 })

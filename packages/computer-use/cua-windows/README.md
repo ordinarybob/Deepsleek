@@ -16,7 +16,7 @@ Discover Windows applications, obtain consent, then inspect and operate their wi
 - [Setup and configuration](#setup)
 - [Interface semantics](#interface-semantics)
 - [Interaction rules](#interaction-rules)
-- [npm release and recovery](#npm-release)
+- [Signed helper packaging](#npm-release)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 
@@ -101,13 +101,13 @@ In the Computer Use plugin details, **Allow requests to use the system mouse and
 `win.toggleMouse(button, direction)` sends one mouse button event at the current pointer. `down` selects the route: `useSystemInput: true` requires the foreground window under the pointer, while omitted or false posts window messages. `up` follows the press route, releasing a held system button without switching focus or moving the pointer, through the original Window object.
 
 <a id="npm-release"></a>
-## npm release and recovery
+## Signed helper packaging
 
-For npm releases, the Windows packaging runner signs the helper with Authenticode and verifies the release certificate and timestamp. Before running any npm command, the publisher requires exactly one `@deepseek-ai/dsh-cua-windows` package in `publish-order.txt`. It checks the packaged manifest’s commit against the release checkout, requires Authenticode signing status and verifies the `native/bin/win-x64` files against the manifest. Other native directories are rejected.
+Run [Package signed helpers and npm tarballs](../../../.github/workflows/release-package.yml) manually on a matching `dsh-v<version>` tag or on `main` with `skip-tag-check` selected. The Windows runner signs the helper with Authenticode and verifies the certificate and timestamp. The [standalone Windows workflow](../../../.github/workflows/cua-helper-package-windows.yml) produces an unsigned ZIP when run directly.
 
-In **Release publish (dsh)**, leave `cua_windows_run_id` empty to search the last 14 days for a signed win-x64 ZIP from the same commit and .NET SDK version. A match skips dependency installation, compilation and signing. A miss builds a new ZIP. To require a specific ZIP, enter the original producer run ID from the pack summary. An unavailable or incompatible selection stops the release. Manual helper builds and internal releases produce unsigned ZIPs and cannot supply this input.
+Leave `cua_windows_run_id` empty to search the previous 14 days for a signed win-x64 ZIP from the same commit and .NET SDK version. A match skips compilation and signing. Otherwise the runner builds a new ZIP. To require a specific ZIP, enter its original producer run ID from the packaging summary. An unavailable or incompatible selection stops the run.
 
-After a partial npm publication, rerun only **Publish to npm** with the original `dsh-npm-tarballs` (retained for 7 days). If repacking is unavoidable, specify both original producer IDs, `cua_windows_run_id` and `cua_macos_run_id`. Signing again changes the timestamp and the package hash. Stop if the original artifacts are unavailable or a published version has different bytes.
+The [tarball verifier](../../../scripts/cua-helper/verify-tarball.ts) requires one Windows and one macOS helper package in `publish-order.txt`. It checks the Windows manifest's commit and signing status, verifies the files under `native/bin/win-x64` and rejects other native directories. The workflow verifies installation and retains `dsh-npm-tarballs` for seven days without publishing to a registry. To repack the same signed helpers, supply the original `cua_windows_run_id` and `cua_macos_run_id`. Signing again changes the timestamp and package hash.
 
 <a id="model-experience"></a>
 ## Model Experience

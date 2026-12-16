@@ -2,9 +2,9 @@
 
 [English](computer-use-mcp.md) | 中文
 
-Claude Code、Cursor、VS Code 等应用可以借助 DeepSeek Harness（DSH）内置的自动电脑操作 MCP 服务器（`@deepseek-ai/dsh-cua-mcp`）获得桌面操作能力。客户端通过 `stdio` 与服务器通信，模型发起工具调用后，由 DSH 在本机执行操作并返回结果。
+Claude Code、Cursor、VS Code 等应用可以借助 Deepsleek（DSH）内置的自动电脑操作 MCP 服务器（`@deepseek-ai/dsh-cua-mcp`）获得桌面操作能力。客户端通过 `stdio` 与服务器通信，模型发起工具调用后，由 DSH 在本机执行操作并返回结果。
 
-如果你直接在 DSH 中使用自动电脑操作，请参阅[自动电脑操作](./computer-use.zh.md)。下方第三方客户端配置仅作为互操作示例，不代表 DeepSeek 的背书或支持。
+如果你直接在 DSH 中使用自动电脑操作，请参阅[自动电脑操作](./computer-use.zh.md)。下方第三方客户端配置仅作为互操作示例，不代表 Deepsleek 的背书或支持。
 
 ## 目录
 
@@ -18,8 +18,8 @@ Claude Code、Cursor、VS Code 等应用可以借助 DeepSeek Harness（DSH）�
 <a id="install-the-dsh-command"></a>
 ## 安装 `dsh` 命令
 
-1. 安装 DSH 桌面端（或通过 npm 安装 `dsh` 命令行工具）。
-2. 如果使用桌面端，打开应用并在 macOS 的 **DeepSeek Harness** 菜单或 Windows 的**应用**菜单中选择**管理 dsh 命令…**。点击**安装**，如需管理员认证，请按提示完成。
+1. 安装[打包好的 Deepsleek 桌面端](../../../apps/desktop/packaging/README.zh.md)。Deepsleek 不通过 npm 发布命令行工具。
+2. 打开应用并在 macOS 的 **DeepSeek Harness** 菜单或 Windows 的**应用**菜单中选择**管理 dsh 命令…**。点击**安装**，如需管理员认证，请按提示完成。
 
    ![macOS 的“DeepSeek Harness”菜单和 Windows 的“应用”菜单中的“管理 dsh 命令”](computer-use-install-dsh.zh.png)
 
@@ -32,7 +32,7 @@ Claude Code、Cursor、VS Code 等应用可以借助 DeepSeek Harness（DSH）�
 
 在 macOS 上，请参考[开启自动电脑操作](./computer-use.zh.md#enable-computer-use)中的说明完成辅助功能和屏幕录制授权；若此前已在 DSH 中授权，无需重复操作。
 
-如果只通过 npm 安装了 `dsh` 命令行工具，请先在终端运行 `dsh web`，在打开的页面中按上述说明完成授权，之后可以关闭它。`dsh web` 与 MCP 服务器使用同一个辅助程序，授权一次即可。
+如果使用独立的 `dsh` 可执行文件，请在终端运行 `dsh web`，在打开的页面中按上述说明完成授权。从同一安装目录启动的 Web UI 与 MCP 服务器使用同一个辅助程序。
 
 <a id="connect-your-mcp-client"></a>
 ## 接入 MCP 客户端

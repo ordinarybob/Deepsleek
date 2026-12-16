@@ -42,7 +42,7 @@ profile 目录包含一个 `package.json`（记录树外插件依赖，以及 pr
 
 ## 可选覆盖层
 
-`config/examples/` 交付 GitHub 评审 webhook、记忆 MCP 服务器、Web profile 中的[跨 Session 消息](../../docs/user/session-control.zh.md)与运行时 Cordis 工具的可选覆盖层。它们绝不属于默认 profile；设置与安全说明由[用户指南](../../docs/user/guide/index.zh.md)和[开发实战指南](../../docs/user/develop/practice/index.zh.md)负责。
+源码中的 `config/examples/` 提供[记忆 MCP 服务器](../../docs/user/guide/mcp-memory.zh.md)、Web profile 中的[跨 Session 消息](../../docs/user/session-control.zh.md)、团队模式和编程式工具调用的可选覆盖层。[GitHub 评审 webhook](../../docs/user/guide/github-review.zh.md) 示例位于可选的 `@deepseek-ai/dsh-webhook-github` 包中。设置和安全说明见[用户指南](../../docs/user/guide/index.zh.md)和[开发实战指南](../../docs/user/develop/practice/index.zh.md)。
 
 ## 安装包内容
 

@@ -1,11 +1,15 @@
-# DeepSeek Harness Python SDK
+# Deepsleek Python SDK
 
 [English](README.md) | 中文
 
-用于通过 stdio 上按行分隔的 JSON-RPC 驱动 DeepSeek Harness 的 Python 子进程 SDK。安装 `deepseek-harness-sdk` 时，会同时安装当前平台上版本完全相同的 `deepseek-harness-runtime-bin` wheel 包。
+用于通过 stdio 上按行分隔的 JSON-RPC 驱动 Deepsleek 的 Python 子进程 SDK。Deepsleek 不发布 PyPI 包：请在仓库源码中为当前平台构建运行时，再安装 `deepseek-harness-sdk` 及与之匹配的 `deepseek-harness-runtime-bin`。其他目标平台与 wheel 构建见 [Python 贡献者工作流](../development.zh.md)。
 
 ```sh
-python -m pip install deepseek-harness-sdk
+git clone https://github.com/ordinarybob/Deepsleek.git
+cd Deepsleek
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 ## 可选 Office 操作
@@ -30,7 +34,9 @@ preview = render_images("report.docx", "report-preview", pages=[1])
 
 Python SDK 没有独立的应用入口。它以 `--profile sdk` 启动内置的 `dsh` CLI（命令行界面）；所选 profile 负责 JSON-RPC 服务器、agent（智能体）组合、凭据、持久化、工具和关闭流程。传入 `profile="sdk-preset"` 可让 Agent 按 Web 应用的 agent preset 组合；preset 的选择和 patch 写法见 [SDK preset bundle](../../packages/bundle/sdk-preset/README.zh.md)。
 
-每次启动都必须显式指定 Harness home。请传入 `dsh_home`，或在子进程环境中提供非空的 `DSH_HOME`。SDK 刻意不会发现 `~/.dsh`。
+每次启动都必须显式指定 Harness home。请传入 `dsh_home`，或在子进程环境中提供非空的 `DSH_HOME`。SDK 不会自动使用 `~/.dsh`。
+
+在全新的 home 中使用 `deepseek-official` 路由时，请在启动 Python 前将 `DEEPSEEK_BASE_URL` 设为自己的 Messages 兼容端点，并将 `DEEPSEEK_API_KEY` 设为相应凭据。也可以向 `DeepSeekHarness` 传入 `base_url` 与 `api_key`。只提供密钥不会选定端点。
 
 ```py
 from deepseek_harness import DeepSeekHarness
@@ -135,7 +141,7 @@ with DeepSeekHarness(
 
 `provider` 选择指定 Cordis 组合所注册的提供方路由；`model` 是该适配器解析出的模型 ID。`reasoning_effort` 是该确切路由可选的非空适配器自有标识符；省略时保留模型自身的默认值。`max_tokens` 是一个可选的正整数，用于限制根 agent 及其进程内后代在每次请求中输出的 token 数量；省略该参数时，由提供方的默认行为决定输出上限。缺少适配器、模型不可用或推理强度不受支持时，初始化会在提示词运行前拒绝。压缩（compaction）摘要继续使用压缩插件单独配置的上限。内置默认组合注册 `deepseek-official`。自定义组合可以挂载 `llm-pi-ai`，在其中配置各提供方专属的凭据和端点，并选择 pi-ai 已安装 catalog 中存在的任意提供方／模型组合。
 
-随附的 `sdk-minimal` profile 是独立显式配置树，而不是 `dsh-base` 上的 overlay。使用 `profile="sdk-minimal"` 选择它；普通 `model` 参数是唯一运行时模型选择，也适用于不在适配器建议目录中的模型 ID。它提供按平台选择的持久 shell、`read_image`、本地执行、JSONL 会话和自动压缩。文本文件工具、设置、托管凭据、遥测、Web 工具与完整默认工具清单仍由独立的完整 `sdk` 与 `web` profile 提供。`sdk-minimal` profile 将不支持的斜杠输入保留在普通提示词路径上。
+使用 `profile="sdk-minimal"` 选择独立 profile。它提供按平台选择的持久 shell、`read_image`、本地执行、JSONL 会话和自动压缩。`model` 参数选择运行时模型，也可指定适配器建议目录之外的 id。不支持的斜杠输入走普通提示词路径。如需文本文件工具、设置、托管凭据、Web 工具和完整的默认工具集，请选择 `sdk` profile。
 
 ## 原生用户问答
 

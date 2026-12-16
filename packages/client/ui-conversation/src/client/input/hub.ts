@@ -4,7 +4,6 @@
  * catalog subscription. Saved drafts enter the model before the first lookup
  * returns; Session-scope disposal releases the shell and its resources.
  */
-import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { PlanProjection } from '@deepseek-ai/dsh-plan-mode/types'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { Context } from '@deepseek-ai/cordis'
@@ -25,8 +24,7 @@ import type { ComposerBlocks } from '../contract/composer-blocks.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
 import type { PopupDismissFace } from './facade.ts'
 import { SessionInputShell } from './facade.ts'
-import { reportMessageSubmission } from './submission-analytics.ts'
-import { readConversationDraft } from '../stores.ts'
+import { readConversationDraft, writeConversationDraft } from '../stores.ts'
 
 /** Structural command face for per-session popup resolution. */
 interface CommandFace {
@@ -174,7 +172,7 @@ export class InputHub implements SessionInputResolver {
           ...typeof agentPreset === 'string' ? { agentPreset } : {},
         })
       },
-      messageSubmitted: (submission) => { reportMessageSubmission(this.rootCtx, submission) },
+      persistDraft: (draft) => { writeConversationDraft(binding.sessionId, draft) },
       inputTriggers: () => this.controller(actx),
       popup: () => this.popup(actx),
       inbox: session.projections.faceOf('inbox') as ObservableSnapshot<InboxState | undefined>,
@@ -233,6 +231,9 @@ export class InputHub implements SessionInputResolver {
       }, 'conversation.input: reference catalogs')
     })
     shell.setDraft(readConversationDraft(binding.sessionId))
+    // Save the restored draft at once, so the Session has its own draft record from now on
+    // (an older record is read only this once) and an empty draft is stored, not just absent.
+    shell.persistCurrentDraft()
     // A reload discarded the browser-owned attachments; say so instead of dropping them silently.
     if (takeUnloadMark(binding.sessionId)) shell.notify('error', this.t('attachments.unavailable'))
     return shell

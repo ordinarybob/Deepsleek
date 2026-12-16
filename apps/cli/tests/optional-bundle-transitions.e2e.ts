@@ -15,11 +15,13 @@ import { LlmAdapter, type ToolCallId, createUserMessage } from '@deepseek-ai/dsh
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import type {} from '@deepseek-ai/dsh-experimental-speech-to-text'
 import type {} from '@deepseek-ai/dsh-hmr'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-session-title-llm'
 import type {} from '@deepseek-ai/dsh-skill'
+import type {} from '@deepseek-ai/dsh-text-to-speech'
 import type {} from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -80,7 +82,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     const home = join(temporary, 'home')
     const values = {
       DSH_HOME: home, DSH_AGENTS_HOME: join(temporary, 'agents'), DSH_BUNDLED_SKILL_DIR: join(temporary, 'skills'),
-      DSH_TELEMETRY_DISABLED: '1', TMUX: '', TMUX_PANE: '',
+      TMUX: '', TMUX_PANE: '',
     }
     originalEnvironment = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
     Object.assign(process.env, values)
@@ -96,7 +98,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     const profile = app.loadProfileDirectory('bundle-test', directory, installAnchor)
     const profileContext: ProfileContext = {
       name: 'web', dir: directory, patchPath: profile.patchPath, installAnchor, cwd: workspace, home,
-      startedBundles: profile.layers.map(layer => layer.packageName), overlayPaths: [], telemetryDisabledEnv: '1',
+      startedBundles: profile.layers.map(layer => layer.packageName), overlayPaths: [],
     }
     const resolution = await app.createRuntimeResolution({ installAnchor, home, profile })
     const listeners = new Set<() => void>()
@@ -217,6 +219,24 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect((await ctx.skills.list({ cwd: workspace, scope: standard.agent })).some(skill => skill.name === 'dsh-badge')).toBe(false)
   })
 
+  it('offers only local recognition and leaves synthesis unconfigured when speech bundles are enabled', async () => {
+    const voice = '@deepseek-ai/dsh-experimental-voice-input-bundle'
+    const readAloud = '@deepseek-ai/dsh-read-aloud-bundle'
+    expect(ctx.get('speechToText')).toBeUndefined()
+    expect(ctx.get('textToSpeech')).toBeUndefined()
+    await select(voice, true)
+    await select(readAloud, true)
+    expect(ctx.get('speechToText')?.snapshot()).toMatchObject({
+      providers: [{ id: 'sensevoice-local', location: 'host-local' }],
+      selection: { mode: 'auto', providerId: 'sensevoice-local' },
+    })
+    expect(ctx.get('textToSpeech')?.snapshot()).toEqual({ providers: [] })
+    await select(readAloud, false)
+    await select(voice, false)
+    expect(ctx.get('speechToText')).toBeUndefined()
+    expect(ctx.get('textToSpeech')).toBeUndefined()
+  })
+
   it('generates and executes the PTC SDK for the selected search bundle', async () => {
     await select(bundles.search, true)
     const coded = await agent('ptc')
@@ -282,7 +302,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await turn(owner.agent, 'Load the dsh badge skill.', [
       toolCallResponse('badge-on', 'skill', { name: 'dsh-badge' }), textResponse('BADGE_DONE'),
     ])
-    expect(toolResult(owner.agent, 'badge-on')).toContain('powered by dsh')
+    expect(toolResult(owner.agent, 'badge-on')).toContain('powered by Deepsleek')
     expect(toolResult(owner.agent, 'badge-on')).toContain('dsh-badge.png')
     const minimal = await agent('minimal')
     expect((await ctx.skills.list({ cwd: workspace, scope: minimal.agent })).map(skill => skill.name)).toContain('dsh-badge')

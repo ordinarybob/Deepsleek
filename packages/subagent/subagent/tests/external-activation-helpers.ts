@@ -13,6 +13,24 @@ import { createLiveSession, unsupportedModel, createInboxStub } from '@deepseek-
 import type { SubagentActivation, SubagentStartRequest } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
+/**
+ * Resolve a credentialed external-agent test endpoint without choosing a destination for the caller.
+ * @param protocol - the request format used by the external client or its bridge.
+ * @returns the explicitly configured root, or undefined when the live test has no endpoint or key.
+ */
+export function liveDeepSeekRoot(protocol: 'messages' | 'chat-completions'): string | undefined {
+  const variable = protocol === 'messages' ? 'DEEPSEEK_BASE_URL' : 'DEEPSEEK_PI_BASE_URL'
+  const baseURL = process.env[variable]?.trim()
+  if (!baseURL || !process.env.DEEPSEEK_API_KEY?.trim()) return undefined
+  const url = URL.parse(baseURL)
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.search || url.hash) {
+    throw new Error(`${variable} must be an HTTP(S) API root without credentials, query or fragment`)
+  }
+  // The Anthropic client appends /v1/messages, while the bridge appends only /chat/completions.
+  const path = url.pathname.replace(/\/+$/u, '')
+  return url.origin + (protocol === 'messages' ? path.replace(/\/v1$/u, '') : path)
+}
+
 const parents = new WeakMap<Context, Promise<WeakMap<Agent, Agent>>>()
 
 /** Mount only the registries needed by an external child's parent; no model is driven. */

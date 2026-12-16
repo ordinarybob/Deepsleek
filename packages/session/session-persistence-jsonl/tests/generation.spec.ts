@@ -1210,9 +1210,15 @@ describe('JSONL immutable generation publication', () => {
       const source = compression === 'zstd'
         ? await encodeZstd(0, [event0])
         : Buffer.from(line(header(0)) + line(event0))
-      const expected = compression === 'zstd'
-        ? await encodeZstd(SESSION_FORMAT_VERSION, [event0])
-        : Buffer.from(line(header(SESSION_FORMAT_VERSION)) + line(event0))
+      // The other migration's bytes come from a real migration: its streamed zstd frames need not
+      // match a one-shot encoding (Node 26 records the content size only in one-shot frames).
+      const peer = options(await tempRoot(), compression)
+      await writeFile(peer.sourcePath, source)
+      await ensureJsonlGenerationCurrent(peer)
+      const expected = await readFile(peer.currentPath)
+      const plaintext = line(header(SESSION_FORMAT_VERSION)) + line(event0)
+      if (compression === 'zstd') expect(await decodeZstdJsonl(peer.currentPath)).toBe(plaintext)
+      else expect(expected.toString('utf8')).toBe(plaintext)
       const appended = compression === 'zstd'
         ? await compressZstdFrame(line(event1))
         : Buffer.from(line(event1))

@@ -43,10 +43,7 @@ export interface SpeechDownloadFailure {
   readonly status?: number
 }
 
-/**
- * Why a provider refuses recordings until the user acts; automatic selection skips it. `sign-in-required`: neither a
- * DeepSeek account sign-in nor a DeepSeek API key is available.
- */
+/** The provider requires credentials before accepting recordings. Automatic selection skips it. */
 export type SpeechUnavailableReason = 'sign-in-required'
 
 /** Host-owned preparation state; byte totals describe downloads, never estimated installation percentages. */

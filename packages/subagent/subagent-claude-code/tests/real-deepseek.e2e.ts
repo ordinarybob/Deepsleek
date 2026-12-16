@@ -1,5 +1,5 @@
 import { mountWorkingDirectoryFixture } from '../../subagent/tests/working-directory-fixture.ts'
-import { startExternalActivation } from '../../subagent/tests/external-activation-helpers.ts'
+import { liveDeepSeekRoot, startExternalActivation } from '../../subagent/tests/external-activation-helpers.ts'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import {
@@ -23,7 +23,6 @@ import * as claudeCode from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const execFileAsync = promisify(execFile)
-const OFFICIAL_DEEPSEEK_MESSAGES_BASE_URL = 'https://api.deepseek.com/anthropic'
 const DEEPSEEK_MODEL = 'deepseek-v4-flash'
 const sdkRoot = dirname(fileURLToPath(
   import.meta.resolve('@anthropic-ai/claude-agent-sdk'),
@@ -59,12 +58,14 @@ async function expectQuiescent(handles: readonly SubprocessHandle[]): Promise<vo
   }
 }
 
-describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
+const baseURL = liveDeepSeekRoot('messages')
+
+describe.skipIf(baseURL === undefined)(
   'Claude Code provider with real DeepSeek API',
   () => {
     it('returns one unique nonce through the production provider and real SDK/CLI', async () => {
       const apiKey = process.env.DEEPSEEK_API_KEY
-      if (apiKey === undefined) throw new Error('e2e ran without DEEPSEEK_API_KEY')
+      if (!apiKey || !baseURL) throw new Error('A live model test needs an API key and endpoint')
       const root = mkdtempSync(join(tmpdir(), 'dsh-claude-deepseek-e2e-'))
       roots.push(root)
       const workspace = join(root, 'workspace')
@@ -84,7 +85,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
 
       const env = {
         ANTHROPIC_AUTH_TOKEN: apiKey,
-        ANTHROPIC_BASE_URL: OFFICIAL_DEEPSEEK_MESSAGES_BASE_URL,
+        ANTHROPIC_BASE_URL: baseURL,
         ANTHROPIC_MODEL: DEEPSEEK_MODEL,
         ANTHROPIC_DEFAULT_OPUS_MODEL: DEEPSEEK_MODEL,
         ANTHROPIC_DEFAULT_SONNET_MODEL: DEEPSEEK_MODEL,

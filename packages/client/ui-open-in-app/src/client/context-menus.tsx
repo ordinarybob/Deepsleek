@@ -53,7 +53,7 @@ function settleWithin(pending: Promise<void>, ms: number, signal: AbortSignal): 
 export function registerContextMenus(
   ctx: Context,
   paths: OpenInAppPathController,
-  t: (key: OpenInAppKey, values?: Record<string, string>) => string,
+  t: (key: OpenInAppKey | 'copy', values?: Record<string, string>) => string,
   directories: OpenInAppController,
   report: OpenInAppToastSource['report'],
 ): void {
@@ -65,6 +65,9 @@ export function registerContextMenus(
     const copied = await writeClipboard(text)
     ctx.contextMenus.notify(t(copied ? 'menu.copied' : 'menu.copyFailed'), copied)
   }
+  const selectionActions = (text: string | undefined): MenuAction[] => text === undefined ? [] : [
+    { id: 'copySelection', icon: { key: 'open-in-app.copy' }, label: t('copy'), run: () => copy(text) },
+  ]
   const resolvePath = async (sessionId: SessionId, path: string, signal: AbortSignal): Promise<string | undefined> => {
     try {
       const result = await ctx.remote.workspaceFiles.stat(sessionId, path, signal)
@@ -122,6 +125,7 @@ export function registerContextMenus(
       })
     }
     return [
+      ...selectionActions(target.selectedText),
       { id: 'sidebar', icon: { key: 'open-in-app.sidebar' }, label: t('menu.openInSidebar'), disabled: !available, run: openIn('sidebar') },
       { id: 'float', icon: { key: 'open-in-app.float' }, label: t('menu.openInFloat'), disabled: !available, run: openIn('float') },
       { id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: !desktop,
@@ -186,7 +190,8 @@ export function registerContextMenus(
   }), 'open-in-app: file context menu')
   ctx.effect(() => ctx.contextMenus.register({
     id: 'open-in-app.url', target: 'url', order: 100,
-    resolve: ({ sessionId, url }) => [
+    resolve: ({ sessionId, url, selectedText }) => [
+      ...selectionActions(selectedText),
       { id: 'sidebar', icon: { key: 'open-in-app.sidebar' }, label: t('menu.openInSidebar'), disabled: ctx.sidebarRightTabs.get('browser') === undefined,
         run: () => { ctx.sidebarRight.openTabIn(sessionId, 'browser', { params: { url } }) } },
       { id: 'external', label: t('menu.external'),

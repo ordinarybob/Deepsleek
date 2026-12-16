@@ -221,6 +221,10 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
         const result = {
           unauthorizedStatus,
           invalidResult,
+          // Inspect the namespaces the generated Client actually mounted, including third-party connector support.
+          selectedRemotes: [
+            'settings', 'credentials', 'connectorAccounts', 'account', 'productAnalytics', 'messageFeedback', 'sessionFeedback',
+          ].filter(name => client.get('remote.' + name) !== undefined),
           rootResult: rootResult.value,
           rootEdit: rootEdit.value,
           scopedResult: scopedResult.value,
@@ -251,6 +255,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
     const output = JSON.parse(result.stdout.trim().split('\n').at(-1) ?? '{}') as {
       unauthorizedStatus: number
       invalidResult: { ok: boolean; error?: { code: string } }
+      selectedRemotes: string[]
       rootResult: { ref: { id: string; revision: number } }
       rootEdit: { objective: string; revision: number }
       scopedResult: { ref: { id: string; revision: number } }
@@ -262,6 +267,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
     expect(output).toMatchObject({
       unauthorizedStatus: 401,
       invalidResult: { ok: false, error: { code: 'gateway/input-invalid' } },
+      selectedRemotes: ['settings', 'credentials', 'connectorAccounts'],
       rootResult: { ref: { revision: 1 } },
       rootEdit: { objective: 'edited root goal', revision: 2 },
       scopedResult: { ref: { revision: 1 } },

@@ -6,7 +6,7 @@
 
 来源：[`packages/credentials/credentials/src/index.ts`](../../packages/credentials/credentials/src/index.ts)
 
-DeepSeek 账号授权是其中一条记录；其登录、请求凭据和 Platform 会话见 [account.zh.md](account.zh.md)。
+[DeepSeek API 密钥授权](account.zh.md)说明了如何在校验请求目的地后解析凭据。
 
 ## 标识
 

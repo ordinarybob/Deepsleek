@@ -10,22 +10,20 @@ function text(value) {
 /**
  * Summarize allowlisted workflow inputs separately from resolved checkout and version values.
  * @param {NodeJS.ProcessEnv} environment Workflow inputs and GitHub run identity.
- * @returns {string} Markdown parameter tables; no signature or publication success claim.
+ * @returns {string} Markdown parameter tables; no signature success claim.
  */
 export function windowsPackagingSummary(environment) {
   const row = (label, value, fallback = '未提供') => `| ${label} | ${value ? `<code>${text(value)}</code>` : fallback} |`
   return [
     '## Windows 打包参数', '',
-    '以下记录输入参数与已解析结果，不代表构建、签名或发布成功；执行结果以各步骤状态为准。', '',
+    '以下记录输入参数与已解析结果，不代表构建或签名成功；执行结果以各步骤状态为准。', '',
     '### 输入参数', '', '| 项目 | 选择值 |', '| --- | --- |',
     row('源码 ref', environment.PACKAGE_SOURCE_REF),
     row('环境', environment.DSH_PACKAGING_PRESET),
-    row('升级通道', environment.DSH_DESKTOP_UPDATE_CHANNEL),
     row('版本模式', environment.PACKAGE_INPUT_VERSION_MODE),
     row('手动版本号', environment.PACKAGE_BUILD_VERSION, '未填写'),
     row('签名方式（请求）', environment.PACKAGE_SIGNING),
     row('安装器压缩等级', environment.PACKAGE_WINDOWS_COMPRESSION_LEVEL),
-    row('测试 release ID（输入）', environment.PACKAGE_TEST_RELEASE_ID, '使用机器默认值（本摘要不读取）'),
     row('缓存命名空间', environment.PACKAGE_CACHE_NAMESPACE, '共享缓存'), '',
     '### 执行信息', '', '| 项目 | 已知值 |', '| --- | --- |',
     row('平台', 'win-x64'),

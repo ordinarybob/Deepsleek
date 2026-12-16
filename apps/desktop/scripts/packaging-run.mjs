@@ -2,10 +2,34 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
 const FATAL_NOTIFICATION = 'DSH_DESKTOP_PACKAGING_FATAL'
+
+// A private Windows job owns descendants even on restricted runners where taskkill cannot enumerate them.
+let jobs
+function attachWindowsStage(pid) {
+  if (jobs === undefined) {
+    const kernel = createRequire(import.meta.url)('koffi').load('kernel32.dll')
+    jobs = {
+      open: kernel.func('void * __stdcall OpenProcess(uint32_t access, int inherit, uint32_t pid)'),
+      create: kernel.func('void * __stdcall CreateJobObjectW(void *attributes, void *name)'),
+      assign: kernel.func('int __stdcall AssignProcessToJobObject(void *job, void *child)'),
+      terminate: kernel.func('int __stdcall TerminateJobObject(void *job, uint32_t code)'),
+      close: kernel.func('int __stdcall CloseHandle(void *handle)'),
+    }
+  }
+  const child = jobs.open(0x0101, 0, pid) // PROCESS_SET_QUOTA | PROCESS_TERMINATE
+  if (!child) return
+  try {
+    const job = jobs.create(null, null)
+    if (!job) return
+    if (jobs.assign(job, child)) return { terminate: () => jobs.terminate(job, 1), close: () => jobs.close(job) }
+    jobs.close(job) // An enclosing job can disallow nesting. Retain the taskkill fallback.
+  } finally { jobs.close(child) }
+}
 
 /**
  * Append one credential-free event before its corresponding operation starts.
@@ -81,6 +105,7 @@ export function createPackagingRun(root, metadata, settings = {}) {
     const stageId = randomUUID()
     const started = performance.now()
     let child
+    let windowsStage
     let fatalObserved = false
     let launchError = false
     let outputError = false
@@ -97,6 +122,11 @@ export function createPackagingRun(root, metadata, settings = {}) {
       failed = true
       if (termination !== undefined || child?.pid === undefined || stageClosed) return
       if (process.platform === 'win32') {
+        if (windowsStage?.terminate()) {
+          terminationCode = 0
+          termination = Promise.resolve()
+          return
+        }
         const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
           env: safeEnvironment, windowsHide: true, stdio: 'ignore',
         })
@@ -124,6 +154,7 @@ export function createPackagingRun(root, metadata, settings = {}) {
         child.once('error', () => { launchError = true })
         child.once('close', (code, signal) => { stageClosed = true; resolveClose({ code, signal }) })
       })
+      if (process.platform === 'win32' && child.pid !== undefined) windowsStage = attachWindowsStage(child.pid)
       recordPackagingEvent(directory, { type: 'stage-spawn', stage, stageId, childPid: child.pid })
       if (options.timeoutMs !== undefined) deadline = setTimeout(() => { timedOut = true; stop() }, options.timeoutMs)
       const secrets = [...(settings.secrets ?? []), ...Object.entries(options.env).filter(([name]) => /KEY|SECRET|TOKEN|PASSWORD|APPLE_ID/iu.test(name)).map(([, value]) => value ?? '')]
@@ -160,6 +191,7 @@ export function createPackagingRun(root, metadata, settings = {}) {
       await termination
       throw error
     } finally {
+      windowsStage?.close()
       clearTimeout(deadline)
       process.removeListener('SIGINT', interrupted)
       process.removeListener('SIGTERM', interrupted)

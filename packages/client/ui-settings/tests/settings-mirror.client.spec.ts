@@ -73,13 +73,16 @@ describe('SettingsDescribeMirror', () => {
     expect(mirror.getSnapshot().view?.namespaces).toHaveLength(1)
   })
 
-  it('returns to idle after a first read that never succeeded, so ensure retries', async () => {
+  it.each([
+    { failure: new Error('offline'), message: 'offline' },
+    { failure: 'transport closed', message: 'transport closed' },
+  ])('returns to idle after a failed first read ($message) so ensure retries', async ({ failure, message }) => {
     const describeCall = vi.fn()
-      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(failure)
       .mockResolvedValueOnce(described([view('theme', 1)]))
     const mirror = new SettingsDescribeMirror(ctxWith(describeCall))
     await mirror.ensure()
-    expect(mirror.getSnapshot()).toMatchObject({ status: 'idle', view: undefined, error: 'offline' })
+    expect(mirror.getSnapshot()).toMatchObject({ status: 'idle', view: undefined, error: message })
     await mirror.ensure()
     expect(mirror.getSnapshot()).toMatchObject({ status: 'ready', error: null })
     expect(describeCall).toHaveBeenCalledTimes(2)

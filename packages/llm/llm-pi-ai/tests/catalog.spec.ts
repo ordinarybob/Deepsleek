@@ -461,30 +461,47 @@ describe('catalog routes with per-model configuration', () => {
         + 'add the model through a custom model API instead')
   })
 
-  it.each(['azure-openai-responses', 'openai-completions'])(
-    'sends Azure %s requests with the configured deployment name',
-    async (api) => {
+  it.each([
+    ['azure-openai-responses', true],
+    ['azure-openai-responses', false],
+    ['openai-completions', true],
+    ['openai-completions', false],
+  ] as const)(
+    'sends Azure %s to the configured deployment with explicit profile endpoint=%s',
+    async (api, explicit) => {
+      const item = { type: 'message', id: 'msg_azure', role: 'assistant', content: [{ type: 'output_text', text: 'hello', annotations: [] }] }
       const events = api === 'openai-completions' ? textEvents : [
         '{"type":"response.created","response":{"id":"resp_azure"}}',
-        '{"type":"response.completed","response":{"id":"resp_azure","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4}}}',
+        JSON.stringify({ type: 'response.output_item.added', output_index: 0, item }),
+        JSON.stringify({ type: 'response.output_item.done', output_index: 0, item }),
+        JSON.stringify({ type: 'response.completed', response: {
+          id: 'resp_azure', status: 'completed', output: [item], usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 },
+        } }),
       ]
-      const server = await mockServer([{ events }])
+      const ambient = await mockServer([{ events }])
+      const configured = await mockServer([{ events }])
       const provider = resolveProfiles({ azure: {} }).get('azure')!.piProvider!
       const model = provider.getModels().find(model => model.api === api)!
-      const stream = provider.streamSimple(model, normalizeContext({ messages: [] }), {
-        apiKey: 'test-key',
-        env: {
-          AZURE_OPENAI_BASE_URL: server.url,
-          AZURE_OPENAI_API_VERSION: 'v1',
-          AZURE_OPENAI_DEPLOYMENT_NAME_MAP: `${model.id}=private-deployment`,
-        },
-      })
-
-      expect(await stream.result()).toMatchObject({ provider: 'azure', stopReason: 'stop' })
+      vi.stubEnv('AZURE_OPENAI_BASE_URL', ambient.url)
+      vi.stubEnv('AZURE_OPENAI_API_VERSION', 'v1')
+      vi.stubEnv('AZURE_OPENAI_DEPLOYMENT_NAME_MAP', `${model.id}=private-deployment`)
+      const ctx = await harness({ providers: { azure: {
+        apiKeyEnv: KEY_ENV, headers: { 'X-Deployment-Key': 'fixture-deployment' },
+        ...explicit ? { baseURL: configured.url } : {},
+      } } })
+      const result = await assemble(ctx, { provider: 'azure', model: model.id, messages: [] })
+      expect(result.finish).toEqual({ kind: 'stop' })
+      const server = explicit ? configured : ambient
+      expect((explicit ? ambient : configured).requests).toHaveLength(0)
+      expect(server.headers[0]?.['x-deployment-key']).toBe('fixture-deployment')
       expect(server.requests).toEqual([expect.objectContaining({ model: 'private-deployment' })])
       expect(server.paths).toEqual([api === 'openai-completions' ? '/chat/completions' : '/responses?api-version=v1'])
     },
   )
+
+  it('rejects a blank Azure endpoint before it can fall back to ambient configuration', () => {
+    expect(() => resolveProfiles({ azure: { baseURL: '   ' } })).toThrow('empty baseURL')
+  })
 
   it('serves the installed catalog untouched when the profile lists no models', async () => {
     const server = await mockServer([])
@@ -726,7 +743,7 @@ describe('per-model reasoning efforts', () => {
     expect(getSupportedThinkingLevels(catalogModel as Model<Api>)).toEqual(['off', 'low', 'high', 'max'])
 
     const model = modelOf({
-      deepseek: { models: [{ id: catalogModel.id, reasoningEfforts: { off: null, high: 'high' } }] },
+      deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id, reasoningEfforts: { off: null, high: 'high' } }] },
     }, 'deepseek')
 
     expect(getSupportedThinkingLevels(model)).toEqual(['off', 'high'])
@@ -740,7 +757,7 @@ describe('per-model reasoning efforts', () => {
     if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
     expect(catalogModel.reasoning).toBe(true)
 
-    const model = modelOf({ deepseek: { models: [{ id: catalogModel.id, reasoningEfforts: false }] } }, 'deepseek')
+    const model = modelOf({ deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id, reasoningEfforts: false }] } }, 'deepseek')
 
     expect(model.reasoning).toBe(false)
     expect(getSupportedThinkingLevels(model)).toEqual(['off'])
@@ -750,7 +767,7 @@ describe('per-model reasoning efforts', () => {
     const [catalogModel] = getBuiltinModels('deepseek')
     if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
 
-    const model = modelOf({ deepseek: { models: [{ id: catalogModel.id }] } }, 'deepseek')
+    const model = modelOf({ deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id }] } }, 'deepseek')
 
     expect(model.reasoning).toBe(catalogModel.reasoning)
     expect(model.thinkingLevelMap).toEqual(catalogModel.thinkingLevelMap)
@@ -783,6 +800,7 @@ describe('modelOverrides', () => {
     const target = deepseekModel()
     const resolved = resolveProfiles({
       deepseek: {
+        baseURL: 'https://catalog.test',
         modelOverrides: {
           [target.id]: {
             name: 'DeepSeek (proxied)',
@@ -811,7 +829,7 @@ describe('modelOverrides', () => {
 
   it('refuses every override that lands nowhere instead of skipping it', () => {
     expect(() => resolveProfiles({
-      deepseek: { modelOverrides: { 'no-such-model': { name: 'ghost' } } },
+      deepseek: { baseURL: 'https://catalog.test', modelOverrides: { 'no-such-model': { name: 'ghost' } } },
     })).toThrow(/which the installed catalog does not describe/)
     expect(() => resolveProfiles({
       'acme-gateway': {
@@ -824,12 +842,13 @@ describe('modelOverrides', () => {
     const declaredOnly = deepseekModel()
     expect(() => resolveProfiles({
       deepseek: {
+        baseURL: 'https://catalog.test',
         models: [{ id: declaredOnly.id }],
         modelOverrides: { [declaredOnly.id]: { name: 'renamed' } },
       },
     })).toThrow(/models already replaces the served catalog/)
     expect(() => resolveProfiles({
-      deepseek: { modelOverrides: { '': { name: 'nameless' } } },
+      deepseek: { baseURL: 'https://catalog.test', modelOverrides: { '': { name: 'nameless' } } },
     })).toThrow(/empty model id/)
     // The dict key is the id; a value smuggling its own would quietly rename
     // the model it meant to customize. The schema passes unknown keys
@@ -837,7 +856,7 @@ describe('modelOverrides', () => {
     // indirection mirrors that boundary by sidestepping the literal check.
     const smuggled = { name: 'x', id: 'other' }
     expect(() => resolveProfiles({
-      deepseek: { modelOverrides: { [deepseekModel().id]: smuggled } },
+      deepseek: { baseURL: 'https://catalog.test', modelOverrides: { [deepseekModel().id]: smuggled } },
     })).toThrow(/sets "id", which is the dict key/)
   })
 })
@@ -873,7 +892,7 @@ describe('compat switches', () => {
     expect(inherited.requiresReasoningContentOnAssistantMessages).toBe(true)
 
     const models = modelsOf({
-      deepseek: { models: [{ id: catalogModel.id, compat: { thinkingFormat: 'openai' } }] },
+      deepseek: { baseURL: 'https://catalog.test', models: [{ id: catalogModel.id, compat: { thinkingFormat: 'openai' } }] },
     }, 'deepseek')
 
     // The one switched field changes; the catalog's other quirks survive,
@@ -1117,6 +1136,7 @@ describe('compat switches', () => {
   it('refuses a valueless compat key on a model entry too', () => {
     expect(() => resolveProfiles({
       deepseek: {
+        baseURL: 'https://catalog.test',
         modelOverrides: { 'deepseek-flash': { compat: { requiresReasoningContentOnAssistantMessages: null } } as never },
       },
     })).toThrow(/model "deepseek-flash" sets compat "requiresReasoningContentOnAssistantMessages" with no value/)

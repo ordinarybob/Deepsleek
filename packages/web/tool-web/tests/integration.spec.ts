@@ -1,9 +1,9 @@
 /**
  * Integration: the real fetch backend (`dsh-web-fetch-http`) + a real search provider
- * (`dsh-web-deepseek-api`) + the real seam (`dsh-web`) + the model tool (`dsh-tool-web`) + the
+ * (`dsh-web-search-exa`) + the real seam (`dsh-web`) + the model tool (`dsh-tool-web`) + the
  * tool-call timeout policy (`dsh-tool-call-timeout-policy`), exercised through `executeToolFixture()` —
  * nothing bypasses the tool registry. Fetch verifies world effects against loopback HTTP; search uses the real
- * DeepSeek Search API provider with only its network boundary stubbed.
+ * Exa search provider with only its network boundary stubbed.
  */
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -17,7 +17,6 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents, type Agent, type ModelSelection } from '@deepseek-ai/dsh-agent'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -26,12 +25,12 @@ import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import * as WebFetchLocal from '@deepseek-ai/dsh-web-fetch-http'
-import * as WebDeepSeekApi from '@deepseek-ai/dsh-web-deepseek-api'
+import * as WebExa from '@deepseek-ai/dsh-web-search-exa'
 import * as ToolWeb from '@deepseek-ai/dsh-tool-web'
 import * as TimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
 
 const testToolSignal = new AbortController().signal
-const SEARCH_API_BASE = 'https://api.deepseek.test/v1/tools'
+const SEARCH_API_BASE = 'https://exa.test'
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void
 
@@ -63,13 +62,12 @@ beforeEach(async () => {
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(WebRuntime, {
-    searchProvider: WebDeepSeekApi.DEEPSEEK_SEARCH_API_PROVIDER_ID,
+    searchProvider: WebExa.EXA_PROVIDER_ID,
     fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID,
   })
   await ctx.plugin(WebFetchLocal, {})
-  ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { DEEPSEEK_API_KEY: 'search-key' } }]))
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(WebDeepSeekApi, { searchBaseURL: SEARCH_API_BASE, sendOriginalQuestion: false })
+  ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { EXA_API_KEY: 'search-key' } }]))
+  await ctx.plugin(WebExa, { baseURL: SEARCH_API_BASE })
   // The shipped deployment shape: the tool-call budget is declared by tool-web
   // config (default 30s, attached as ToolDefinition.timeoutMs) and enforced by
   // the zero-config timeout-policy plugin, set above the provider backstop so the
@@ -124,21 +122,21 @@ describe('web_fetch integration over the real backend', () => {
   })
 })
 
-describe('web_search integration over the real DeepSeek Search API provider', () => {
+describe('web_search integration over the real Exa search provider', () => {
   it('runs web_search end-to-end and formats the provider result', async () => {
     const fetchMock = vi.fn(async (_endpoint: string, _init: { headers: HeadersInit; body: string }) => new Response(
-      JSON.stringify({ results: [{ url: 'https://result.test', title: 'Result', snippet: 'a snippet', date: null }] }),
+      JSON.stringify({ results: [{ url: 'https://result.test', title: 'Result', highlights: ['a snippet'] }] }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     ))
     vi.stubGlobal('fetch', fetchMock)
-    const out = await call('web_search', { queries: ['deepseek-official'] })
+    const out = await call('web_search', { queries: ['sample query'] })
     expect(out.isError).toBe(false)
     expect(out.content.map(b => b.type === 'text' ? b.text : '').join('')).toContain('[Result](https://result.test)')
     expect(fetchMock).toHaveBeenCalledOnce()
     const [endpoint, init] = fetchMock.mock.calls[0]!
     expect(endpoint).toBe(`${SEARCH_API_BASE}/search`)
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer search-key')
-    expect(JSON.parse(init.body)).toMatchObject({ query: 'deepseek-official' })
+    expect(JSON.parse(init.body)).toMatchObject({ query: 'sample query' })
   })
 })
 

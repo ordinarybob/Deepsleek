@@ -1,7 +1,7 @@
 /**
  * Models settings section: the provider rows joined from the configurable
  * directory, settings namespaces, and credential states, with one editor
- * card at a time. Rows retain the account-first order supplied by the store
+ * card at a time. Rows retain the directory order supplied by the store
  * and expose only confirmed API-key state: a solid dot when the key is
  * configured, and a dot beside its wording when it is missing. A row whose
  * editor is open becomes the editing surface itself, under its own name, and
@@ -31,9 +31,9 @@ import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
-import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
+import { PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
-import type { ModelsOperations } from './operations.ts'
+import { managedCredential, type ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
 import { ModelsGuideLink } from './ModelsGuideLink.tsx'
@@ -118,7 +118,7 @@ interface CatalogDraft {
 /** Values that vary around the shared provider-editor rendering. */
 interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
+  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle' | 'reservedRefs'
 > {
   target: EditorTarget
   row: ProviderRow
@@ -140,6 +140,7 @@ function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderPro
       displayName={target.displayName}
       settingsPath={target.settingsPath}
       adapterNs={row.adapterNs}
+      showAdvanced={row.entry.error !== undefined}
       {...target.declared === true ? { declared: true } : {}}
       {...target.defaultBaseURL === undefined ? {} : { defaultBaseURL: target.defaultBaseURL }}
       {...target.baseURLEnv === undefined ? {} : { baseURLEnv: target.baseURLEnv }}
@@ -192,22 +193,27 @@ function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, r
  * namespace from a partial view.
  * @param operations - the page's Host operations.
  * @param controller - the page store to refresh.
- * @param target - the provider's settings address and optional managed credential.
+ * @param target - the provider's settings address, revision and optional managed credential.
+ * @param conflict - localized instruction to reopen a stale provider.
  * @returns the failure message, or undefined once the write and reload landed.
  */
 export async function removeProviderProfile(
   operations: ModelsOperations,
   controller: ModelsSettingsStore,
-  target: { settingsNs: string; settingsPath: readonly string[]; credentialRef?: string },
+  target: { settingsNs: string; settingsPath: readonly string[]; revision: number; credentialRef?: string },
+  conflict: string,
 ): Promise<string | undefined> {
   if (target.credentialRef !== undefined) {
+    const checked = await operations.checkCredentialTarget(target.settingsNs, target.revision)
+    if (checked.kind === 'conflict') return conflict
+    if (checked.kind === 'refused') return checked.message
     const credential = await operations.removeCredential(target.credentialRef)
     if (credential !== undefined) return credential
   }
   const written = await operations.writeSettings(
     target.settingsNs,
     [{ op: 'unset', path: [...target.settingsPath] }],
-    undefined,
+    target.revision,
   )
   if (written.kind !== 'written') return written.message
   await controller.load()
@@ -227,9 +233,9 @@ export async function removeProviderProfile(
  * @returns whether to render the setup card.
  */
 export function needsSetup(row: ProviderRow, anyUsable: boolean): boolean {
-  if (anyUsable || row.entry.provider === 'deepseek-account') return false
+  if (anyUsable) return false
   if (row.entry.settingsPath.length > 0 || row.adapterNs !== row.entry.settingsNs) return false
-  return row.credential?.configured !== true
+  return row.entry.error !== undefined || row.credential?.configured !== true
 }
 
 /**
@@ -245,12 +251,13 @@ function keyConfiguredOf(row: ProviderRow): boolean {
     : row.derivedCredential?.configured === true
 }
 
-function targetOf(row: ProviderRow): EditorTarget {
-  const managedRef = deriveKeyRef(row.entry.provider)
-  const credentialRef = row.apiKeyEnv === managedRef
+function targetOf(row: ProviderRow, rows: readonly ProviderRow[] = []): EditorTarget {
+  const ref = row.apiKeyEnv
+  const credentialRef = ref !== undefined && managedCredential(row.entry.provider, ref)
+    && !rows.some(other => other !== row && (other.apiKeyEnv === ref || other.entry.nativeAuth?.env.includes(ref)))
     && row.credential?.configured === true
     && row.credential.writable
-    ? managedRef
+    ? ref
     : undefined
   return {
     provider: row.entry.provider,
@@ -294,9 +301,7 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
 
 function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderSlot: ModelsRenderSlot }): ReactNode {
   const { controller, operations, schema, t } = injected
-  const snapshot = injected.useSnapshot(value => value)
-  const state = { ...snapshot, rows: snapshot.rows.map(row => row.entry.provider === 'deepseek-account'
-    ? { ...row, entry: { ...row.entry, displayName: t('deepSeekAccount') } } : row) }
+  const state = injected.useSnapshot(value => value)
   /** A new or failed surface waits for a current snapshot; background refreshes preserve its drafts. */
   const [hasReadySnapshot, setHasReadySnapshot] = useState(state.status === 'ready')
   if (state.status === 'ready' && !hasReadySnapshot) setHasReadySnapshot(true)
@@ -311,7 +316,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const [customBusy, setCustomBusy] = useState(false)
   /** Base of the add card's tab and panel ids. */
   const addId = useId()
-  const [deleteTarget, setDeleteTarget] = useState<EditorTarget | undefined>(undefined)
+  const [deleteTarget, setDeleteTarget] = useState<EditorTarget & { revision: number }>()
   const [deleting, setDeleting] = useState(false)
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
   const [savedTarget, setSavedTarget] = useState<ProviderIdentity | undefined>(undefined)
@@ -376,7 +381,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     if (deleteTarget === undefined || deleting) return
     setDeleting(true)
     setDeleteFailure(undefined)
-    void removeProviderProfile(operations, controller, deleteTarget)
+    void removeProviderProfile(operations, controller, deleteTarget, t('conflict'))
       .then((failure) => {
         if (failure !== undefined) {
           setDeleteFailure(failure)
@@ -385,7 +390,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
         setDeleteTarget(undefined)
       })
       .finally(() => { setDeleting(false) })
-  }, [controller, deleteTarget, deleting, operations])
+  }, [controller, deleteTarget, deleting, operations, t])
 
   // The saved provider as the directory currently names it. The route id is
   // what the apply cannot change, so it is what the notice is keyed by; a row
@@ -402,6 +407,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // step: whether the user already has a provider to talk to.
   const anyUsable = state.rows.some(providerUsable)
   const configured = state.rows.filter(row => row.configured)
+  const reservedRefs = state.rows.flatMap(row => row.entry.nativeAuth?.env ?? [])
   const configurable = state.rows.filter(row => state.namespaces.has(row.entry.settingsNs))
   const addable: AddableRow[] = state.rows.flatMap((row) => {
     const namespace = state.namespaces.get(row.entry.settingsNs)
@@ -484,7 +490,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
         )}
       <ul className={styles['rows']}>
         {configured.map((row) => {
-          const target = targetOf(row)
+          const target = targetOf(row, state.rows)
           const namespace = state.namespaces.get(target.settingsNs)
           /* v8 ignore next -- the join marks a row configured only when its namespace resolved */
           if (namespace === undefined) return null
@@ -497,7 +503,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
               </div>
             )
           if (needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
-            // First-run posture: the provider exists but has no key — the
+            // First-run posture: the provider needs configuration — the
             // setup card IS its presence on the page, until the user closes it.
             return (
               <li key={row.entry.provider} className={styles['setupCard']}>
@@ -510,6 +516,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                 {renderProviderEditor({
                   target,
                   row,
+                  reservedRefs,
                   namespace,
                   schema,
                   operations,
@@ -540,15 +547,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   {row.entry.declared === true
                     ? <span className={styles['rowTag']}>{t('customTag')}</span>
                     : null}
-                  {/* The store keeps the account row only while the account lists models. */}
-                  {row.entry.provider === 'deepseek-account'
-                    ? (
-                      <span className={styles['accountStatus']}>
-                        <span className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`} aria-hidden="true" />
-                        {t('accountSignedIn')}
-                      </span>
-                    )
-                    : null}
                   {credentialConfigured
                     ? (
                       <span
@@ -569,9 +567,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       : null}
                 </span>
                 <span className={styles['rowActions']}>
-                  {/* The account catalog comes from the account listing; its model overrides live in cordis.patch.yml.
-                      An open card is dismissed by its own Cancel. */}
-                  {row.entry.provider === 'deepseek-account' || open
+                  {open
                     ? null
                     : (
                       <button
@@ -603,7 +599,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                           if (controller.store.getSnapshot().status !== 'ready') return
                           setSavedTarget(undefined)
                           setDeleteFailure(undefined)
-                          setDeleteTarget(target)
+                          setDeleteTarget({ ...target, revision: namespace.revision })
                         }}
                       >
                         {t('remove')}
@@ -622,6 +618,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                 ? renderProviderEditor({
                   target,
                   row,
+                  reservedRefs,
                   // A provider row that the profile patch does not override runs with what its own layer
                   // gives it, so that is what a cleared field returns to; it differs from the composed base
                   // when a layer after the profile adds the row or sets its config.
@@ -736,6 +733,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   >
                     <CustomProviderCard
                       taken={state.rows.map(row => row.entry.provider)}
+                      reservedRefs={reservedRefs}
                       protocols={protocols}
                       reasoningLevels={reasoningLevels}
                       revision={piAi.revision}

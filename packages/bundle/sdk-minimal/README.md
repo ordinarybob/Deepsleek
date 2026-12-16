@@ -25,10 +25,12 @@ Use `dsh --profile sdk-minimal` when an SDK client needs a small, explicit codin
 <a id="use-this-package"></a>
 ## Use this package
 
-Launch the profile directly or select it from the Python SDK. Supply an explicit `DSH_HOME`, use a disposable workspace, and provide the model credential through `DEEPSEEK_API_KEY`.
+Launch the profile directly or select it from the Python SDK. Use a disposable workspace and an explicit `DSH_HOME`. Before sending a model request, set `DEEPSEEK_BASE_URL` to a trusted Messages-compatible API root and `DEEPSEEK_API_KEY` to its credential. A key alone never selects an endpoint.
 
 ```sh
 export DSH_HOME=/absolute/path/to/example-dsh-home
+export DEEPSEEK_BASE_URL=https://gateway.example/anthropic
+export DEEPSEEK_API_KEY=sk-your-key-here
 dsh --profile sdk-minimal
 ```
 
@@ -94,7 +96,7 @@ Stable for a fixed persona, platform, provider, model, and bundle patch stack. C
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **The composition intentionally omits shared product services** — select `dsh --profile sdk` when settings, managed credentials, policy presets, telemetry, Web tools, or the full default tool roster are required.
+- **Additional services** — Select `dsh --profile sdk` for settings, managed credentials, policy presets, Web tools or the full default tool set.
 - **Image reading requires an image-capable model** — select a route whose adapter declares image input; text-only routes return a tool error. Images are stored under `$DSH_HOME/attachments/v1`.
 - **Compaction is automatic** — configure [compaction-basic](../../compaction/compaction-basic/README.md) through profile patches. SDK prompt text does not execute `/compact` or other slash commands.
 - **User patches can expand the tree and corrupt stdout** — profile customization is trusted application composition; a plugin that writes ordinary text to stdout can break JSON-RPC framing.

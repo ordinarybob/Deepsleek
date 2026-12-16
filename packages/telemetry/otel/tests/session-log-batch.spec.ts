@@ -62,7 +62,7 @@ async function collector() {
 
 function reporter(endpoint: string): SessionLogReporter {
   const sender = ctx.otel.createSessionLogReporter({
-    scope: { name: '@deepseek-ai/dsh-session-telemetry-otel', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
+    scope: { name: 'example-session-exporter', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
     exporter: { url: endpoint, timeoutMillis: 1000 },
     resourceAttributes: { 'service.name': 'session-batch-test' },
     processor: { scheduledDelayMillis: 60000 },

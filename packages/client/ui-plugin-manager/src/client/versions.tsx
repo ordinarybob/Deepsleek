@@ -5,7 +5,7 @@
  * installation.
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type {
   IncompatiblePlugin, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry, RegistryAttempt,
 } from '@deepseek-ai/dsh-api-remotes/client'
@@ -13,7 +13,7 @@ import {
   Button, Checkbox, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
   IconDownloadOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, StateDot, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { failedChange, installable, pendingUpdateBuilds, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
+import { failedChange, installable, pendingUpdateBuilds, updateCandidate, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
 import { managementText, registryText, restartText, type Translate } from './presentation.ts'
 import { BuildApproval } from './BuildApproval.tsx'
 import css from './PluginManagerPage.module.css'
@@ -74,8 +74,8 @@ interface Summary {
   newer: number
 }
 
-function summaryOf(check: VersionCheck | undefined, t: Translate): Summary {
-  if (check === undefined || check.phase === 'checking') {
+function summaryOf(check: VersionCheck, t: Translate): Summary {
+  if (check.phase === 'checking') {
     return { tone: 'neutral', glyph: <StateDot state="ongoing" size={14} />, title: t('versionsChecking'), newer: 0 }
   }
   const { list } = check
@@ -235,26 +235,28 @@ function VersionList({ list, checkedAt, t, busy, onUpdate }: {
   )
 }
 
-/**
- * The Versions section of a registry bundle's page. It checks once when the page opens and folds the newer versions
- * behind a summary row.
- */
-export function VersionSection({ pkg, check, t, busy, onEnsure, onCheck, onUpdate }: {
-  readonly pkg: PackageView
+/** The registry is queried only when the user requests a check or refreshes the plugin list. */
+export function VersionSection({ check, t, busy, onCheck, onUpdate }: {
   readonly check: VersionCheck | undefined
   readonly t: Translate
   readonly busy: boolean
-  /** Check a package's versions unless a check already started. */
-  readonly onEnsure: (packageName: string) => void
   readonly onCheck: () => void
   readonly onUpdate: (version: string) => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  const { name } = pkg
-  const listsVersions = pkg.update === 'registry'
-  useEffect(() => { if (listsVersions) onEnsure(name) }, [name, listsVersions, onEnsure])
-  if (!listsVersions) return null
   const done = check?.phase === 'done' ? check : undefined
+  const heading = (
+    <div className={css.sectionHead}>
+      <h4 className={css.sectionTitle}>{t('versionsTitle')}</h4>
+      <span className={css.versionSpacer} />
+      {done?.list.status !== 'refused' && (
+        <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={13} />} disabled={busy || check?.phase === 'checking'} onClick={onCheck}>
+          {t(check === undefined ? 'versionsCheck' : 'versionsRecheck')}
+        </Button>
+      )}
+    </div>
+  )
+  if (check === undefined) return <section className={css.detailSection} data-plugin-versions>{heading}</section>
   const summary = summaryOf(check, t)
   const refused = done?.list.status === 'refused' ? done.list : undefined
   const listed = done?.list.status === 'listed' ? done.list : undefined
@@ -268,15 +270,7 @@ export function VersionSection({ pkg, check, t, busy, onEnsure, onCheck, onUpdat
   )
   return (
     <section className={css.detailSection} data-plugin-versions>
-      <div className={css.sectionHead}>
-        <h4 className={css.sectionTitle}>{t('versionsTitle')}</h4>
-        <span className={css.versionSpacer} />
-        {refused === undefined ? (
-          <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={13} />} disabled={check?.phase !== 'done'} onClick={onCheck}>
-            {t('versionsRecheck')}
-          </Button>
-        ) : null}
-      </div>
+      {heading}
       <div className={css.versionPanel}>
         {listed !== undefined && summary.newer > 0 ? (
           <button type="button" className={css.versionSummary} aria-expanded={expanded} onClick={() => { setOpen(!open) }}>

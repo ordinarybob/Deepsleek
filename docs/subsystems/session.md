@@ -170,6 +170,118 @@ interface SessionEventMap {
    * so tolerating concurrent writers needs a signal beyond the log.
    */
   'session/end-seed': { inherited?: true }
+  /**
+   * Retired: the removed DeepSeek session-log upload recorded that its endpoint
+   * accepted one delivery through `throughSeq`. Nothing writes it any more; the
+   * type stays known so existing logs that contain it remain readable.
+   */
+  'session-log-deepseek/delivery-accepted': {
+    /** Session identity the accepted delivery carried; inherited fork markers retain the parent's id. */
+    sessionId: SessionId
+    /** Accepted Session format generation; absence identifies version 0. */
+    sessionFormatVersion?: number
+    /** Last canonical event included in the accepted request. */
+    throughSeq: SessionSeq
+  }
+  /**
+   * Retired: the removed `/feedback` command and Session feedback recorder
+   * recorded one human remark about this session. Nothing writes it any more;
+   * the type stays known so existing logs that contain it remain readable.
+   */
+  'feedback/record': {
+    /** Free-text remark with surrounding whitespace removed; never empty when present. */
+    readonly text?: string
+    /** Category the human filed the remark under. */
+    readonly category?:
+      | 'task-result'
+      | 'instruction-following'
+      | 'product-interaction'
+      | 'service-stability'
+      | 'resource-cost'
+      | 'security-privacy-permission'
+      | 'other'
+  }
+  /**
+   * Retired: the removed message ratings recorded the complete current value
+   * of one assistant message's rating after a create or edit. Nothing writes it
+   * any more; the type stays known so existing logs that contain it remain
+   * readable.
+   */
+  'feedback/message-put': {
+    /** Owning Session; inherited feedback in a fork belongs to its parent. */
+    readonly sessionId: SessionId
+    /** Value after this mutation, including the original creation time. */
+    readonly item: {
+      /** Stable identity of the assistant message inside the owning Session. */
+      readonly messageId: MessageId
+      /** Overall positive or negative judgment. */
+      readonly rating: 'positive' | 'negative'
+      /** Optional explanation, preserved verbatim after validation. */
+      readonly note?: string
+      /** Category the human filed the judgment under. */
+      readonly category?:
+        | 'task-result'
+        | 'instruction-following'
+        | 'product-interaction'
+        | 'service-stability'
+        | 'resource-cost'
+        | 'security-privacy-permission'
+        | 'other'
+      /** Equality-only token replaced by every material create or update. */
+      readonly version: Branded<'MessageFeedbackVersion'>
+      /** Host-assigned creation time in Unix epoch milliseconds. */
+      readonly createdAt: number
+      /** Host-assigned time of the most recent material update. */
+      readonly updatedAt: number
+    }
+  }
+  /**
+   * Retired: the removed message ratings recorded the deletion of one
+   * message's rating; earlier ratings and notes stay in the log. Nothing writes
+   * it any more; the type stays known so existing logs that contain it remain
+   * readable.
+   */
+  'feedback/message-delete': {
+    /** Session that owns the deleted feedback. */
+    readonly sessionId: SessionId
+    /** Message whose feedback was removed. */
+    readonly messageId: MessageId
+  }
+  /**
+   * Retired: the removed DeepSeek web search recorded the exact secret-free
+   * request of one auxiliary search immediately before sending it to DeepSeek.
+   * Nothing writes it any more; the type stays known so existing logs that
+   * contain it remain readable.
+   */
+  'web/deepseek-search-llm-request': {
+    /** Fully resolved Messages endpoint. */
+    readonly endpoint: string
+    /** `anthropic-version` header value. */
+    readonly apiVersion: string
+    /** Exact JSON body sent to the provider. */
+    readonly body: {
+      readonly model: string
+      readonly max_tokens: number
+      readonly messages: readonly [{
+        readonly role: 'user'
+        readonly content: readonly [{
+          readonly type: 'text'
+          readonly text: string
+        }]
+      }]
+      readonly tools: readonly [{
+        readonly type: 'web_search_20250305'
+        readonly name: 'web_search'
+        readonly max_uses: number
+      }]
+      /**
+       * Thinking mode for the auxiliary turn. The provider always sent
+       * `disabled`; absent means the request omitted the field and the
+       * provider applied its default.
+       */
+      readonly thinking?: { readonly type: 'disabled' }
+    }
+  }
 }
 ```
 
@@ -1112,29 +1224,6 @@ What a persistence backend relies on: the durable log persists every event lossl
 
 The backends that consume this contract are on [persistence.md](persistence.md).
 
-## Session-log upload exclusions
-
-`ctx.sessionLogDeepSeek.registerExclusion()` registers a caller-owned predicate over `SessionLogUploadRequest`. Any match omits the log contribution and its acceptance callback before reading Session events. No match preserves normal upload eligibility. The [package README](../../packages/session/session-log-deepseek/README.md#upload-exclusions) defines failure and disposal behavior.
-
-```ts type-equiv
-/** Request identity inspected before preparing a Session-log contribution. */
-interface SessionLogUploadRequest {
-  /** Live Session whose canonical log would be contributed. */
-  readonly sessionId: SessionId
-  /** Auxiliary request classification; absent for ordinary conversation requests. */
-  readonly purpose?: string
-}
-```
-
-```ts type-equiv
-/**
- * Synchronous, side-effect-free upload exclusion owned by its registering plugin.
- * @param request - request identity; the predicate must not mutate it.
- * @returns `true` to omit the log field and acceptance callback, or `false` to keep checking eligibility.
- */
-type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
-```
-
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -1438,26 +1527,6 @@ abstract open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlyS
 Types: [SessionHeader](persistence.md) · [SessionHeaderMeta](persistence.md) · [SessionId](core.md)
 
 Source: [`packages/core/session-data/src/data.ts`](../../packages/core/session-data/src/data.ts)
-
-<a id="ctxsessionlogdeepseek--sessionlogdeepseekservice"></a>
-
-### `ctx.sessionLogDeepSeek` — `SessionLogDeepSeekService`
-
-Incremental Session-log contributor with caller-owned upload exclusions.
-
-```ts cordis-catalog
-/**
- * Exclude matching requests before reading or preparing their log contribution.
- * Any matching rule suppresses both the field and its acceptance callback. With
- * no matching rules, normal upload eligibility applies. A throwing rule fails
- * this contribution; the request-extension registry omits it and reports the error.
- * @param exclude - synchronous, side-effect-free predicate; `true` skips this upload.
- * @returns effect disposer that removes this registration when called or when the caller unloads.
- */
-registerExclusion(exclude: SessionLogUploadExclusion): () => Promise<void>
-```
-
-Source: [`packages/session/session-log-deepseek/src/index.ts`](../../packages/session/session-log-deepseek/src/index.ts)
 
 <a id="ctxsessions--sessionstore"></a>
 

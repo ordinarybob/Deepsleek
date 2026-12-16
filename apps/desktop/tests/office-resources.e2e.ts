@@ -61,6 +61,7 @@ describe.skipIf(!existsSync(builtHost))('built Desktop Host Office resources', (
     const root = mkdtempSync(join(tmpdir(), 'dsh-desktop-office-'))
     let host: DesktopHostProcess | undefined
     const failures: Error[] = []
+    const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     try {
       const { project, paths } = await prepareDesktopHome(root)
       const runtime = join(root, 'runtime')
@@ -96,8 +97,12 @@ describe.skipIf(!existsSync(builtHost))('built Desktop Host Office resources', (
       expect(skills.resources).toEqual(['SKILL.md'])
       expect(skills.content.office).toContain('# Office tasks')
       expect(skills.content.office).toContain('`document_render`')
+      // The standard Web profile normally prints a login URL. Desktop uses IPC.
+      const stdout = output.mock.calls.map(([chunk]) => String(chunk)).join('')
+      expect(stdout.includes('?token=')).toBe(false)
       expect(failures).toEqual([])
     } finally {
+      output.mockRestore()
       await host?.stop()
       rmSync(root, { recursive: true, force: true })
     }

@@ -19,7 +19,9 @@ const quote = 'selected source text'
 
 function bench(composerBlock?: () => ComposerBlock | undefined) {
   const sink = vi.fn(() => Promise.resolve<SubmitOutcome>({ kind: 'success' }))
+  const mirrored: DraftSnapshot[] = []
   const shell = new SessionInputShell({
+    persistDraft: (draft) => { mirrored.push(draft) },
     actx: {} as Context,
     defaultSink: sink,
     commandAttachments: {
@@ -30,7 +32,7 @@ function bench(composerBlock?: () => ComposerBlock | undefined) {
     quoteRemoveLabel: () => 'Remove quote',
     ...(composerBlock === undefined ? {} : { composerBlock }),
   })
-  return { shell, sink }
+  return { shell, sink, mirrored }
 }
 
 function quoteKeys(shell: SessionInputShell): string[] {
@@ -77,9 +79,7 @@ describe('QuoteNode composer lifecycle', () => {
   })
 
   it('persists through DraftSnapshot restore as an atomic quote', () => {
-    const first = bench().shell
-    const mirrored: DraftSnapshot[] = []
-    first.bindDraftPersistence((document) => { mirrored.push(document) })
+    const { shell: first, mirrored } = bench()
     expect(first.insertQuote(quote)).toBe(true)
     const persisted = mirrored.at(-1)
     expect(persisted).toEqual({ text: '> selected source text ', references: [], quotes: [{ offset: 0, length: 22, text: quote }] })
@@ -96,9 +96,7 @@ describe('QuoteNode composer lifecycle', () => {
 
   it('shows an owner summary in place of the text while drafts, editor state, and the sent message keep the text', async () => {
     const summary = { label: 'index.ts L78', title: 'src/index.ts', detail: 'L78', body: 'rename this' }
-    const { shell, sink } = bench()
-    const mirrored: DraftSnapshot[] = []
-    shell.bindDraftPersistence((document) => { mirrored.push(document) })
+    const { shell, sink, mirrored } = bench()
     expect(shell.actions.insertQuote(quote, summary)).toBe(true)
     const persisted = mirrored.at(-1)
     expect(persisted).toEqual({ text: '> selected source text ', references: [], quotes: [{ offset: 0, length: 22, text: quote, summary }] })
@@ -124,9 +122,7 @@ describe('QuoteNode composer lifecycle', () => {
 
   it('treats a summary added or changed at the same text and offset as a draft change', () => {
     const summary = { label: 'index.ts L78', title: 'src/index.ts', detail: 'L78', body: 'rename this' }
-    const { shell } = bench()
-    const mirrored: DraftSnapshot[] = []
-    shell.bindDraftPersistence((document) => { mirrored.push(document) })
+    const { shell, mirrored } = bench()
     shell.insertQuote(quote)
     const plain = shell.draftSnapshot
     const revision = shell.snapshot.draftRev
@@ -259,10 +255,8 @@ describe('QuoteNode composer lifecycle', () => {
 
   it('mirrors the cleared draft through the Session lifetime once the Host accepts it', async () => {
     let settle!: (outcome: { kind: 'success' }) => void
-    const { shell, sink } = bench()
+    const { shell, sink, mirrored } = bench()
     sink.mockImplementationOnce(() => new Promise((resolve) => { settle = resolve }))
-    const mirrored: DraftSnapshot[] = []
-    shell.bindDraftPersistence((document) => { mirrored.push(document) })
     shell.insertQuote(quote)
     const submitted = shell.draftSnapshot
     shell.submit('queue')

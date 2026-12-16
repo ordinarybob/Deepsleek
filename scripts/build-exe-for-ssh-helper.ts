@@ -11,7 +11,9 @@ import { verifyRuntimeClosure } from './verify-runtime-closure.ts'
 import { pnpmInvocation, restoreLegacyHoists } from './executable-packaging.ts'
 import { materializeStagedLinks, deduplicateStagedWorkspacePackages } from './build-exe-for-python-sdk-staging.ts'
 import { resolveLinuxNodePtyAddon } from './executable-native-pty.ts'
-import { artifactManifestSchema, fileDigest, payloadFiles, SSH_HELPER_TARGETS, verifyPayload, type SshHelperTarget } from './ssh-helper/artifact.ts'
+import {
+  artifactManifestSchema, fileDigest, preparePayloadFiles, SSH_HELPER_TARGETS, verifyPayload, type SshHelperTarget,
+} from './ssh-helper/artifact.ts'
 import { probeHelper } from './ssh-helper/probe.ts'
 import { verifyNativePayload } from './ssh-helper/native.ts'
 
@@ -162,9 +164,7 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
       commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim() !== '',
       protocol: hello.protocol, nodeVersion: hello.nodeVersion,
-      files: await Promise.all((await payloadFiles(product)).map(async path => ({
-        path, sha256: await fileDigest(join(product, path)), mode: (await lstat(join(product, path))).mode & 0o777,
-      }))),
+      files: await preparePayloadFiles(product),
     })
     await writeFile(join(product, 'manifest.json'), `${JSON.stringify(metadata, null, 2)}\n`)
     await verifyPayload(product)

@@ -9,7 +9,7 @@ import { ZH_BROWSER_LOCALE } from './support.ts'
 
 const artifacts = fileURLToPath(new URL('../../../.artifacts/home-whale/', import.meta.url))
 
-describe('official home whale in the default web profile', () => {
+describe('Deepsleek home shark in the default web profile', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -34,6 +34,13 @@ describe('official home whale in the default web profile', () => {
     } finally {
       await scaffold?.close()
     }
+  })
+
+  it('renders the Deepsleek shield in the blank conversation', async () => {
+    const mark = page.locator('[data-conversation-content] svg[viewBox="6 -14 444 444"][width="34"]')
+    await mark.waitFor()
+    expect(await mark.locator('path').count()).toBe(3)
+    expect(await mark.locator('path').first().getAttribute('stroke')).toBe('#20e6f3')
   })
 
   it('alternates grayscale dot and code breaches on click and respects reduced motion', async () => {

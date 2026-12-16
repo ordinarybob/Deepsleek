@@ -197,3 +197,17 @@ export function selectedText(selection: TextSelection): string | null {
   const text = projection.text.slice(start, end).trim()
   return text === '' ? null : text
 }
+
+/**
+ * Capture a visible selection when the user opens the menu on a selected
+ * link or file mention. Moving focus to the menu can collapse the range.
+ * @param trigger - the element receiving the context gesture.
+ * @returns the selected text only if it intersects this trigger.
+ */
+export function menuSelection(trigger: HTMLElement): { selectedText?: string } {
+  const selection = trigger.ownerDocument.getSelection()
+  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return {}
+  if (!selection.getRangeAt(0).intersectsNode(trigger)) return {}
+  const text = selection.toString()
+  return text === '' ? {} : { selectedText: text }
+}

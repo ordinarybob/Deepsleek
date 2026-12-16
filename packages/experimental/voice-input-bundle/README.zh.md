@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-此可选 Bundle 组合语音服务定义、DeepSeek 云端与本地 SenseVoice Provider、带认证的 Remote 与浏览器麦克风控件。随包配置默认禁用。
+此可选 Bundle 组合语音识别注册表、本地 SenseVoice 提供方、经过鉴权的 Remote 和浏览器麦克风控件。随附配置默认禁用它。
 
 ## 目录
 
@@ -25,9 +25,9 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用此包
 
-打开 Web 侧栏的插件管理页并启用带蓝色声波图标的“语音输入”。有 DeepSeek 账号或 API Key 时，云端识别已就绪，不弹提示。两者都没有且本地模型需要准备时，弹窗提供“登录 DeepSeek”“下载本地模型”和“稍后”；“下载本地模型”打开 Bundle 详情。缓存完整时不会提示安装。在详情中选择“下载并准备”；默认折叠的当前步骤摘要可展开为完整步骤列表。下载报告真实字节，校验和加载显示等待时间。就绪后点击模型选择器与发送按钮之间的麦克风，再点击停止以插入转写文字。Bundle 详情通过 Settings 服务保存识别器和语言。禁用 Bundle 会取消当前任务；缓存资源保留在磁盘上。
+在**插件**中启用**语音输入**。如果本地模型需要准备，请打开 Bundle 详情，查看存储空间、内存和下载源后选择**下载并准备**。进度视图会显示已下载字节数及校验和加载耗时。准备就绪后点击麦克风，再点击**停止**即可插入可编辑的转写文本。禁用 Bundle 会取消进行中的任务并保留已缓存的资源。
 
-识别服务默认为“自动”：已登录 DeepSeek 账号或配置了 DeepSeek API Key 时使用 DeepSeek 云端 Provider，否则使用本地 SenseVoice Provider。云端 Provider 按其 [README](../speech-to-text-deepseek/README.zh.md) 所述把录音发送到 DeepSeek 服务。
+自动模式默认使用本地 SenseVoice。其他提供方可向同一服务注册。Bundle 详情会显示各提供方处理音频的位置。可在详情中选择其他提供方和语言，或在配置中编辑自动选择顺序。
 
 -----
 
@@ -37,7 +37,7 @@ kind: "package-bundle"
 <details>
 <summary>维护者信息 — 点击展开</summary>
 
-静态 `cordis.patch.yml` 添加五个语音条目，设置 `defaultProvider: auto` 与 `autoOrder: [deepseek-asr, sensevoice-local]`，并通过 `dshHomePath` 提供本地 Provider 缓存目录。可选 Bundle 安装使插件管理器能够发现此包，但不会在默认配置中选择它。浏览器贡献拥有其生成 Remote 的挂载；稳定 API Remotes 不导入实验性代码。
+`cordis.patch.yml` 挂载四个条目，设置 `defaultProvider: auto` 与 `autoOrder: [sensevoice-local]`，并通过 `dshHomePath` 提供本地模型缓存目录。浏览器插件挂载自身生成的 Remote，稳定的 API Remote 独立于实验性代码。
 
 </details>
 
@@ -63,7 +63,7 @@ kind: "package-bundle"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 此 Bundle 提供一个云端识别器和一个本地识别器。额外 Provider 使用不同 id 注册到同一服务。Bundle 不增加模型工具或修改智能体循环。
+- 此 Bundle 随附一个本地识别器。其他提供方须使用不同的 id。语音输入只插入草稿，不会发送消息。
 - 安装 dsh 时会一并安装 `sherpa-onnx-node` 及其平台原生运行时（含 ONNX Runtime），即使此 Bundle 处于禁用状态。运行时的磁盘占用和下载量独立于“下载并准备”所下载的模型；原生包体积随平台和版本变化。
 
 -----

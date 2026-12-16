@@ -5,7 +5,7 @@ workflow:
 
 stages:
   - build
-  - publish
+  - verify
 
 variables:
   GIT_DEPTH: "0"
@@ -152,8 +152,8 @@ runtime-windows-x64:
     paths: [release/win-x64/*.whl]
     expire_in: 1 week
 
-publish-python:
-  stage: publish
+verify-python:
+  stage: verify
   tags: [linux-x64]
   resource_group: python-release
   needs:
@@ -185,7 +185,3 @@ publish-python:
     - test -f "release/macos-x64/deepseek_harness_runtime_bin-${DSH_WHEEL_VERSION}-py3-none-macosx_14_0_x86_64.whl"
     - test -f "release/win-x64/deepseek_harness_runtime_bin-${DSH_WHEEL_VERSION}-py3-none-win_amd64.whl"
     - python -m twine check release/*/*.whl
-    - export TWINE_USERNAME=gitlab-ci-token
-    - export TWINE_PASSWORD="$CI_JOB_TOKEN"
-    - export TWINE_REPOSITORY_URL="$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/pypi"
-    - python -m twine upload --non-interactive release/*/*.whl || { echo 'Publish failed. GitLab does not overwrite an existing version; create a new python-v<repository-version> tag.'; exit 1; }

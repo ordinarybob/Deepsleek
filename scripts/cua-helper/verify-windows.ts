@@ -14,9 +14,9 @@ const manifest = z.object({
 })
 
 /**
- * Require the signed win-x64 payload in the Windows provider selected for publication.
- * @param tarball - Path from the npm publication order.
- * @param expected - Commit checked out for publication.
+ * Require the signed win-x64 payload in the Windows provider selected for packaging.
+ * @param tarball - Path from the package list.
+ * @param expected - Commit checked out for packaging.
  * @throws If the archive contains an unexpected native directory or fails the commit or file checks.
  */
 export function verifyWindowsHelperTarball(tarball: string, expected: { commit: string }): void {

@@ -6,8 +6,8 @@
   en: 65c981be6a40344b
   zh: 468873de4e2db85f
 /deepseek-ai-dsh-client-ui-plugin-manager:
-  en: 719d90bd71d7b957
-  zh: 492767e7ea9f88f8
+  en: cab59fd44398760a
+  zh: ccc3e3809c2bc634
 /deepseek-ai-dsh-client-ui-plugin-manager/summary:
   en: 826279404bde4305
   zh: af357e78d6e8f2d3
@@ -15,14 +15,14 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package:
-  en: 951727a488afd670
-  zh: 283c2e8017a1f89f
+  en: 6202131087dad283
+  zh: 4280f369df113f12
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/installing-a-bundle:
-  en: c1bb43b2ebd0cf79
-  zh: 0d3237b3afa205a6
+  en: ea2a241d3326c446
+  zh: e37de556edaf6db0
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/updating-a-bundle:
-  en: 934d4723dff36a1f
-  zh: baa6f1ed282ff8c1
+  en: dd63e1ba0c01ffaf
+  zh: 08000897c0358d2f
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/switching-a-bundle:
   en: d1b8657fe1e6cff9
   zh: eec4b854d6e514f7
@@ -30,8 +30,8 @@
   en: 2c338faf806bd469
   zh: fe947a1b27382e5d
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/configuration-pages:
-  en: cae23343cfeded41
-  zh: 40493bc7acd9518b
+  en: 12c40a14cbf4088a
+  zh: ee6b992b9f05aced
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/detail-page-extension-points:
   en: 16dbfb0ab558c951
   zh: adf098c0751a7144
@@ -42,8 +42,8 @@
   en: 203168fc87e939bd
   zh: 72d0ccd2c54f3f44
 /deepseek-ai-dsh-client-ui-plugin-manager/understand-the-implementation/registration:
-  en: 93871919adaf1082
-  zh: 67c9ef0b500e6917
+  en: e74e8745298f32da
+  zh: d97a4682da844e01
 /deepseek-ai-dsh-client-ui-plugin-manager/understand-the-implementation/the-store:
   en: 78313a53b25ee1f3
   zh: b229a8c27ea4b348

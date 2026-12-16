@@ -122,7 +122,14 @@ describe('documentation staging', () => {
 
     expect(STAGED_DOCS_DIRECTORY.endsWith(join('apps', 'cli', 'docs'))).toBe(true)
     expect(readFileSync(join(destination, 'upgrade-guide/README.md'), 'utf8')).toContain('Generated when `@deepseek-ai/dsh` is packed')
-    for (const file of ['architecture.md', 'user/index.md']) expect(existsSync(join(destination, file)), file).toBe(true)
+    for (const file of [
+      'architecture.md', 'user/index.md',
+      'user/guide/index.md', 'user/guide/index.zh.md',
+      'user/guide/providers.md', 'user/guide/providers.zh.md',
+      'upgrade-guide/v0.3.0-rc.3/pristine-profiles/guide.md', 'upgrade-guide/v0.3.0-rc.3/pristine-profiles/guide.zh.md',
+    ]) {
+      expect(existsSync(join(destination, file)), file).toBe(true)
+    }
     for (const excluded of ['AGENTS.md', 'postmortem', 'persistence-changes', 'i18n', 'testing.md']) expect(existsSync(join(destination, excluded)), excluded).toBe(false)
   })
 

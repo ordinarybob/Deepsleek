@@ -36,6 +36,7 @@ kind: "package-reference"
 ```yaml
 - name: '@deepseek-ai/dsh-llm-deepseek-api-key'
   config:
+    baseURL: https://gateway.example/anthropic
     apiKeyEnv: DEEPSEEK_API_KEY
     retryPolicy:
       mode: always

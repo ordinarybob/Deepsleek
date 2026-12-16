@@ -6,9 +6,9 @@
 
 ## 配置模型
 
-打开**设置 → 模型**，输入 [DeepSeek API 密钥](https://platform.deepseek.com/)并保存。模型路由会立即可用，不需要重启服务器。
+首次启动时选择**打开模型设置**，也可以进入**设置 → 模型**。选择要使用的提供商。如使用 DeepSeek API，请在卡片的**高级设置**中填写兼容 Messages 的**API 地址**，提供相应的 API 密钥，然后选择**保存**。只填写密钥不会设置端点。
 
-[模型配置指南](./providers.zh.md)介绍其他提供方和自定义 OpenAI 兼容端点。
+[模型配置指南](./providers.zh.md)还介绍环境变量、第三方提供商和自定义网关。变更从下一次请求起生效。
 
 ## 选择工作区
 
@@ -22,10 +22,21 @@
 
 Agent（智能体）可以读取和编辑工作区文件、运行命令、委派工作并维护计划。如果根据当前权限策略，某项操作需要审批，Web UI 会先询问你。
 
+<a id="optional-features"></a>
+
+## 可选功能
+
+打开**插件**，为当前配置选择要启用的功能。
+
+- **自动授权审查**随附但默认关闭。启用后，当前会话的权限选择器会加入**自动审查**。审查器使用你的模型，可能会额外消耗 token。
+- **语音输入**使用本地 SenseVoice。如果缺少模型，请在插件详情中选择**下载并准备**。**语音朗读**需要另行安装[语音合成提供方](../../../packages/experimental/read-aloud-bundle/README.zh.md)，并在 `text-to-speech.defaultProvider` 中填写其 ID。
+- 启用 [Codex 子智能体](../../../packages/subagent/subagent-codex/README.zh.md)或 [Claude Code 子智能体](../../../packages/subagent/subagent-claude-code/README.zh.md)时，程序会按需安装相应的插件包。从源码运行时会链接工作区内已构建的包，打包版则从注册表请求对应版本。两个原生运行时分别使用自己的认证配置。
+- **连接器**会在**插件**中添加一个标签页。请分别安装所需的连接器并连接账号。该标签页会从注册表请求与当前 Harness 版本一致的包。
+- [GitHub 评审](./github-review.zh.md)需要同时安装两个 webhook 插件。[记忆集成](./mcp-memory.zh.md)需要单独配置 MCP 服务器。
+
 ## 继续使用
 
 - [配置模型](./providers.zh.md)
-- [导入 DeepSeek 对话](./deepseek-chat-import.zh.md)
 - [使用自动电脑操作](./computer-use.zh.md)
 - [在 Session 之间发送消息](../session-control.zh.md)
 - [使用 Python SDK](./python-sdk.zh.md)

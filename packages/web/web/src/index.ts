@@ -1,9 +1,7 @@
 /**
  * Service Definition for the web access capability seam (`ctx.web`): registries and provider-selecting execution for search and
- * fetch. Duplicate ids are rejected. At execution time, a configured provider must exist and
- * be usable; without one, exactly one usable provider is required, except that a search prefers the
- * usable DeepSeek provider assigned to the route of the model request it serves, so selection never
- * depends on registration order.
+ * fetch. Duplicate ids are rejected. A configured provider must exist and be usable. Otherwise
+ * exactly one provider must be usable. Neither registration order nor model route affects selection.
  * @module @deepseek-ai/dsh-web
  */
 
@@ -14,6 +12,8 @@ import type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebProviderAvailability,
+  WebProviderAvailabilityList,
   WebProviderInfo,
   WebProviderList,
   WebSearchProvider,
@@ -30,6 +30,8 @@ export type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebProviderAvailability,
+  WebProviderAvailabilityList,
   WebProviderInfo,
   WebProviderList,
   WebSearchProvider,
@@ -50,21 +52,7 @@ interface Selection<P> {
   readonly configuredId?: string
   /** Providers registered for this capability kind. */
   readonly providers: ReadonlyMap<string, P>
-  /** The provider that wins among the usable ones while none is configured, if it is usable. */
-  readonly preferredId?: string
 }
-
-/** Provider routes of the DeepSeek API-key and account models. */
-const DEEPSEEK_MODEL_ROUTES: ReadonlySet<string> = new Set(['deepseek-official', 'deepseek-account'])
-
-/**
- * Search provider preferred for a model request on a DeepSeek model route while none is configured: DeepSeek
- * Messages search, which DeepSeek serves without a per-search charge.
- */
-const DEEPSEEK_ROUTE_SEARCH_PROVIDER = 'deepseek-official'
-
-/** Search provider preferred on every other route and outside a model request while none is configured. */
-const OTHER_ROUTE_SEARCH_PROVIDER = 'deepseek-search-api'
 
 /**
  * Config for the web seam. `searchProvider` / `fetchProvider` pin which provider
@@ -75,10 +63,7 @@ const OTHER_ROUTE_SEARCH_PROVIDER = 'deepseek-search-api'
  * fields rather than introduce a hidden priority chain.
  */
 export interface WebRuntimeConfig {
-  /**
-   * Explicit search provider id. Omitted = the usable DeepSeek provider assigned to the route of the model
-   * request, and otherwise auto-select when exactly one usable.
-   */
+  /** Explicit search provider id. Omitted = auto-select when exactly one usable. */
   readonly searchProvider: Volatile<string | undefined>
   /** Explicit fetch provider id. Omitted = auto-select when exactly one usable. */
   readonly fetchProvider: Volatile<string | undefined>
@@ -86,17 +71,13 @@ export interface WebRuntimeConfig {
 
 /**
  * The web access service. Registered as `ctx.web` (one instance per context)
- * and exposed to Clients as the `web` Remote namespace (`listProviders`).
+ * and exposed to Clients as the `web` Remote namespace (`listProviders` and `providers`).
  *
  * Selection semantics (resolved at execution time, never order-dependent):
  * - A configured id that is registered and `available()` → that provider.
  * - A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.
  * - A configured id registered but unavailable →
  *   `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.
- * - No search id configured, and the provider assigned to the route of the model request
- *   the search serves is usable → that provider: `deepseek-official` (Messages search) on the
- *   `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other
- *   route and outside a model request.
  * - No id configured, exactly one registered usable provider → that provider.
  * - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
  * - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
@@ -178,6 +159,15 @@ export class WebRuntime extends TypertRemoteService {
     }
   }
 
+  /**
+   * List provider ids and local availability for clients that use Deepsleek's provider status view.
+   * @returns one list per capability, sorted by id. No credentials or settings are included.
+   */
+  @Remote
+  providers(): WebProviderAvailabilityList {
+    return { search: providerStatuses(this.searchProviders), fetch: providerStatuses(this.fetchProviders) }
+  }
+
   /** Emit `web/providers-changed`, containing each listener's failure so none vetoes the mutation. */
   private emitProvidersChanged(): void {
     for (const listener of this.ctx.events.dispatch('emit', ['web/providers-changed'])) {
@@ -205,7 +195,7 @@ export class WebRuntime extends TypertRemoteService {
    * @returns the provider's results, capped to `request.maxResults`.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    const result = await this.selectSearchProvider(request.llmProvider).search(request, signal)
+    const result = await this.selectSearchProvider().search(request, signal)
     return capSources(result, request.maxResults)
   }
 
@@ -218,22 +208,14 @@ export class WebRuntime extends TypertRemoteService {
    * @returns false only when the selected provider reports that it cannot authenticate.
    */
   async searchReady(llmProvider?: string): Promise<boolean> {
-    return await selectedProviderReady(() => this.selectSearchProvider(llmProvider), llmProvider)
+    return await selectedProviderReady(() => this.selectSearchProvider(), llmProvider)
   }
 
-  /**
-   * Select the search provider with the rules above, throwing the matching {@link WebError}.
-   * @param llmProvider - provider route id of the model request the search serves, when known.
-   * @returns the provider the search runs through.
-   */
-  private selectSearchProvider(llmProvider: string | undefined): WebSearchProvider {
+  /** Select the search provider with the rules above, throwing the matching {@link WebError}. */
+  private selectSearchProvider(): WebSearchProvider {
     const configuredId = this.config.searchProvider.get() ?? this.searchProviderEnv
-    const preferredId = llmProvider !== undefined && DEEPSEEK_MODEL_ROUTES.has(llmProvider)
-      ? DEEPSEEK_ROUTE_SEARCH_PROVIDER
-      : OTHER_ROUTE_SEARCH_PROVIDER
     return resolveProvider({
       providers: this.searchProviders,
-      preferredId,
       ...configuredId !== undefined ? { configuredId } : {},
     })
   }
@@ -287,6 +269,13 @@ interface ResolvableProvider {
   ready?(llmProvider: string | undefined): Promise<boolean>
 }
 
+/** Read the local status of every registered provider of one capability. */
+function providerStatuses(providers: ReadonlyMap<string, ResolvableProvider>): WebProviderAvailability[] {
+  return [...providers.values()]
+    .map(provider => ({ id: provider.id, available: provider.available() }))
+    .sort((a, b) => a.id < b.id ? -1 : 1)
+}
+
 /**
  * Ask the provider an operation selects whether it can authenticate for one chat route.
  * @param select - the operation's selection; throws its {@link WebError} when no provider qualifies.
@@ -315,8 +304,6 @@ function resolveProvider<P extends ResolvableProvider>(selection: Selection<P>):
     return provider
   }
   const usable = [...providers.values()].filter(provider => provider.available())
-  const preferred = usable.find(provider => provider.id === selection.preferredId)
-  if (preferred !== undefined) return preferred
   const [single] = usable
   if (single === undefined) {
     throw new WebError('no usable web provider is registered', 'WEB_PROVIDER_UNAVAILABLE')

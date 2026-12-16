@@ -82,7 +82,7 @@ Every record below is a partial supersession, kept and cross-linked.
 
 **Lazy restore of read-mode data on the first `getState`.** Not adopted: it makes the data object look up the cache on the read path and requires `getState` to distinguish "never read" from "no record"; restoring at `open` happens once, writes nothing back, and is synchronous.
 
-**Keep `coldSnapshot` and widen the cache's write entry to a data for the importer.** Not adopted: the cache writes live Sessions only. The importer creates the data through `sessionData.create` and a short-lived Agent whose `session/created` writes the rows ([chat import](../../../../packages/account/deepseek-chat-import/README.md)).
+**Keep `coldSnapshot` and widen the cache's write entry to a data for the importer.** Not adopted: the cache writes live Sessions only. The importer creates the data through `sessionData.create` and a short-lived Agent whose `session/created` writes the rows ([chat import](https://github.com/deepseek-ai/deepseek-harness/blob/181d6850adc0aee018af2e4d66def7f42f23e3be/packages/account/deepseek-chat-import/README.md)).
 
 **Delete the predecessor-title fallback.** Not adopted: after a Host restart a forked Session's title comes from a record of an earlier format generation. The `acceptLowerFormatVersion: true` option keeps it, and the caller names `['title']`.
 

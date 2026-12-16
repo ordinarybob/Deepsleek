@@ -6,9 +6,9 @@ Start the Web UI through the [root README](../../../README.md#run); the command 
 
 ## Configure a model
 
-Open **Settings → Models**, enter a [DeepSeek API key](https://platform.deepseek.com/), and save it. The model route becomes usable immediately without restarting the server.
+Choose **Open Models** on first launch, or open **Settings → Models**. Pick the provider you want to use. For the DeepSeek API card, enter a Messages-compatible **Base URL** under **Advanced settings**, supply its API key and select **Apply**. A key alone leaves the endpoint unset.
 
-The [model configuration guide](./providers.md) covers other providers and custom OpenAI-compatible endpoints.
+The [model configuration guide](./providers.md) also covers environment variables, third-party providers and custom gateways. Changes apply to the next request.
 
 ## Choose a workspace
 
@@ -22,10 +22,19 @@ Start a session and send:
 
 The agent can read and edit workspace files, run commands, delegate work, and maintain a plan. The Web UI asks before operations that require approval under the active permission policy.
 
+## Optional features
+
+Open **Plugins** to choose which features to enable in your profile.
+
+- **Auto authorization review** ships switched off. Enable it to add **Auto review** to the current session's permission picker. The reviewer uses your model and can spend additional tokens.
+- **Voice input** uses local SenseVoice. If the model is missing, choose **Download and prepare** in the plugin details. **Read aloud** needs a separate [speech synthesis provider](../../../packages/experimental/read-aloud-bundle/README.md) and its ID in `text-to-speech.defaultProvider`.
+- Enabling the [Codex subagent](../../../packages/subagent/subagent-codex/README.md) or [Claude Code subagent](../../../packages/subagent/subagent-claude-code/README.md) installs that bundle on demand. Source builds link the built workspace package. Packaged installations request the matching version from the registry. Each native runtime uses its own authentication.
+- **Connectors** adds a tab to **Plugins**. Install each connector separately and connect your account. The tab requests the package at the running Harness version from the registry.
+- [GitHub reviews](./github-review.md) require both webhook plugins. [Memory integrations](./mcp-memory.md) need a separately configured MCP server.
+
 ## Continue
 
 - [Configure models](./providers.md)
-- [Import DeepSeek chats](./deepseek-chat-import.md)
 - [Use computer use](./computer-use.md)
 - [Send messages between Sessions](../session-control.md)
 - [Use the Python SDK](./python-sdk.md)

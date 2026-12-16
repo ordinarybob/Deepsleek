@@ -111,7 +111,7 @@
   }
 }
 
-/* Bundle detail: availability, the voice preference, cost, and the guide link. */
+/* Bundle detail: availability, voice preference and provider use. */
 .settings {
   display: grid;
   gap: 12px;
@@ -123,10 +123,6 @@
 }
 
 .status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -161,21 +157,7 @@
   overflow-wrap: anywhere;
 }
 
-.billing {
-  display: grid;
-  gap: 4px;
+.usage {
   font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
-}
-
-.link {
-  justify-self: start;
-  color: var(--dsw-alias-link);
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-  .link:hover {
-    text-decoration: underline;
-  }
 }

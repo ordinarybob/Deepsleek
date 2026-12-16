@@ -121,6 +121,7 @@ it('hot-reloads a real client-plugin source edit without refreshing the page', a
       world,
       {
         DEEPSEEK_API_KEY: 'keyless-hmr-no-call',
+        DEEPSEEK_BASE_URL: 'https://messages.example/anthropic',
         DSH_HOME: join(world, '.dsh'),
       },
     ))

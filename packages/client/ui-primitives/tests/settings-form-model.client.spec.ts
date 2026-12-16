@@ -64,6 +64,33 @@ describe('SettingsFormModel', () => {
     return { host, subject }
   }
 
+  it('keeps write-only drafts out of the settings document and ignores an emptied replacement', async () => {
+    const host = stubScope<Record<string, unknown>>()
+    host.publish({ status: 'ready', writable: true, value: { timeoutMs: 1000 }, revision: 4 })
+    acceptWrites(host)
+    const write = vi.fn(() => Promise.resolve(true))
+    const subject = new SettingsFormModel(host.scope, [settingsNumberField('timeoutMs')], [{ field: 'apiKey', write }])
+    const { edit } = subject.actions()
+    const blank = { text: '', overridden: false, invalid: false }
+    expect(subject.field('apiKey')).toEqual(blank)
+
+    edit('apiKey', 'draft')
+    edit('apiKey', '   ')
+    expect(subject.shell().dirty).toBe(false)
+    edit('timeoutMs', '2000')
+    await subject.save()
+    expect(host.mutate).toHaveBeenCalledExactlyOnceWith([{ op: 'set', path: ['timeoutMs'], value: 2000 }], 4)
+    expect(write).not.toHaveBeenCalled()
+
+    edit('apiKey', '  replacement  ')
+    expect(subject.field('apiKey')).toEqual({ ...blank, text: '  replacement  ' })
+    await subject.save()
+    expect(write).toHaveBeenCalledExactlyOnceWith('replacement')
+    expect(host.mutate).toHaveBeenCalledOnce()
+    expect(subject.field('apiKey')).toEqual(blank)
+    expect(subject.shell()).toMatchObject({ dirty: false, failed: false })
+  })
+
   it('reports a failed credential write even when another credential succeeds', async () => {
     const host = stubScope<Record<string, unknown>>()
     host.publish({ status: 'ready', writable: true, value: {} })
@@ -266,17 +293,18 @@ describe('SettingsFormModel', () => {
     expect(host.mutate).not.toHaveBeenCalled()
   })
 
-  it('refuses a second save while one is in flight', async () => {
+  it('ignores the card save action while a write is in flight', async () => {
     const { host, subject } = form()
     acceptWrites(host)
 
     subject.actions().edit('timeoutMs', '9000')
     const first = subject.save()
     expect(subject.shell().saving).toBe(true)
-    const second = subject.save()
-    await Promise.all([first, second])
+    subject.actions().save()
+    await first
 
     expect(host.mutate).toHaveBeenCalledTimes(1)
+    expect(subject.shell()).toMatchObject({ saving: false, dirty: false })
   })
 
   it('publishes a projection whenever the scope or a draft changes', () => {

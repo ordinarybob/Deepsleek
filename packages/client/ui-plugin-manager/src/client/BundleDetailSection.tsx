@@ -1,6 +1,6 @@
 /** A bundle's long description on its page: the Markdown document the Host reads for it. */
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
-import { DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Button, DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { bundleDetailKey, type BundleDetailFailure, type BundleDetailsState } from './detail-store.ts'
 
@@ -38,7 +38,13 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
   const { name, version, fromNpm, language, details, t, load, retry, image } = props
   const key = bundleDetailKey(name, version, language)
   const state = details[key]
-  useEffect(() => { load(name, version, language, fromNpm) }, [key, details])
+  // Loading an offered package and its images can contact npm file CDNs. Only local documentation opens automatically.
+  const [requested, setRequested] = useState<string>()
+  const allowed = !fromNpm || requested === key
+  const requestDetail = useCallback(() => { setRequested(key) }, [key])
+  useEffect(() => {
+    if (allowed) load(name, version, language, fromNpm)
+  }, [allowed, details, fromNpm, language, load, name, version])
   const labels = useDetailDocumentLabels({
     title: t('detailTitle'), loading: t('detailLoading'), retry: t('retry'), copy: t('copy'), copied: t('copied'),
     codeBlock: t('codeBlock.title'), wrap: t('codeBlock.wrap'), unwrap: t('codeBlock.unwrap'), footnotes: t('detailFootnotes'),
@@ -46,7 +52,10 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
   const detail = state?.status === 'ready' ? state.detail : undefined
   const document = detail?.status === 'found' ? detail.path : undefined
   const images = useMemo<MarkdownPathImages | undefined>(
-    () => document === undefined ? undefined : { resolve: value => image(name, document, value, fromNpm) },
+    () => document === undefined ? undefined : {
+      remoteAsLinks: true,
+      resolve: value => image(name, document, value, fromNpm),
+    },
     [name, document, fromNpm, image],
   )
   const shown = detailDocumentState(state?.status === 'error'
@@ -54,5 +63,9 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
     : state === undefined || state.status === 'loading' ? state : { status: 'ready', markdown: detail?.status === 'found' ? detail.markdown : undefined })
   const retryDetail = useCallback((): void => { retry(name, version, language, fromNpm) },
     [fromNpm, language, name, retry, version])
+  if (!allowed) {
+    if (version === undefined) return null
+    return <div><Button variant="outline" size="sm" onClick={requestDetail}>{t('detailLoadOnline')}</Button></div>
+  }
   return <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
 }

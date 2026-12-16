@@ -1,12 +1,9 @@
-// Real-composition acceptance for paced read-aloud. The scaffold boots the shipped Web Loader tree with the read-aloud
-// bundle and a cold-seeded reply of four sentences; one loopback double plays the API-key deployment's `/v1/tools/tts`.
-// The real DeepSeek authentication, synthesis registry, cloud synthesizer, Remote, pacing loop and Web Audio output run
-// end to end, so the requests the double receives are what a listener would be billed for. The voice preference is
-// saved through the real Settings service into the scaffold profile.
-import { createServer, type Server } from 'node:http'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+// The shipped registry, pacing loop, Remote, Web Audio and settings service run end to end.
+// Only the synthesizer is local to this scenario. It produces timed silence without an account or network.
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SynthesisInput, SynthesisProviderId } from '@deepseek-ai/dsh-text-to-speech'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
@@ -16,14 +13,12 @@ import {
 } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
 
-const OVERLAY_TEMPLATE = fileURLToPath(new URL('./fixtures/read-aloud/cordis.patch.yml', import.meta.url))
+const OVERLAY = fileURLToPath(new URL('./fixtures/read-aloud/cordis.patch.yml', import.meta.url))
 const BUNDLE = fileURLToPath(new URL('../../../packages/experimental/read-aloud-bundle', import.meta.url))
 // Borrowed read-only: this scenario needs any settled user and assistant pair, not a new recording.
 const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/session.v3.jsonl', import.meta.url))
 const READING_EXPECTED = fileURLToPath(new URL('./expected/read-aloud/reading.expected.md', import.meta.url))
 const MODE = webSnapshotMode()
-const KEY = 'sk-read-aloud-e2e'
-const KEY_REFERENCE = 'DSH_READ_ALOUD_E2E_KEY'
 
 /** Four sentences of about six seconds each: with a five-second target every sentence is one segment. */
 const SENTENCES = [
@@ -60,61 +55,44 @@ function replyFixture(raw: string): string {
   return renderSeedFixture(decoded.headerLine, events)
 }
 
-/** One synthesis request as the double received it. */
-interface SynthesisRequest {
-  readonly at: number
-  readonly authorization: string | undefined
-  readonly body: { text: string; voice_id: string; format: string; filter_markdown: boolean }
-}
-
-/** Loopback synthesis double: every request is answered with silence as long as its text reads; `failNext` answers 503 once. */
-async function synthesisDouble() {
-  const requests: SynthesisRequest[] = []
+/** A provider mounted through the same Host registry as a speech plugin. */
+function synthesisDouble(scaffold: WebScaffold) {
+  const requests: { at: number; body: SynthesisInput }[] = []
   const control = { failNext: false }
-  const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = []
-    req.on('data', (chunk: Buffer) => { chunks.push(chunk) })
-    req.on('end', () => {
-      if (req.method !== 'POST' || req.url !== '/v1/tools/tts') { res.writeHead(404).end(); return }
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as SynthesisRequest['body']
-      requests.push({ at: performance.now(), authorization: req.headers.authorization, body })
+  // The built registry and the Host's error classifier must share the same class identity.
+  const { SpeechSynthesisError } = createRequire(import.meta.url)('@deepseek-ai/dsh-text-to-speech') as typeof import('@deepseek-ai/dsh-text-to-speech')
+  const close = scaffold.ctx.textToSpeech.register({
+    info: {
+      id: brandString<SynthesisProviderId>('fixture-speech'), name: 'Fixture speech', location: 'host-local',
+      audio: { encoding: 'pcm-s16le', sampleRate: 24_000 }, maxCharacters: 2000, voices: ['First', 'Second'],
+    },
+    async *synthesize(body, signal) {
+      signal.throwIfAborted()
+      requests.push({ at: performance.now(), body })
       if (control.failNext) {
         control.failNext = false
-        res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'busy' } }))
-        return
+        throw new SpeechSynthesisError('rate-limited', 'busy')
       }
       // 70 ms per letter of 24 kHz 16-bit mono PCM, the estimate the Host segments by.
       const samples = Math.round(body.text.replace(/[^A-Za-z]/g, '').length * 0.07 * 24_000)
-      res.writeHead(200, { 'content-type': 'audio/pcm' }).end(Buffer.alloc(samples * 2))
-    })
+      yield new Uint8Array(samples * 2)
+    },
   })
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
-  const address = server.address()
-  if (address === null || typeof address === 'string') throw new Error('synthesis double: missing listener address')
-  return {
-    origin: `http://127.0.0.1:${address.port}`, requests, control,
-    close: () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => { resolve() }) }),
-  }
+  return { requests, control, close }
 }
 
 describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply', () => {
-  let root: string | undefined
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
-  let services: Awaited<ReturnType<typeof synthesisDouble>>
-  const previousKey = process.env[KEY_REFERENCE]
+  let services: ReturnType<typeof synthesisDouble>
 
   beforeAll(async () => {
-    services = await synthesisDouble()
-    process.env[KEY_REFERENCE] = KEY
-    root = await mkdtemp(join(tmpdir(), 'dsh-web-read-aloud-'))
-    const overlay = join(root, 'read-aloud.overlay.yml')
-    await writeFile(overlay, (await readFile(OVERLAY_TEMPLATE, 'utf8')).replaceAll('{{origin}}', services.origin))
     scaffold = await launchWebScaffold({
-      profile: { packages: [{ dir: BUNDLE, enabled: true }] }, extraOverlayPath: overlay, deepSeekMissingCredential: true,
+      profile: { packages: [{ dir: BUNDLE, enabled: true }] }, extraOverlayPath: OVERLAY,
     })
+    services = synthesisDouble(scaffold)
     await seedSession(scaffold, replyFixture(await readFile(SEED, 'utf8')), 'read-aloud-web-e2e')
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
@@ -125,11 +103,8 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
 
   afterAll(async () => {
     await browser?.close()
-    await scaffold?.close()
     await services?.close()
-    if (root !== undefined) await rm(root, { recursive: true, force: true })
-    if (previousKey === undefined) Reflect.deleteProperty(process.env, KEY_REFERENCE)
-    else process.env[KEY_REFERENCE] = previousKey
+    await scaffold?.close()
   })
 
   it('synthesizes one segment per request as playback advances, stops on a second click, and reports a failed request', async () => {
@@ -142,15 +117,14 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
     await sessionRow.click()
     await expect.poll(() => page.getByText(SENTENCES[0]!, { exact: true }).count(), { timeout: 15_000 }).toBe(1)
 
-    // The control appears once the Host reports a usable credential; nothing was synthesized to show it.
+    // The control appears once the Host reports a configured provider; nothing was synthesized to show it.
     const read = page.getByRole('button', { name: 'Read aloud', exact: true })
     await read.waitFor({ timeout: 15_000 })
     expect(services.requests).toHaveLength(0)
     await read.click()
     await expect.poll(() => services.requests.length, { timeout: 15_000 }).toBe(1)
     expect(services.requests[0]).toMatchObject({
-      authorization: `Bearer ${KEY}`,
-      body: { text: SENTENCES[0], voice_id: 'stella', format: 'pcm', filter_markdown: false },
+      body: { text: SENTENCES[0], voice: 'First' },
     })
     const stop = page.getByRole('button', { name: 'Stop reading', exact: true })
     await stop.waitFor({ timeout: 10_000 })
@@ -198,18 +172,14 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 
-  it('states how reading is billed and links the speech synthesis guide in the bundle details', async () => {
+  it('explains which provider receives the reply in the bundle details', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-read-aloud-details'))
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
     const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-read-aloud-bundle"]')
     await card.getByRole('button').first().click()
-    const guide = page.getByRole('link', { name: 'Speech synthesis guide', exact: true })
-    await guide.waitFor({ timeout: 15_000 })
-    expect(await guide.getAttribute('href')).toBe('https://api-docs.deepseek.com/guides/tts')
-    const billing = 'Reading aloud uses DeepSeek cloud speech synthesis, billed per submitted character to your DeepSeek account or API '
-      + 'key. A reply is submitted one segment at a time, and stopping a reading submits no further segments.'
-    expect(await page.getByText(billing, { exact: true }).count()).toBe(1)
-    // A credential is configured, so the details carry no sign-in prompt.
+    const usage = 'Reading sends one segment of the reply at a time to your configured provider. Stopping playback prevents further submissions. '
+      + 'Supported languages and fees depend on the provider.'
+    await page.getByText(usage, { exact: true }).waitFor({ timeout: 15_000 })
     expect(await page.getByRole('button', { name: 'Sign in to DeepSeek', exact: true }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -219,15 +189,15 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
     // The bundle details of the previous case are still open.
     const voice = page.getByRole('combobox', { name: 'Voice', exact: true })
     await voice.waitFor({ timeout: 15_000 })
-    expect(await voice.inputValue()).toBe('stella')
-    expect(await voice.locator('option').allInnerTexts()).toEqual(['Stella (female)', 'Tide (male)'])
+    expect(await voice.inputValue()).toBe('First')
+    expect(await voice.locator('option').allInnerTexts()).toEqual(['First', 'Second'])
     const before = services.requests.length
     const listen = page.getByRole('button', { name: 'Listen', exact: true })
     await listen.click()
     await expect.poll(() => services.requests.length, { timeout: 15_000 }).toBe(before + 1)
     // The sentence is the Host's own; the page sent only the voice and its language.
     expect(services.requests[before]!.body)
-      .toEqual({ text: 'Hello, this is how read aloud sounds.', voice_id: 'stella', format: 'pcm', filter_markdown: false })
+      .toEqual({ text: 'Hello, this is how read aloud sounds.', voice: 'First' })
     const stop = page.getByRole('button', { name: 'Stop', exact: true })
     await stop.waitFor({ timeout: 10_000 })
     await expect.poll(() => stop.getAttribute('data-read-aloud'), { timeout: 10_000 }).toBe('playing')
@@ -235,13 +205,15 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
     await listen.waitFor({ timeout: 15_000 })
 
     // The field shows what the Host holds, so the new value appears only after the Host saved and reported it.
-    await voice.selectOption('tide')
-    await expect.poll(() => voice.inputValue(), { timeout: 15_000 }).toBe('tide')
+    await voice.selectOption('Second')
+    await expect.poll(() => scaffold.ctx.textToSpeech.snapshot().providers.find(provider => provider.id === 'fixture-speech')?.voice,
+      { timeout: 15_000 }).toBe('Second')
+    await expect.poll(() => voice.inputValue(), { timeout: 15_000 }).toBe('Second')
     await expect.poll(() => voice.isDisabled(), { timeout: 10_000 }).toBe(false)
     expect(await page.getByRole('alert').count()).toBe(0)
     await listen.click()
     await expect.poll(() => services.requests.length, { timeout: 15_000 }).toBe(before + 2)
-    expect(services.requests[before + 1]!.body.voice_id).toBe('tide')
+    expect(services.requests[before + 1]!.body.voice).toBe('Second')
 
     // Leaving the details stops the sample; a reading started afterwards uses the saved voice.
     await page.locator('[role="treeitem"]').nth(1).click()
@@ -249,7 +221,7 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
     await read.waitFor({ timeout: 15_000 })
     await read.click()
     await expect.poll(() => services.requests.length, { timeout: 15_000 }).toBe(before + 3)
-    expect(services.requests[before + 2]!.body).toMatchObject({ text: SENTENCES[0], voice_id: 'tide' })
+    expect(services.requests[before + 2]!.body).toMatchObject({ text: SENTENCES[0], voice: 'Second' })
     await page.getByRole('button', { name: 'Stop reading', exact: true }).click()
     await read.waitFor({ timeout: 10_000 })
     expect(tripwire.pageErrors).toEqual([])

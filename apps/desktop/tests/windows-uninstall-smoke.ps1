@@ -176,11 +176,16 @@ try {
                 $filename = [InstallerCapture]::FindClass($picker, 'Edit')
                 if ($filename -eq [IntPtr]::Zero) { throw 'Save filename control missing' }
                 $savedReport = Join-Path $OutputDirectory ('saved-report-' + [Guid]::NewGuid().ToString('N') + '.txt')
-                while ([InstallerCapture]::ControlText($filename) -ne 'DeepSeek-Harness-uninstall-report.txt') {
+                # Windows hides the .txt suffix in the native picker when known file extensions are hidden.
+                $defaultNames = @('DeepSeek-Harness-uninstall-report.txt', 'DeepSeek-Harness-uninstall-report')
+                while ([InstallerCapture]::ControlText($filename) -notin $defaultNames) {
                     if ($timer.Elapsed.TotalSeconds -gt 20) { throw 'Save filename initialization did not finish' }
                     Start-Sleep -Milliseconds 25
                 }
-                [void][InstallerCapture]::SendMessage($filename, 0xC, [IntPtr]::Zero, $savedReport)
+                # WM_SETTEXT alone can leave the picker targeting its original file.
+                # EM_SETSEL and EM_REPLACESEL notify the shell about the edit.
+                [void][InstallerCapture]::SendMessage($filename, 0xB1, [IntPtr]::Zero, [IntPtr](-1))
+                [void][InstallerCapture]::SendMessage($filename, 0xC2, [IntPtr]1, $savedReport)
                 if ([InstallerCapture]::ControlText($filename) -ne $savedReport) { throw 'Save filename was not set' }
                 [InstallerCapture]::Click([InstallerCapture]::GetDlgItem($picker, 1))
                 # The native picker briefly creates a probe file; the returning report dialog signals the real write is finished.

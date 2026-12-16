@@ -16,7 +16,7 @@ kind: "package-reference"
 - [运行条件与配置](#setup)
 - [接口语义](#interface-semantics)
 - [交互规范](#interaction-rules)
-- [npm 发布与失败恢复](#npm-release)
+- [已签名助手程序的打包](#npm-release)
 - [模型体验](#model-experience)
 - [已知限制与后续工作](#known-limitations-and-deferred-work)
 
@@ -101,13 +101,13 @@ inputGap:
 `win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。`down` 选择投递方式：`useSystemInput: true` 要求所选窗口位于前台且指针命中该窗口，省略或传 false 则投递窗口消息。`up` 沿用按下时的投递方式，松开已按住的系统鼠标按键时不切换焦点也不移动指针，并通过原 Window 对象松开。
 
 <a id="npm-release"></a>
-## npm 发布与失败恢复
+## 已签名助手程序的打包
 
-发布 npm 包时，Windows 打包机使用 Authenticode 对 helper 签名，并验证发布证书和时间戳。执行任何 npm 命令前，发布器要求 `publish-order.txt` 中恰好有一个 `@deepseek-ai/dsh-cua-windows` 包。发布器检查包内清单的提交号与发布检出一致、签名状态为 Authenticode，并按清单逐一核对 `native/bin/win-x64` 下的文件哈希值。其他原生产物目录会被拒绝。
+在与版本匹配的 `dsh-v<version>` 标签上手动运行 [Package signed helpers and npm tarballs](../../../.github/workflows/release-package.yml)，或在 `main` 上勾选 `skip-tag-check` 后运行。Windows 打包机使用 Authenticode 对助手程序签名，并验证证书和时间戳。直接运行[独立的 Windows 工作流](../../../.github/workflows/cua-helper-package-windows.yml)会生成未签名的 ZIP。
 
-在 **Release publish (dsh)** 中，留空 `cua_windows_run_id` 会查找近 14 天内由同一提交和相同 .NET SDK 版本构建的已签名 win-x64 ZIP。找到后跳过依赖安装、编译和签名，找不到则重新构建。要指定某份 ZIP，请填写打包摘要中原始构建的 run ID。指定的产物不可用或不匹配时，发布流程会停止。手动打包和内部发布生成的未签名 ZIP 不能复用。
+留空 `cua_windows_run_id` 会查找近 14 天内由同一提交和相同 .NET SDK 版本构建的已签名 win-x64 ZIP。找到后跳过编译和签名，找不到则重新构建。如需指定某份 ZIP，请填写打包摘要中原始构建的 run ID。指定的产物不可用或不匹配时，工作流会停止。
 
-npm 发布在上传部分包后失败时，只重跑 **Publish to npm**，复用原始 `dsh-npm-tarballs`（保留 7 天）。如果必须重新打包，同时指定原始构建的 `cua_windows_run_id` 和 `cua_macos_run_id`。重新签名会改变时间戳和包的哈希值。原产物不可用或已发布版本的字节不一致时，应停止重试。
+[打包验证脚本](../../../scripts/cua-helper/verify-tarball.ts)要求 `publish-order.txt` 中恰好包含 Windows 和 macOS 助手程序包各一个。脚本会检查 Windows 清单中的提交号和签名状态，核对 `native/bin/win-x64` 下的文件，并拒绝其他原生产物目录。工作流验证安装后会将 `dsh-npm-tarballs` 保留七天，不会将包发布到注册表。如需使用同一批已签名的助手程序重新打包，请提供原始构建的 `cua_windows_run_id` 和 `cua_macos_run_id`。重新签名会改变时间戳和包的哈希值。
 
 <a id="model-experience"></a>
 ## 模型体验

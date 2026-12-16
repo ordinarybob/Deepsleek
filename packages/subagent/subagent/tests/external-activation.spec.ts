@@ -10,10 +10,28 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
 import type { SubagentStartRequest, SubagentCapabilities, SubagentResult, SubagentRun } from '../src/types.ts'
-import { externalTestParent } from './external-activation-helpers.ts'
+import { externalTestParent, liveDeepSeekRoot } from './external-activation-helpers.ts'
 import { subagentManager } from './manager-internals.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+it('requires an explicit endpoint per protocol for credentialed external-agent tests', ({ onTestFinished }) => {
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  vi.stubEnv('DEEPSEEK_API_KEY', 'fixture-key')
+  vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
+  vi.stubEnv('DEEPSEEK_PI_BASE_URL', undefined)
+  expect(liveDeepSeekRoot('messages')).toBeUndefined()
+  expect(liveDeepSeekRoot('chat-completions')).toBeUndefined()
+  vi.stubEnv('DEEPSEEK_BASE_URL', 'https://model.example/anthropic/v1/')
+  expect(liveDeepSeekRoot('messages')).toBe('https://model.example/anthropic')
+  expect(liveDeepSeekRoot('chat-completions')).toBeUndefined()
+  vi.stubEnv('DEEPSEEK_PI_BASE_URL', 'https://other.example/v1/')
+  expect(liveDeepSeekRoot('chat-completions')).toBe('https://other.example/v1')
+  vi.stubEnv('DEEPSEEK_BASE_URL', 'https://secret@model.example')
+  expect(() => liveDeepSeekRoot('messages')).toThrow('without credentials')
+  vi.stubEnv('DEEPSEEK_API_KEY', '')
+  expect(liveDeepSeekRoot('chat-completions')).toBeUndefined()
+})
 
 const capabilities: SubagentCapabilities = {
   agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,

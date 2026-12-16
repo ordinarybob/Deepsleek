@@ -45,6 +45,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
   let browser: Browser
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
+  let replacementRef: string
 
   beforeAll(async () => {
     vi.stubEnv('OPENAI_API_KEY', 'models-settings-test-key')
@@ -107,7 +108,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const dialog = page.getByRole('dialog', { name: '设置' })
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: '模型', exact: true }).click()
-    await dialog.getByText('填入各提供商的 API 密钥即可使用其模型。').waitFor({ timeout: 10_000 })
+    await dialog.getByText('选择模型提供方，并按要求填写 API 地址和凭据。').waitFor({ timeout: 10_000 })
     // The dormant pi-ai adapter contributes its whole installed catalog; no
     // provider is configured yet, so the page is one add button.
     const add = dialog.getByRole('button', { name: '添加模型提供商' })
@@ -224,7 +225,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await page.content()).not.toContain('sk-e2e-minimax')
   }, 60_000)
 
-  it('applies an advanced-settings field as a merge patch', async () => {
+  it('pairs an advanced endpoint edit with its replacement key in the same patch', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-customized'))
     const dialog = page.getByRole('dialog', { name: '设置' })
     await dialog.getByRole('button', { name: '编辑 minimax-cn' }).click()
@@ -235,6 +236,11 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const url = dialog.getByLabel('API 地址')
     await url.waitFor({ timeout: 10_000 })
     await url.fill('https://gateway.minimax.example/v1')
+    const reuse = dialog.getByText('此地址将使用当前 API 密钥。')
+    await reuse.waitFor({ timeout: 10_000 })
+    await dialog.getByRole('button', { name: '更换 API 密钥', exact: true }).click()
+    await dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).fill('fixture-new-key')
+    await reuse.waitFor({ state: 'detached' })
     await dialog.getByRole('combobox', { name: '重试策略', exact: true }).selectOption('normal')
     await dialog.getByLabel('最大重试次数', { exact: true }).fill('3')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
@@ -244,7 +250,14 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await dialog.getByText('已保存 minimax-cn。', { exact: true }).waitFor({ timeout: 10_000 })
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(document).toContain('baseURL: https://gateway.minimax.example/v1')
-    expect(document).toContain('apiKeyEnv: MINIMAX_CN_API_KEY')
+    const fresh = /apiKeyEnv: (DSH_MINIMAX_CN_API_KEY_[0-9A-F]{32})/u.exec(document)?.[1]
+    if (fresh === undefined) throw new Error('expected a separate credential for the changed endpoint')
+    replacementRef = fresh
+    const credentials = await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8')
+    expect(credentials).toContain('MINIMAX_CN_API_KEY: sk-e2e-minimax')
+    expect(credentials).toContain(`${fresh}: fixture-new-key`)
+    expect(document).not.toContain('fixture-new-key')
+    expect(await page.content()).not.toContain('fixture-new-key')
     expect(document).toMatch(/retryPolicy:\n\s+mode: normal\n\s+maxRetries: 3\n/u)
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(CONFIGURED_EXPECTED, snapshot, MODE)
@@ -656,7 +669,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         { id: 'order-third', name: 'order-third' },
         { id: 'acme-large', input: ['image'], reasoningEfforts: { low: 'low', high: 'deep' } },
       ] },
-      'minimax-cn': { apiKeyEnv: 'MINIMAX_CN_API_KEY', baseURL: 'https://gateway.minimax.example/v1' },
+      'minimax-cn': { apiKeyEnv: replacementRef, baseURL: 'https://gateway.minimax.example/v1' },
     } })
     await edit.click()
     expect(await rowTexts()).toEqual(['order-second order-second', 'order-third order-third', 'acme-large'])
@@ -838,8 +851,9 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'),
       { timeout: 10_000 },
     ).not.toContain('minimax-cn:')
-    expect(await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8'))
-      .not.toContain('MINIMAX_CN_API_KEY')
+    const credentials = await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8')
+    expect(credentials).not.toContain(replacementRef)
+    expect(credentials).toContain('MINIMAX_CN_API_KEY: sk-e2e-minimax')
     await expect.poll(
       async () => page.getByRole('dialog', { name: '删除 minimax-cn？' }).count(),
       { timeout: 10_000 },

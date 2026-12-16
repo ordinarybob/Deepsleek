@@ -793,7 +793,7 @@ function UpdateVersionButton({ version, t, busy, onUpdate }: {
  */
 function PackageDetail({
   pkg, t, resolveText, busy, rowBusy, configured, configure, sections, renderSlot, renderFactory, inMore, versions, detail,
-  onBack, onSetEnabled, onUninstall, onUpdate, onSetRowEnabled, onEnsureVersions, onCheckVersions, onUpdateVersion,
+  onBack, onSetEnabled, onUninstall, onUpdate, onSetRowEnabled, onCheckVersions, onUpdateVersion,
 }: {
   readonly pkg: PackageView
   /** The package's version check, when one started. */
@@ -821,8 +821,6 @@ function PackageDetail({
   readonly onUninstall: (pkg: PackageView) => void
   readonly onUpdate: (pkg: PackageView) => void
   readonly onSetRowEnabled: (row: PackageRow, enabled: boolean) => void
-  /** Check a package's versions unless a check already started. */
-  readonly onEnsureVersions: (packageName: string) => void
   readonly onCheckVersions: (pkg: PackageView) => void
   /** Ask before installing one listed newer version. */
   readonly onUpdateVersion: (pkg: PackageView, version: string) => void
@@ -912,9 +910,9 @@ function PackageDetail({
           toggle={pkg.enabled ? { busy: row => busy || rowBusy(row), onSetEnabled: onSetRowEnabled } : undefined}
           configure={configure}
         />)}
-        <VersionSection
-          pkg={pkg} check={versions} t={t} busy={busy} onEnsure={onEnsureVersions} onCheck={checkVersions} onUpdate={updateVersion}
-        />
+        {pkg.update === 'registry' ? (
+          <VersionSection check={versions} t={t} busy={busy} onCheck={checkVersions} onUpdate={updateVersion} />
+        ) : null}
         <SourceSection pkg={pkg} t={t} />
         {renderSlot('plugins.detail.section', { subject })}
       </div>
@@ -1692,6 +1690,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const openPkg = view.kind === 'package' || view.kind === 'row'
     ? listed.find(pkg => pkg.name === view.name)
     : undefined
+  const detailVersion = openPkg?.availability === 'missing' ? openPkg.installTarget?.version : openPkg?.version
   const openItem = view.kind === 'item' ? ledger.items.find(item => item.id === view.id) : undefined
   // A plugin's settings page also shows on the listed row whose module registered it, or else on the bundle whose
   // package registered it, when that row or bundle registers no configuration of its own; Settings shows it either way.
@@ -1958,7 +1957,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               renderSlot={renderSlot}
               inMore={backToMore}
               detail={(
-                <BundleDetailSection name={openPkg.name} version={openPkg.version} fromNpm={openPkg.availability === 'missing'}
+                <BundleDetailSection name={openPkg.name} fromNpm={openPkg.availability === 'missing'}
+                  version={detailVersion}
                   language={language} details={bundleDetails} t={t}
                   load={props.loadDetail} retry={props.retryDetail} image={props.detailImage} />
               )}
@@ -1968,7 +1968,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               onUpdate={updatePackage}
               onSetRowEnabled={setRowEnabled}
               versions={state.versions[openPkg.name]}
-              onEnsureVersions={props.ensureVersions}
               onCheckVersions={checkPackageVersions}
               onUpdateVersion={updatePackageVersion}
             />

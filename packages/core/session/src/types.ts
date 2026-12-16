@@ -7,6 +7,7 @@ import type {
   LlmCallConfig,
   LlmCallConfigAdapterDefaults,
   LlmFailure,
+  MessageId,
   SystemMessage,
   SystemPromptUpdate,
   TokenUsage,
@@ -425,6 +426,118 @@ export interface SessionEventMap {
    * so tolerating concurrent writers needs a signal beyond the log.
    */
   'session/end-seed': { inherited?: true }
+  /**
+   * Retired: the removed DeepSeek session-log upload recorded that its endpoint
+   * accepted one delivery through `throughSeq`. Nothing writes it any more; the
+   * type stays known so existing logs that contain it remain readable.
+   */
+  'session-log-deepseek/delivery-accepted': {
+    /** Session identity the accepted delivery carried; inherited fork markers retain the parent's id. */
+    sessionId: SessionId
+    /** Accepted Session format generation; absence identifies version 0. */
+    sessionFormatVersion?: number
+    /** Last canonical event included in the accepted request. */
+    throughSeq: SessionSeq
+  }
+  /**
+   * Retired: the removed `/feedback` command and Session feedback recorder
+   * recorded one human remark about this session. Nothing writes it any more;
+   * the type stays known so existing logs that contain it remain readable.
+   */
+  'feedback/record': {
+    /** Free-text remark with surrounding whitespace removed; never empty when present. */
+    readonly text?: string
+    /** Category the human filed the remark under. */
+    readonly category?:
+      | 'task-result'
+      | 'instruction-following'
+      | 'product-interaction'
+      | 'service-stability'
+      | 'resource-cost'
+      | 'security-privacy-permission'
+      | 'other'
+  }
+  /**
+   * Retired: the removed message ratings recorded the complete current value
+   * of one assistant message's rating after a create or edit. Nothing writes it
+   * any more; the type stays known so existing logs that contain it remain
+   * readable.
+   */
+  'feedback/message-put': {
+    /** Owning Session; inherited feedback in a fork belongs to its parent. */
+    readonly sessionId: SessionId
+    /** Value after this mutation, including the original creation time. */
+    readonly item: {
+      /** Stable identity of the assistant message inside the owning Session. */
+      readonly messageId: MessageId
+      /** Overall positive or negative judgment. */
+      readonly rating: 'positive' | 'negative'
+      /** Optional explanation, preserved verbatim after validation. */
+      readonly note?: string
+      /** Category the human filed the judgment under. */
+      readonly category?:
+        | 'task-result'
+        | 'instruction-following'
+        | 'product-interaction'
+        | 'service-stability'
+        | 'resource-cost'
+        | 'security-privacy-permission'
+        | 'other'
+      /** Equality-only token replaced by every material create or update. */
+      readonly version: Branded<'MessageFeedbackVersion'>
+      /** Host-assigned creation time in Unix epoch milliseconds. */
+      readonly createdAt: number
+      /** Host-assigned time of the most recent material update. */
+      readonly updatedAt: number
+    }
+  }
+  /**
+   * Retired: the removed message ratings recorded the deletion of one
+   * message's rating; earlier ratings and notes stay in the log. Nothing writes
+   * it any more; the type stays known so existing logs that contain it remain
+   * readable.
+   */
+  'feedback/message-delete': {
+    /** Session that owns the deleted feedback. */
+    readonly sessionId: SessionId
+    /** Message whose feedback was removed. */
+    readonly messageId: MessageId
+  }
+  /**
+   * Retired: the removed DeepSeek web search recorded the exact secret-free
+   * request of one auxiliary search immediately before sending it to DeepSeek.
+   * Nothing writes it any more; the type stays known so existing logs that
+   * contain it remain readable.
+   */
+  'web/deepseek-search-llm-request': {
+    /** Fully resolved Messages endpoint. */
+    readonly endpoint: string
+    /** `anthropic-version` header value. */
+    readonly apiVersion: string
+    /** Exact JSON body sent to the provider. */
+    readonly body: {
+      readonly model: string
+      readonly max_tokens: number
+      readonly messages: readonly [{
+        readonly role: 'user'
+        readonly content: readonly [{
+          readonly type: 'text'
+          readonly text: string
+        }]
+      }]
+      readonly tools: readonly [{
+        readonly type: 'web_search_20250305'
+        readonly name: 'web_search'
+        readonly max_uses: number
+      }]
+      /**
+       * Thinking mode for the auxiliary turn. The provider always sent
+       * `disabled`; absent means the request omitted the field and the
+       * provider applied its default.
+       */
+      readonly thinking?: { readonly type: 'disabled' }
+    }
+  }
 }
 
 /** The appendable event-type keys of {@link SessionEventMap}, plugin-merged extensions included. */

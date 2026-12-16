@@ -73,6 +73,13 @@ describe('desktop toolchain preflight', () => {
     expect(failures.find(failure => failure.tool === 'vswhere')?.detail).toContain('ProgramFiles(x86)')
   })
 
+  it('finds the compiler directory in an upper-case Windows environment snapshot', async () => {
+    const empty = await mkdtemp(join(tmpdir(), 'dsh-program-files-'))
+    directories.push(empty)
+    const failures = await probeDesktopToolchain('win32', { 'PROGRAMFILES(X86)': empty })
+    expect(failures.find(failure => failure.tool === 'vswhere')?.detail).toContain('vswhere.exe')
+  })
+
   it('reports missing PowerShell before Windows packaging', async () => {
     const empty = await mkdtemp(join(tmpdir(), 'dsh-no-pwsh-'))
     directories.push(empty)

@@ -7,12 +7,13 @@ adapter loading; initialize and shutdown do not call a model.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
 
 from deepseek_harness import DeepSeekHarness, HarnessClient, HarnessConfig
-from deepseek_harness.errors import JsonRpcError, TransportClosedError
+from deepseek_harness.errors import TransportClosedError
 from deepseek_harness_runtime import RUNTIME_MODE_ENV_VAR, resolve_bundled_launch_args
 
 _MODES = ("exe", "node")
@@ -38,7 +39,6 @@ def _client(tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch, *patches
                 "DEEPSEEK_API_KEY": "sk-dummy-for-boot",
                 "DEEPSEEK_BASE_URL": "http://127.0.0.1:9",
                 "DSH_PERMISSION_MODE": "danger-full-access",
-                "DSH_TELEMETRY_DISABLED": "1",
             },
             request_timeout_seconds=120,
         )
@@ -86,21 +86,39 @@ def test_python_sdk_applies_an_ordered_profile_patch(
         pass
 
 
+def _missing_plugin_patch(tmp_path: Path, *, required: bool) -> Path:
+    patch = tmp_path / "missing.patch.yml"
+    rows: list[dict[str, object]] = [{
+        "insert": [{"id": "missing", "name": "@deepseek-ai/dsh-does-not-exist"}],
+    }]
+    if required:
+        # Blocking a required startup entry turns an optional import warning into a boot failure.
+        rows.append({"id": "sdk-jsonrpc-server", "inject": ["missing"]})
+    patch.write_text(json.dumps(rows))
+    return patch
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_bundled_runtime_warns_about_an_unbundled_optional_plugin(
+    tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    patch = _missing_plugin_patch(tmp_path, required=False)
+    with caplog.at_level(logging.INFO, logger="deepseek_harness.runtime"):
+        with _client(tmp_path, mode, monkeypatch, patch) as client:
+            client.initialize(provider="deepseek-official", cwd=str(tmp_path), model="deepseek-v4-pro")
+
+    assert "dsh: warning:" in caplog.text
+    assert "missing (@deepseek-ai/dsh-does-not-exist): failed to import" in caplog.text
+
+
 @pytest.mark.parametrize("mode", _MODES)
 def test_bundled_runtime_surfaces_unbundled_plugin_failure(
     tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    patch = tmp_path / "missing.patch.yml"
-    patch.write_text(json.dumps([{
-        "insert": [{"id": "missing", "name": "@deepseek-ai/dsh-does-not-exist"}],
-    }]))
-
-    client = _client(tmp_path, mode, monkeypatch, patch)
-    client.start()
-    try:
-        with pytest.raises((JsonRpcError, TransportClosedError, TimeoutError)) as excinfo:
+    patch = _missing_plugin_patch(tmp_path, required=True)
+    with _client(tmp_path, mode, monkeypatch, patch) as client:
+        with pytest.raises(TransportClosedError) as excinfo:
             client.initialize(provider="deepseek-official", cwd=str(tmp_path), model="deepseek-v4-pro")
-    finally:
-        client.close()
 
+    assert "startup failed" in str(excinfo.value)
     assert "@deepseek-ai/dsh-does-not-exist" in str(excinfo.value)

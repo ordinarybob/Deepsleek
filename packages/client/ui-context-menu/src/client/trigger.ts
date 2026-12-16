@@ -12,7 +12,7 @@ export function createContextMenuBindings<Target extends object = ContextMenuTar
   open: (target: Target, point: MenuPoint, opener?: string) => void, active: () => boolean,
 ): {
   getTriggerProps: (
-    target: Target | (() => Target) | undefined, handlers?: ContextMenuTriggerProps, opener?: string,
+    target: Target | ((trigger: HTMLElement) => Target) | undefined, handlers?: ContextMenuTriggerProps, opener?: string,
   ) => ContextMenuTriggerProps
 } {
   return {
@@ -20,7 +20,7 @@ export function createContextMenuBindings<Target extends object = ContextMenuTar
       if (target === undefined) return handlers
       const show = (event: SyntheticEvent<HTMLElement>, x: number, y: number): void => {
         if (event.defaultPrevented || !active()) return
-        const captured = typeof target === 'function' ? target() : target
+        const captured = typeof target === 'function' ? target(event.currentTarget) : target
         event.preventDefault()
         event.stopPropagation()
         event.currentTarget.focus({ preventScroll: true })

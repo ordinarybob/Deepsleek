@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/computer-use.md
 /computer-use:
-  en: 0d1a66214bc299f8
-  zh: 73ba9ba63939e298
+  en: 38a4da4d4072e2bd
+  zh: 51bad166cadd3ac4
 /computer-use/table-of-contents:
   en: 17ccdedd7e96c52e
   zh: 3f6de61a617b0bed
@@ -18,8 +18,8 @@
   en: 89571c6c9a672e0f
   zh: 9048974ffd4d3ea5
 /computer-use/building-from-source-permissions-and-security:
-  en: 07c5dfc0f5bd270b
-  zh: fe13481278abc64e
+  en: 3c987e4951432827
+  zh: 153d86f747a50aef
 /computer-use/building-from-source-permissions-and-security/macos:
   en: b1fa8d9f09313948
   zh: ed2483cdd254411d
@@ -27,11 +27,11 @@
   en: a959dfc0c8f6b8f8
   zh: 7cd7ae7f715c3177
 /computer-use/building-from-source-permissions-and-security/windows/use-the-signed-desktop-helper:
-  en: 2eebfd8d2c8bfa3a
-  zh: 0158a07ba33f6906
+  en: b9c751f3f48538a2
+  zh: 6c02bf66cd668e9d
 /computer-use/limitations:
-  en: db74f4fd9e58d518
-  zh: a06168d76793cf6e
+  en: 96df22d5af869bcf
+  zh: 421e1c0b74fcd248
 /computer-use/further-exploration:
   en: 44f10f9f5cd89298
   zh: 2a189176f7e0a217

@@ -4,7 +4,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { isVolatile } from '@deepseek-ai/cosmokit'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
-import { resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
+import { LlmError, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
 import type { ModelModality, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import type { LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
@@ -17,7 +17,7 @@ const MODEL_MODALITIES = ['text', 'image'] as const satisfies readonly ModelModa
 
 /** Shared Messages request configuration, without provider credential selection. */
 export interface Config {
-  /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer, then the public API. */
+  /** Endpoint base. Falls back to $DEEPSEEK_BASE_URL in the process or Harness home. There is no built-in endpoint. */
   baseURL: Volatile<string | undefined>
   /** Deployment thinking policy; `disabled` limits every conversation request to `off`. */
   thinking: Volatile<'enabled' | 'disabled' | undefined>
@@ -121,14 +121,29 @@ export const deepSeekConfigFields = {
 
 export const Config = z.object(deepSeekConfigFields)
 
-/** Public API default; the internal endpoint comes from $DEEPSEEK_BASE_URL. */
+/** Origin reference for the model listing, used only when a user configures DeepSeek's public API. */
 export const PUBLIC_BASE_URL = 'https://api.deepseek.com/anthropic'
 
 /** Environment variable naming this provider's endpoint, honored only from trusted layers. */
-const BASE_URL_ENV = 'DEEPSEEK_BASE_URL'
+export const BASE_URL_ENV = 'DEEPSEEK_BASE_URL'
+
+/** Configuration diagnostic shared by the provider directory and the request failure. */
+export const MISSING_ENDPOINT_MESSAGE =
+  `llm-deepseek: no endpoint configured. Set baseURL in this provider's settings or ${BASE_URL_ENV} in the launch environment.`
 
 /** Complete protocol settings captured for one request operation. */
 export type ResolvedDeepSeekOptions = DeepSeekConnectionOptions
+
+/**
+ * Require an explicit endpoint before preparing any request data or reading a key.
+ * @param connection - protocol settings captured for this request.
+ * @returns the configured Messages endpoint.
+ * @throws LlmError with code INVALID_CONFIG if neither settings nor the environment supply a URL.
+ */
+export function requireEndpoint(connection: DeepSeekConnectionOptions): string {
+  if (connection.baseURL !== undefined) return connection.baseURL
+  throw new LlmError(MISSING_ENDPOINT_MESSAGE, 'INVALID_CONFIG')
+}
 
 /**
  * Whether a resolved catalog is the built-in one, which is what a `models`
@@ -228,9 +243,9 @@ function resolveModels(models: readonly DeepSeekCatalogModel[] | undefined): Dee
  * load (fail loud) and for each settings snapshot at its first use.
  * @param config - raw plugin config or resolved settings snapshot.
  * @param environment - this run's environment layers, or `undefined` outside
- * the product CLI. Every layer may supply an endpoint: the product trusts the
- * project it is launched in, so a checkout can point its own agent at the
- * gateway that checkout is meant to use.
+ * the product CLI. Only the process and Harness home may select a destination
+ * for the user's credential. An embedded host can supply project values even
+ * though the CLI rejects that setting in a project .env.
  * @returns validated protocol settings; `models` holds one resolved entry per
  * input model in input order, or the built-in catalog when `models` is absent.
  */
@@ -332,13 +347,15 @@ export function resolveAdapterOptions(config: Options, environment?: LaunchEnvir
     || fileQuotaCleanupBatch > 1_000) {
     throw new Error('llm-deepseek: fileQuotaCleanupBatch must be an integer from 1 through 1000')
   }
-  const baseURL = config.baseURL ?? environment?.get(BASE_URL_ENV)?.value ?? PUBLIC_BASE_URL
-  const parsed = new URL(baseURL)
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
-    throw new Error('llm-deepseek: Messages baseURL must be an HTTP(S) root without credentials, query, or fragment')
+  const baseURL = config.baseURL ?? environment?.getFrom(BASE_URL_ENV, ['process', 'user-env'])?.value
+  if (baseURL !== undefined) {
+    const parsed = URL.parse(baseURL)
+    if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new Error('llm-deepseek: Messages baseURL must be an HTTP(S) root without credentials, query, or fragment')
+    }
   }
   return {
-    baseURL,
+    ...baseURL === undefined ? {} : { baseURL },
     defaults: {
       thinking: config.thinking,
       reasoningEffort: config.reasoningEffort,

@@ -15,7 +15,8 @@ import Translator from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
-const enabled = process.env.DSH_TRANSLATION_DEEPSEEK_LIVE === '1' && (process.env.DEEPSEEK_API_KEY?.length ?? 0) > 0
+const enabled = process.env.DSH_TRANSLATION_DEEPSEEK_LIVE === '1'
+  && Boolean(process.env.DEEPSEEK_API_KEY?.trim() && process.env.DEEPSEEK_BASE_URL?.trim())
 
 it.skipIf(!enabled)('translates a small independent billed query with exact Flash and thinking off', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-paid-translation-live-'))

@@ -2,8 +2,8 @@
  * One pi-ai provider route as its own plugin row, for a composition layer that adds a route without restating
  * the `providers` dict of the `llm-pi-ai` adapter row: a deployment's home patch, a `--patch` overlay, a bundle.
  * The row's config is the route key in `provider` and the route's profile fields beside it; the row registers
- * them with the adapter row, which serves the route. A catalog route needs only its credential; a route pi-ai
- * does not ship declares its protocol, endpoint, and models.
+ * them with the adapter row, which serves the route. A catalog route needs a credential and, for `deepseek`, an explicit
+ * `baseURL`. A route pi-ai does not ship declares its protocol, endpoint, and models.
  *
  * ```yaml
  * - id: llm-pi-ai-team-gateway

@@ -751,6 +751,48 @@ describe('web e2e: plugin manager', () => {
     }
   })
 
+  it('keeps registry and CDN reads off until the user asks for versions or documentation', async () => {
+    const manager = scaffold.ctx.pluginManager
+    const bundles = await manager.listBundles()
+    const listed = vi.spyOn(manager, 'listBundles').mockResolvedValue(bundles.map((bundle) => {
+      if (bundle.name === '@fixture/bundle') return { ...bundle, update: 'registry' as const }
+      if (bundle.name === '@fixture/missing-bundle') {
+        return { ...bundle, installTarget: { spec: '@fixture/missing-bundle@1.0.0', version: '1.0.0' } }
+      }
+      return bundle
+    }))
+    const checks = vi.spyOn(manager, 'listVersions').mockResolvedValue({
+      status: 'listed', installed: '0.0.1', registry: null, versions: [], attempts: [], omitted: 0,
+    })
+    const documents = vi.spyOn(manager, 'readBundleDetail').mockResolvedValue({ status: 'none' })
+    const probe = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    try {
+      await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
+      await panel.getByRole('button', { name: '查看 @fixture/bundle', exact: true }).click()
+      const check = panel.getByRole('button', { name: '检查更新', exact: true })
+      await check.waitFor()
+      await expect.poll(() => documents.mock.calls.map(([name]) => name)).toEqual(['@fixture/bundle'])
+      expect(checks).not.toHaveBeenCalled()
+      await check.click()
+      await panel.getByText('已是最新版本', { exact: true }).waitFor()
+      expect(checks.mock.calls.map(([name]) => name)).toEqual(['@fixture/bundle'])
+      await panel.getByRole('button', { name: '返回插件', exact: true }).click()
+      await panel.getByRole('button', { name: '查看 @fixture/missing-bundle', exact: true }).click()
+      const load = panel.getByRole('button', { name: '从网上加载插件说明', exact: true })
+      await load.waitFor()
+      expect(documents).toHaveBeenCalledOnce()
+      await load.click()
+      await expect.poll(() => documents.mock.calls.map(([name]) => name)).toEqual(['@fixture/bundle', '@fixture/missing-bundle'])
+    } finally {
+      await probe.close()
+      documents.mockRestore()
+      checks.mockRestore()
+      listed.mockRestore()
+    }
+  })
+
   it('starts with an unavailable selected bundle and lets the user clear its error', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-missing-bundle'))
     const panel = await openPluginsPanel()
@@ -1315,12 +1357,12 @@ describe('web e2e: plugin manager', () => {
     await panel.getByRole('button', { name: '查看 语音输入', exact: true }).click()
     const packageName = panel.locator('[data-plugin-name]')
     expect(await packageName.textContent()).toBe('@deepseek-ai/dsh-experimental-voice-input-bundle')
-    expect(await panel.getByText('登录 DeepSeek 账号或配置 API Key 后使用云端识别转写录音，也可以下载本地 SenseVoice 模型。').count()).toBe(1)
+    expect(await panel.getByText('通过本地 SenseVoice 识别听写，也可配置其他语音识别提供方。').count()).toBe(1)
     try {
       await setLanguage('en')
       await panel.getByRole('heading', { name: 'Voice input', exact: true }).waitFor()
       expect(await packageName.textContent()).toBe('@deepseek-ai/dsh-experimental-voice-input-bundle')
-      expect(await panel.getByText('Dictate with DeepSeek cloud recognition through a DeepSeek account or API key, or download the local SenseVoice model').count()).toBe(1)
+      expect(await panel.getByText('Dictate with local SenseVoice recognition or configure another speech provider.').count()).toBe(1)
       await panel.getByRole('button', { name: 'Back to plugins' }).click()
       await panel.getByRole('button', { name: 'View Voice input', exact: true }).waitFor()
       expect(await panel.getByRole('switch', { name: 'Enable Voice input', exact: true }).count()).toBe(1)

@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       cua_windows_run_id:
-        description: '指定原始 Windows 签名产物所属的 Release publish 运行编号，留空自动查找'
+        description: '指定原始 Windows 签名产物所属的 Package signed helpers 运行编号，留空自动查找'
         type: string
         default: ''
       sign:
@@ -41,19 +41,19 @@ jobs:
           persist-credentials: false
           sparse-checkout: /package.json
           sparse-checkout-cone-mode: false
-      - name: Require master or a matching release tag before scheduling the signing runner
+      - name: Require main or a matching release tag before scheduling the signing runner
         run: |
           node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF } = process.env;
           const version = JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version;
-          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
-            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag");'
+          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (GITHUB_REF !== "refs/heads/main" && GITHUB_REF !== "refs/tags/dsh-v" + version))
+            throw Error("Windows npm signing requires a manual release from main or a matching dsh-v* tag");'
 
   package:
     needs: validate-signing-source
     if: ${{ !cancelled() && (!inputs.sign || needs.validate-signing-source.result == 'success') }}
-    runs-on: ${{ inputs.sign && 'dsh-win-package-trial' || 'windows-latest' }}
+    runs-on: ${{ inputs.sign && vars.DESKTOP_WINDOWS_SIGNING_RUNNER || 'windows-latest' }}
     concurrency:
-      group: ${{ inputs.sign && 'ci4web-package' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}
+      group: ${{ inputs.sign && 'desktop-windows-x64' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}
       queue: max
       cancel-in-progress: false
     timeout-minutes: 30

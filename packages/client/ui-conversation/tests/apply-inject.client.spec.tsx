@@ -23,7 +23,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { createConversationStore } from '../src/client/stores.ts'
+import { createConversationStore, readConversationDraft } from '../src/client/stores.ts'
 import type { SessionInputShell } from '../src/client/input/facade.ts'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
@@ -350,7 +350,7 @@ describe('Conversation inject API', () => {
     const b = await bench()
     const { injected } = b.conversationApi(ROOT)
     expect(b.sessionFake.loadOlder).not.toHaveBeenCalled()
-    expect(Object.keys(injected)).toEqual(['hooks', 'bindDraftPersistence', 'openView'])
+    expect(Object.keys(injected)).toEqual(['hooks', 'openView'])
     expect(b.viewSource(ROOT).getSnapshot()).toEqual([])
     await b.runtime.dispose()
   })
@@ -529,9 +529,8 @@ describe('Conversation inject API', () => {
     }
   })
 
-  it('submits through the provided input machine and mirrors accepted draft edits', async () => {
+  it('submits through the provided input machine and saves accepted draft edits', async () => {
     const b = await bench()
-    const { injected } = b.conversationApi(ROOT)
     const { state, actions } = b.inputApi(ROOT)
     actions.setDraft('   ')
     actions.submit()
@@ -559,11 +558,8 @@ describe('Conversation inject API', () => {
     await Promise.resolve()
     expect(state.getSnapshot().draft).toBe('retry me')
 
-    const mirrored: string[] = []
-    const unbind = injected.bindDraftPersistence(draft => mirrored.push(draft.text))
-    actions.setDraft('mirrored text')
-    expect(mirrored).toEqual(['mirrored text'])
-    unbind()
+    actions.setDraft('saved text')
+    expect(readConversationDraft(ROOT)).toEqual({ text: 'saved text', references: [] })
     expect(b.inputApi(ROOT).state).toBe(state)
 
     b.sessionFake.cancel.mockResolvedValueOnce({

@@ -21,14 +21,14 @@
   en: 10598e1a98262415
   zh: 7fb85b22174a1497
 /llm-streaming/the-adapter-contract:
-  en: f9dacddf34a48d66
-  zh: 1a426c55909c081f
+  en: b80c845c7504a77d
+  zh: e8db1fe909388d48
 /llm-streaming/resolvedretrypolicy:
   en: cbab49d689311d4d
   zh: 76246140eabaa55e
 /llm-streaming/appidentity-app-attribution:
-  en: fbe63500e4eea1f9
-  zh: ae55da1a7e22be3a
+  en: b51150172023b166
+  zh: 7707cee8b044930c
 /llm-streaming/tokenusage:
   en: 0b09c6d47136d922
   zh: f43a4502c4c3bfff
@@ -42,8 +42,8 @@
   en: 311300c9bb9e2f12
   zh: 1026adb49779ce60
 /llm-streaming/official-deepseek-request-extensions:
-  en: 805f392a0ac8f683
-  zh: d27b2b4beeb0810a
+  en: 75e86948e478b7b6
+  zh: 5cc750069101e874
 /llm-streaming/pi-ai-request-headers:
   en: 8c140f9c5a799f01
   zh: f66b895594247e92

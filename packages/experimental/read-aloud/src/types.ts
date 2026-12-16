@@ -18,11 +18,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 }
 
-/**
- * Whether a reading can start now, and the voices to choose from. `sign-in-required`: neither a DeepSeek account
- * sign-in nor a DeepSeek API key is available. `unavailable`: the configured provider is not registered or its
- * settings do not resolve.
- */
+/** A reading needs a configured, registered provider with valid settings and any required credentials. */
 export interface ReadAloudStatus {
   readonly state: 'ready' | 'sign-in-required' | 'unavailable'
   /** Voices and audio rate of the configured provider; absent while it is not registered. */

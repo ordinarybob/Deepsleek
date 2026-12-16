@@ -38,8 +38,7 @@ vi.mock('node:fs', async importOriginal => ({
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 
-const environment = { DSH_DESKTOP_APP_ID: 'com.example.test', DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
-  DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com', DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
+const environment = { DSH_DESKTOP_APP_ID: 'com.example.test',
   DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'fixture-pin', DSH_DESKTOP_WINDOWS_SIGNATURE_CACHE_CONCURRENCY: '2' }
 
 function supervisor(failure?: string) {
@@ -66,13 +65,12 @@ it.each([false, true])('smokes the local Linux payload after packaging with dir=
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 
-it('builds the official Linux AppImage and records its selected feed after smoke', async () => {
+it('builds the official Linux AppImage and runs its smoke check without writing feed metadata', async () => {
   const { run, stages } = supervisor()
-  await packageTarget(parseDesktopPackageInvocation([], 'linux', 'x64'), { ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'develop' }, run)
+  await packageTarget(parseDesktopPackageInvocation([], 'linux', 'x64'), environment, run)
   expect(stages[0]).toBe('run build:official')
   expect(stages.at(-1)).toBe('exec tsx scripts/smoke-packaged-runtime.ts')
-  expect(writeFileSync).toHaveBeenCalledWith(expect.stringContaining('linux-x64-release.json.tmp'),
-    expect.stringContaining('feeds/linux-x64/'))
+  expect(writeFileSync).not.toHaveBeenCalled()
 })
 
 it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons before package and runtime preparation in every signing mode', async (target) => {
@@ -132,7 +130,7 @@ it.each(['pack', 'runtime'] as const)('overlaps Windows preparation and waits fo
     ;(first === 'pack' ? runtime : pack).resolve(undefined)
     expect(await outcome).toBeUndefined()
     expect(stages).toContain('run sign:primary-runtime')
-    expect(writeFileSync).toHaveBeenCalledOnce()
+    expect(writeFileSync).not.toHaveBeenCalled()
   } finally {
     pack.resolve(undefined)
     runtime.resolve(undefined)
@@ -205,7 +203,7 @@ it.each([undefined, '2'])('uses bounded Windows packing while retaining signing 
   expect(stages.at(-1)).toBe('exec tsx scripts/smoke-packaged-runtime.ts')
 })
 
-it('requires one signing preflight before building, then records only the complete release', async () => {
+it('requires one signing preflight before building, without writing feed metadata', async () => {
   const { run, stages } = supervisor()
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
   expect(stages.slice(0, 2)).toEqual(['preflight:windows-signing', 'run build:official'])
@@ -225,9 +223,7 @@ it('requires one signing preflight before building, then records only the comple
       expect(call[3].env).toHaveProperty('DSH_DESKTOP_WINDOWS_SIGNATURE_CACHE_CONCURRENCY', '2')
     }
   }
-  expect(writeFileSync).toHaveBeenCalledOnce()
-  const record = JSON.parse(vi.mocked(writeFileSync).mock.calls[0]![1] as string) as { publicUrl: string }
-  expect(record.publicUrl).toBe('https://updates.example.com/dsh-desk/0123456789abcdef0123456789abcdef/feeds/win-x64/')
+  expect(writeFileSync).not.toHaveBeenCalled()
 })
 
 it('initializes shared storage only after acquiring the preflight stage lock', async () => {
@@ -307,7 +303,7 @@ it.each([
   expect(writeFileSync).not.toHaveBeenCalled()
 })
 
-it('checks the assembled macOS runtime before notarizing and recording the release', async () => {
+it('checks the assembled macOS runtime before notarization', async () => {
   const { run, stages } = supervisor()
   vi.mocked(packageMacOSArtifacts).mockImplementationOnce(async () => {
     expect(stages.at(-1)).toBe('exec tsx scripts/smoke-packaged-runtime.ts')
@@ -315,7 +311,7 @@ it('checks the assembled macOS runtime before notarizing and recording the relea
   })
   await packageTarget(parseDesktopPackageInvocation(['mac-arm64'], 'darwin', 'arm64'), environment, run)
   expect(packageMacOSArtifacts).toHaveBeenCalledOnce()
-  expect(writeFileSync).toHaveBeenCalledOnce()
+  expect(writeFileSync).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -479,5 +475,5 @@ it.each([undefined, '7'])('applies file-owned compression only to the final nota
   const dmg = run.run.mock.calls.find(call => call[0].includes('--mac dmg'))
   expect(zip?.[3].env.ELECTRON_BUILDER_COMPRESSION_LEVEL).toBe(level ?? '3')
   expect(dmg?.[3].env.ELECTRON_BUILDER_COMPRESSION_LEVEL).toBe('9')
-  expect(writeFileSync).toHaveBeenCalledOnce()
+  expect(writeFileSync).not.toHaveBeenCalled()
 })

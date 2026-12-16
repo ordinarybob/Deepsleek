@@ -96,6 +96,9 @@ describe('Remote event Host source', () => {
     const first = sourceOf(gateway)(firstAbort.signal)[Symbol.asyncIterator]()
     const second = sourceOf(gateway)(secondAbort.signal)[Symbol.asyncIterator]()
 
+    // Older plugins can still emit account events. Neither Client should receive a sign-in prompt.
+    emitRaw(ctx, 'deepseek-account/session-expired', [])
+    emitRaw(ctx, 'deepseek-account/model-sign-in-required', [])
     emitRaw(ctx, 'settings/document-updated', ['ui-theme', 1])
     await expect(first.next()).resolves.toEqual({
       done: false,

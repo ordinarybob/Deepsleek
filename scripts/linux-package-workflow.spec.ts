@@ -1,44 +1,33 @@
+import { expectDesktopArchive } from './desktop-archive-workflow-test.ts'
 import { readFileSync } from 'node:fs'
 import yaml from 'js-yaml'
 import { expect, it } from 'vitest'
 
-it('packages only test/nightly and archives the verified attempt on its original Linux runner', () => {
+it('manually builds and archives verified AppImages without a dedicated runner', () => {
   const workflow = yaml.load(readFileSync(new URL('../.github/workflows/linux-package.yml', import.meta.url), 'utf8')) as {
     on: { workflow_dispatch: { inputs: Record<string, unknown> } }
     permissions: Record<string, string>
-    jobs: Record<string, { if?: string; permissions?: Record<string, string>; concurrency?: Record<string, unknown>; env: Record<string, string>; 'runs-on': string[]; steps: Array<{ uses?: string; with?: Record<string, unknown> }> }>
+    jobs: Record<string, {
+      'runs-on': string
+      env: Record<string, string>
+      steps: Array<{ id?: string; env?: Record<string, string>; uses?: string; run?: string; with?: Record<string, unknown> }>
+    }>
   }
   expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
-  expect(Object.keys(workflow.on.workflow_dispatch.inputs)).toEqual(['test_release_id'])
-  expect(workflow.permissions).toEqual({})
-  expect(workflow.jobs['runner-check']!.if).toBe("inputs.test_release_id == ''")
-  expect(workflow.jobs.package!.if).toBe("inputs.test_release_id != ''")
-  expect(workflow.jobs.package!.permissions).toEqual({ contents: 'read' })
-  expect(workflow.jobs['upload-artifact']!.permissions).toEqual({ contents: 'read' })
-  expect(workflow.jobs.package!['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'dsh-linux-package'])
-  expect(workflow.jobs.package!.concurrency).toEqual({ group: 'ci4web-package', queue: 'max', 'cancel-in-progress': false })
-  expect(workflow.jobs.package!.env).toMatchObject({ DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' })
-  const archive = workflow.jobs['upload-artifact']!
-  expect(archive['runs-on']).toEqual(['self-hosted', '${{ needs.package.outputs.runner }}'])
-  expect(archive.env.DESKTOP_PACKAGE_ATTEMPT).toBe('${{ needs.package.outputs.attempt }}')
-  expect(archive.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))?.with?.path).toBe('${{ steps.archive.outputs.path }}')
-})
-
-it('shares the workspace store across jobs and reserves packaging caches for the build', () => {
-  const { jobs } = yaml.load(readFileSync(new URL('../.github/workflows/linux-package.yml', import.meta.url), 'utf8')) as {
-    jobs: Record<string, { steps: Array<{ env?: Record<string, string>; uses?: string; run?: string }> }>
-  }
-  for (const name of ['package', 'upload-artifact']) {
-    const steps = jobs[name]!.steps
-    const setup = steps.findIndex(step => step.uses?.startsWith('pnpm/action-setup@'))
-    const cache = steps.slice(0, setup).find(step => step.env?.CACHE_ROOT)
-    expect(cache?.env?.CACHE_ROOT).toBe('${{ runner.tool_cache }}/dsh-desktop-package-cache')
-    expect(cache?.run).toContain('PNPM_CONFIG_STORE_DIR=$CACHE_ROOT/workspace-pnpm-store')
-    if (name === 'package') {
-      expect(cache?.run).toContain('DSH_DESKTOP_PACKAGE_CACHE_DIR=$CACHE_ROOT')
-      expect(cache?.run).toContain('ELECTRON_BUILDER_CACHE=$CACHE_ROOT/electron-builder')
-    } else {
-      expect(cache?.run).not.toMatch(/DSH_DESKTOP_PACKAGE_CACHE_DIR|ELECTRON_BUILDER_CACHE/)
-    }
-  }
+  expect(Object.keys(workflow.on.workflow_dispatch.inputs)).toEqual(['source_ref', 'preset', 'version_mode', 'build_version'])
+  expect(workflow.permissions).toEqual({ contents: 'read' })
+  expect(Object.keys(workflow.jobs)).toEqual(['package'])
+  const job = workflow.jobs.package!
+  expect(job['runs-on']).toBe('ubuntu-latest')
+  expect(job.env).toMatchObject({ DSH_DESKTOP_TARGET_PLATFORM: 'linux', DSH_DESKTOP_TARGET_ARCH: 'x64' })
+  expect(job.steps.find(step => step.id === 'settings')?.run).toContain('desktopCiVersion(process.env, product.version)')
+  expect(job.steps.find(step => step.run?.includes('package:desktop:linux:x64'))?.env?.PACKAGE_VERSION)
+    .toBe('${{ steps.settings.outputs.version }}')
+  const install = job.steps.findIndex(step => step.run?.startsWith('pnpm install'))
+  const cache = job.steps.slice(0, install).find(step => step.env?.CACHE_ROOT)
+  expect(cache?.env?.CACHE_ROOT).toBe('${{ runner.tool_cache }}/dsh-desktop-package-cache')
+  expect(cache?.run).toContain('PNPM_CONFIG_STORE_DIR=$CACHE_ROOT/workspace-pnpm-store')
+  expect(cache?.run).toContain('DSH_DESKTOP_PACKAGE_CACHE_DIR=$CACHE_ROOT')
+  expect(cache?.run).toContain('ELECTRON_BUILDER_CACHE=$CACHE_ROOT/electron-builder')
+  expectDesktopArchive(job, 1)
 })

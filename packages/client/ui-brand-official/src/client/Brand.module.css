@@ -1,0 +1,10 @@
+/* Keep the cyan wordmark legible on light surfaces. */
+.name {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--dsw-radius-sm);
+  background: light-dark(var(--dsw-alias-brand-primary), transparent);
+  color: light-dark(var(--dsw-alias-label-on-color), var(--dsw-alias-label-primary));
+}

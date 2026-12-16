@@ -1,4 +1,4 @@
-/** Isolated update documents share their owner's native window and input lifetime. */
+/** Isolated shell dialogs share their owner's native window and input lifetime. */
 import { WebContentsView, type BrowserWindow, type WebContents, type View } from 'electron'
 import type { EventEmitter } from 'node:events'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
@@ -22,7 +22,7 @@ type UpdateOwner = Pick<BrowserWindow, 'getContentBounds' | 'isDestroyed' | 'isF
     readonly contentView: Pick<View, 'addChildView' | 'removeChildView'>
   }
 
-/** Tracks isolated update views and each owner's keyboard-blocking revision. */
+/** Tracks isolated dialog views and each owner's keyboard-blocking revision. */
 export class DesktopUpdateOverlays {
   private readonly inputs = new WeakMap<object, { revision: number; active: number; readonly blocked: boolean }>()
 

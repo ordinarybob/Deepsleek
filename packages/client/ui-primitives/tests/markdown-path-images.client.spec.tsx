@@ -51,6 +51,16 @@ describe('MarkdownText local-path images', () => {
       .toBe('https://example.com/tmp/replacement.png')
   })
 
+  it('shows remote images as links only when the owner requests it', () => {
+    const text = '![](https://images.example/preview.png)'
+    const view = render(<MarkdownText text={text} pathImages={{ resolve: mapping }} />)
+    expect(view.container.querySelector('img')?.getAttribute('src')).toBe('https://images.example/preview.png')
+    view.rerender(<MarkdownText text={text} pathImages={{ resolve: mapping, remoteAsLinks: true }} />)
+    expect(view.container.querySelector('img')).toBeNull()
+    expect(screen.getByRole('link', { name: 'https://images.example/preview.png' }).getAttribute('href'))
+      .toBe('https://images.example/preview.png')
+  })
+
   it('keeps the alt fallback when the vocabulary misses', () => {
     const pathImages: MarkdownPathImages = { resolve: () => undefined }
     const { container } = render(<MarkdownText text={LOCAL_IMAGE} pathImages={pathImages} />)

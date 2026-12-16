@@ -2,10 +2,8 @@ import tsconfigPaths from 'vite-tsconfig-paths'
 import { defineConfig } from 'vitest/config'
 import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
 
-// Real-API suite, separate because it spends tokens. Each test self-skips without
-// its provider credential for keyless CI; credentialed workflows preflight the
-// secrets they require. Values may come from the environment or gitignored root
-// `.env`, with provider-specific endpoint overrides where supported.
+// Live tests require an explicit provider endpoint and credential. Both may
+// come from the process environment or the gitignored repository .env.
 try {
   // Node >= 21.7 native; throws when the file does not exist.
   process.loadEnvFile(new URL('.env', import.meta.url).pathname)

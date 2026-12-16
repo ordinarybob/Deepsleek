@@ -39,7 +39,7 @@ import { deriveKeyRef } from './store.ts'
 import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
-import type { ModelsOperations } from './operations.ts'
+import { writeWithFreshCredential, type ModelsOperations } from './operations.ts'
 import type { en, ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
 
@@ -82,6 +82,8 @@ type Requirement = 'route' | 'baseURL' | 'models' | 'key'
 export interface CustomProviderCardProps {
   /** Route ids already declared, so the card refuses to shadow one. */
   taken: readonly string[]
+  /** Provider-native references, reserved even for dormant catalog routes. */
+  reservedRefs?: readonly string[]
   /** Wire protocols the adapter can serve, in the order it reports them. */
   protocols: readonly string[]
   /** Reasoning levels the adapter's schema accepts, in escalation order; empty shows no reasoning control. */
@@ -131,13 +133,13 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
    * the fields that describe the provider are settled and the retry path is
    * the credential alone.
    */
-  const [committed, setCommitted] = useState(false)
+  const [committed, setCommitted] = useState<number>()
   /** Refused creates so far, and the requirements the last one found unmet. */
   const [refused, setRefused] = useState<{ attempt: number; unmet: ReadonlySet<Requirement> }>({ attempt: 0, unmet: new Set() })
   const card = useInvalidFocus(refused.attempt)
   const disabled = props.readOnly || busy
   /** Everything but the key stops being editable once the provider exists. */
-  const profileDisabled = disabled || committed
+  const profileDisabled = disabled || committed !== undefined
 
   const routeInvalid = route.length > 0 && !ROUTE_PATTERN.test(route)
   const routeTaken = taken.includes(route)
@@ -173,7 +175,14 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const createOnce = async (): Promise<string | undefined> => {
     const keyRef = deriveKeyRef(route)
     const storesKey = keyValue.length > 0
-    if (!committed) {
+    let needsFreshRef = false
+    if (storesKey) {
+      const checked = await operations.checkCredentialTarget(NS, committed ?? openedAt, committed === undefined ? keyRef : undefined)
+      if (checked.kind === 'conflict') return t('conflict')
+      if (checked.kind === 'refused') return checked.message
+      needsFreshRef = checked.bound || props.reservedRefs?.includes(keyRef) === true
+    }
+    if (committed === undefined) {
       const profile = {
         ...displayName.length === 0 ? {} : { displayName },
         // The profile names the conventional reference only when this card is
@@ -188,11 +197,14 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       // `taken` is a snapshot too, so the id check alone cannot see a route
       // declared after this card opened; the revision makes that race a
       // `settings-conflict` instead of a write over the other profile.
-      const written = await operations.writeSettings(
+      const publish = (value: JsonValue) => operations.writeSettings(
         NS,
-        [{ op: 'set', path: ['providers', route], value: profile as JsonValue }],
+        [{ op: 'set', path: ['providers', route], value }],
         openedAt,
       )
+      const written = needsFreshRef
+        ? await writeWithFreshCredential(operations, route, keyValue, ref => publish({ ...profile, apiKeyEnv: ref } as JsonValue))
+        : await publish(profile as JsonValue)
       if (written.kind !== 'written') {
         return written.kind === 'conflict' ? t('conflict') : written.message
       }
@@ -200,7 +212,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       // not re-run this mutate: the revision it holds is the one this write
       // just superseded, so the Host would answer `settings-conflict` and the
       // key could never be stored from this card at all.
-      setCommitted(true)
+      if (needsFreshRef) return undefined
+      setCommitted(written.view.revision)
     }
     if (storesKey) {
       const stored = await operations.storeCredential(keyRef, keyValue)
@@ -230,7 +243,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     setKeyDraft(event.target.value)
   }, [])
 
-  const cancel = useCallback((): void => { onClose(committed) }, [committed, onClose])
+  const cancel = useCallback((): void => { onClose(committed !== undefined) }, [committed, onClose])
 
   const submit = useCallback((): void => {
     if (ready) void create()

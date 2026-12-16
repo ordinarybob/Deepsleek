@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/account/README.md
 /:
-  en: 59a32d8a56ebd175
-  zh: 08ce27e2b3a763e6
-/account-deepseek-account:
-  en: 15e52f323c5ffdba
-  zh: e32a4d077fd5ef98
-/account-deepseek-account/summary:
-  en: 21dd20608c62012a
-  zh: 2d9954d43ca0e0b7
-/account-deepseek-account/table-of-contents:
+  en: 843c7cfc4236a912
+  zh: c91bab38486e36a7
+/account-api-key-authentication:
+  en: 0088d34a0eceb0d8
+  zh: 5abc4f6208d0f760
+/account-api-key-authentication/summary:
+  en: 32f93e9c8c851c67
+  zh: bf8847dbd7d0f1a9
+/account-api-key-authentication/table-of-contents:
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
-/account-deepseek-account/packages:
-  en: 143ceafe4568fa3d
-  zh: 2ab3ad37b1a0fcd4
-/account-deepseek-account/related-documentation:
-  en: 6667d1a41ac182d1
-  zh: 065a196972782a34
-/account-deepseek-account/dev-note:
+/account-api-key-authentication/packages:
+  en: 949844e06a73faf6
+  zh: f16c0f661498db1e
+/account-api-key-authentication/related-documentation:
+  en: 8c658205f026e077
+  zh: 429dfdc4bc411de3
+/account-api-key-authentication/dev-note:
   en: 5de1d6304e00c58f
   zh: 8d8225361cfa29e5

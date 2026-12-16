@@ -12,6 +12,8 @@ When the user asks what an upgrade affects, report the applicable guides and the
 4. Version directories: `upgrade-guide/v<T>/` describes the upgrade from release vT to the release after it; vT is the release being left, not the target. From vA to a released vB, work through the directories from vA up to, but not including, vB, one adjacent step at a time in release order.
 5. Checkouts and prerelease builds: when the target is a checkout or unreleased build whose version is vB, `upgrade-guide/vB/` holds breaks made after vB that the target may already contain; check each such guide against the target's code. Likewise, when the starting point is a checkout or build at vA, check each `vA/` guide against the plugin's code; it may already be applied.
 
+When moving a profile to Deepsleek on Harness 0.3.0-rc.3, also read `upgrade-guide/v0.3.0-rc.3/pristine-profiles/guide.md` under the verified `docs/` directory even if the version number is unchanged. It covers removed services, explicit model endpoints, team limits, and saved Auto review sessions.
+
 ## Find and read them
 
 - Installed DSH: `docs/upgrade-guide/README.md` under the installation directory lists every guide in one `## v<T>` section per version directory, with a summary and English and Chinese paths. The index and its sections can exceed one read, so first print its section headings with their line numbers, then read each chosen section at most 12 lines per call with the file-read tool's offset and limit. With the runtime from `references/locate-docs.md`, in bash, or in PowerShell through its process form with this script and the index path as the argument:

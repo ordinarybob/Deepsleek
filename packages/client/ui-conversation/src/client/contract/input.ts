@@ -293,7 +293,7 @@ export interface InputActions {
   insertText(text: string, span: TokenSpan): boolean
   /** Replace the whole draft with plain text, removing inline reference chips. */
   setDraft(text: string): void
-  /** Write the current semantic document through the mounted persistence callback. */
+  /** Write the current semantic document to the Session's saved draft. */
   persistDraft(): void
   /** Append ordered browser-owned attachment ids; busy admission phases refuse. */
   addAttachments(ids: readonly DraftAttachmentId[]): boolean

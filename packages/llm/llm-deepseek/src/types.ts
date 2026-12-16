@@ -4,7 +4,6 @@ import type {
   SystemPromptUpdate, ToolUpdate,
 } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { AnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import type {
   DeepSeekLlmApiExtensionRequest, DeepSeekLlmApiHeaderRequest, PreparedDeepSeekLlmApiExtensions,
 } from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
@@ -54,8 +53,8 @@ export interface DeepSeekCatalogModel {
  * makes a configuration change reach the next request without re-registration.
  */
 export interface DeepSeekConnectionOptions {
-  /** Messages API root; custom paths remain unchanged. */
-  baseURL: string
+  /** Configured Messages API root. An absent endpoint prevents requests but permits local setup. */
+  baseURL?: string
   /** Request defaults applied to every call (thinking mode, effort). */
   defaults: RequestDefaults
   /** Default per-request output cap; explicit request values win. */
@@ -96,7 +95,7 @@ export interface DeepSeekRequestAuth {
   /** Headers to use for credential scopes, when {@link headers} includes more than credentials. */
   readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
   /**
-   * Aborts when the owner withdraws the credential while the request may carry it, as an account sign-out does. It
+   * Aborts when the owner withdraws the credential while the request may carry it, during credential rotation. It
    * ends the request and its file operations as the caller's cancellation does. Absent for credentials that are
    * never withdrawn.
    */
@@ -141,8 +140,6 @@ export interface DeepSeekAdapterOptions<Connection extends DeepSeekConnectionOpt
    * credential for the route's own endpoint; omission reports `MISSING_CREDENTIAL`.
    */
   missingCredential?: (connection: Connection, provider: string) => LlmError
-  /** Resolve the harness-home anonymous id shared with telemetry and feedback. */
-  resolveUserId: () => AnonymousUserId
   /** Resolve the current durable attachment service; absence rejects image input. */
   resolveAttachments?: () => AttachmentStore | undefined
   /** Bridge one attachment reference into the current model-tool execution world. */

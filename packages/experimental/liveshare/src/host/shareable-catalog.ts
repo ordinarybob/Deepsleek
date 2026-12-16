@@ -25,10 +25,10 @@ import type { ShareableEndpointOffer, ShareablePluginCatalog } from './viewer-ca
  * management Remote. A method that is not listed stays governed by the existing share roles.
  */
 export const EXCLUDED_SHARE_NAMESPACES: ReadonlySet<string> = new Set([
-  'session', 'workspace', 'workspaceFiles', 'terminal', 'settings', 'credentials', 'account',
-  'job', 'goals', 'schedule', 'subagents', 'userQuestions', 'messageFeedback', 'llm',
+  'session', 'workspace', 'workspaceFiles', 'terminal', 'settings', 'credentials',
+  'job', 'goals', 'schedule', 'subagents', 'userQuestions', 'llm',
   'pluginManager', 'pluginMarket', 'pluginRegistryProbe', 'directoryPicker', 'fileUploads',
-  'skills', 'toolResults', 'remoteAccess', 'sessionFeedback', 'sessionReferenceResolver',
+  'skills', 'toolResults', 'remoteAccess', 'sessionReferenceResolver',
   'agentPresets', 'liveshareShares',
 ])
 

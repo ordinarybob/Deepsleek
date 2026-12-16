@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
@@ -33,11 +33,11 @@ function run(command: string, args: string[], cwd: string, timeout: number): str
 }
 
 function runPnpm(args: string[], cwd: string, timeout: number): string {
-  const entrypoint = process.env.npm_execpath
-  if (entrypoint === undefined || entrypoint === '') {
-    if (process.platform === 'win32') throw new Error('npm_execpath is required to run pnpm on Windows')
-    return run('pnpm', args, cwd, timeout)
-  }
+  // Windows cannot spawn pnpm.cmd without a shell. Outside a pnpm launch, use the workspace's pinned CLI.
+  const entrypoint = process.env.npm_execpath || (process.platform === 'win32'
+    ? join(dirname(createRequire(resolve(packageRoot, '../../../package.json')).resolve('pnpm')), 'bin', 'pnpm.cjs')
+    : '')
+  if (entrypoint === '') return run('pnpm', args, cwd, timeout)
   return /\.[cm]?js$/iu.test(entrypoint)
     ? run(process.execPath, [entrypoint, ...args], cwd, timeout)
     : run(entrypoint, args, cwd, timeout)
@@ -56,8 +56,11 @@ describe('published document preview licenses', () => {
       expect(packed.files.map(file => file.path)).toContain('lib/client.frontmatter-fields.js')
       expect(packed.files.some(file => file.path.endsWith('pdfjs-NOTICES.txt'))).toBe(false)
 
-      const client = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.js'], packageRoot, task.timeout)
-      const pdf = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.pdf.js'], packageRoot, task.timeout)
+      // Run beside the archive so GNU tar does not read a Windows drive as a remote-host prefix.
+      const archive = resolve(packageRoot, packed.filename)
+      const extract = (member: string): string => run('tar', ['-xOf', basename(archive), member], dirname(archive), task.timeout)
+      const client = extract('package/lib/client.js')
+      const pdf = extract('package/lib/client.pdf.js')
       expect([...client.matchAll(/require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
         .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.source-preview.js', './client.excel.js'])
       expect(client).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
@@ -66,9 +69,9 @@ describe('published document preview licenses', () => {
       expect(client).not.toContain('//! Bundled PDF.js license notices')
       expect(client).not.toContain('/pdfjs-dist/')
       expect(pdf).toContain('//! Bundled PDF.js license notices')
-      const excel = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.excel.js'], packageRoot, task.timeout)
+      const excel = extract('package/lib/client.excel.js')
       expect(excel).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
-      const code = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.source-preview.js'], packageRoot, task.timeout)
+      const code = extract('package/lib/client.source-preview.js')
       expect(code).not.toMatch(/\brequire(?:\.async)?\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
       expect(code).toContain('//! Bundled source preview license notices')
       const grammarRequire = createRequire(require.resolve('@codemirror/language-data'))
@@ -107,7 +110,7 @@ describe('published document preview licenses', () => {
         const license = readFileSync(join(root, 'LICENSE'), 'utf8').trimEnd()
         expect(excel).toContain(license.split('\n').map(line => `// ${line}`).join('\n'))
       }
-      const frontmatter = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.frontmatter-fields.js'], packageRoot, task.timeout)
+      const frontmatter = extract('package/lib/client.frontmatter-fields.js')
       expect(frontmatter).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
       let frontmatterInitialized = false
       runInNewContext(frontmatter, { window: { __ModuleLoader__: { load: (registration: {

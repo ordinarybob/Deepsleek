@@ -20,9 +20,6 @@ permissions:
   contents: read
 
 env:
-  # CI runs must never report to the production telemetry endpoint baked
-  # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
-  DSH_TELEMETRY_DISABLED: '1'
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
@@ -31,8 +28,13 @@ jobs:
     runs-on: ubuntu-latest
     name: Azure OpenAI Responses + Anthropic Messages
     timeout-minutes: 20
+    env:
+      DSH_PI_AI_OPENAI_BASE_URL: ${{ vars.DSH_PI_AI_OPENAI_BASE_URL }}
+      DSH_PI_AI_ANTHROPIC_BASE_URL: ${{ vars.DSH_PI_AI_ANTHROPIC_BASE_URL }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v5.0.0
 
@@ -44,18 +46,18 @@ jobs:
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
 
-      # The tests self-skip locally when a credential is absent. A manually
+      # The tests self-skip locally without a configured endpoint and credential. A manually
       # dispatched CI run must fail instead of reporting an all-skipped green.
-      - name: Preflight (require provider API keys)
+      - name: Preflight (require provider URLs and API keys)
         env:
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY_EXTERNAL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_EXTERNAL }}
         run: |
           set -euo pipefail
           missing=0
-          for name in AZURE_OPENAI_API_KEY ANTHROPIC_API_KEY; do
+          for name in DSH_PI_AI_OPENAI_BASE_URL DSH_PI_AI_ANTHROPIC_BASE_URL AZURE_OPENAI_API_KEY ANTHROPIC_API_KEY; do
             if [ -z "${!name:-}" ]; then
-              echo "::error::${name} is empty. Configure the corresponding *_EXTERNAL repository secret."
+              echo "::error::${name} is empty. Configure endpoint variables and the corresponding *_EXTERNAL repository secrets."
               missing=1
             fi
           done
@@ -66,7 +68,6 @@ jobs:
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY_EXTERNAL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_EXTERNAL }}
           DSH_PI_AI_OPENAI_MODEL: ${{ inputs.azure_openai_model }}
-          DSH_PI_AI_OPENAI_BASE_URL: https://openai-routerhub-resource.services.ai.azure.com/api/projects/openai/openai/v1
           DSH_PI_AI_ANTHROPIC_MODEL: ${{ inputs.anthropic_model }}
           DSH_E2E_MAX_WORKERS: 2
         run: >-

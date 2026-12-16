@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Platform runtime wheel for the DeepSeek Harness Python SDK. It packages the normal `dsh` CLI and its closed Node dependency tree into a native executable, so SDK use requires no system Node.js. This package publishes wheels only.
+Platform runtime wheel for the Deepsleek Python SDK. It packages the normal `dsh` CLI and its closed Node dependency tree into a native executable, so SDK use requires no system Node.js. Build a platform wheel [from source](../development.md#build-distributions). Deepsleek does not publish this runtime to PyPI.
 
 ## Installed commands and artifacts
 

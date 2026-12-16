@@ -48,6 +48,72 @@ afterEach(() => {
 })
 
 describe('default product isolation', () => {
+  it('rejects a retired service even when disabled and installed on the desktop alone', () => {
+    const root = fixture()
+    const name = '@deepseek-ai/dsh-remote-config'
+    write(root, 'packages/boot/remote-config/package.json', { name })
+    write(root, 'apps/desktop-host/package.json', { name: '@deepseek-ai/dsh-desktop-host', dependencies: { [name]: 'workspace:*' } })
+    write(root, patch, [{ insert: [{ name: core }, { name, disabled: true }] }])
+    expect(verifyDefaultProductIsolation(root).failures).toEqual(expect.arrayContaining([
+      expect.stringContaining('removed service'),
+      expect.stringContaining(`@deepseek-ai/dsh-desktop-host dependencies -> ${name}`),
+      expect.stringContaining(`${patch} -> ${name}`),
+    ]))
+  })
+
+  it('allows an unmounted telemetry interface but rejects a runtime alias to it', () => {
+    const root = fixture()
+    const name = '@deepseek-ai/dsh-session-telemetry'
+    write(root, 'packages/session/session-telemetry/package.json', { name })
+    write(root, 'apps/cli/src/bin.ts', `import type { Seam } from '${name}'\n`)
+    expect(verifyDefaultProductIsolation(root).failures).toEqual([])
+    manifest(root, 'python/sdk-runtime/package.json', { dependencies: { reporting: `npm:${name}@1` } })
+    expect(verifyDefaultProductIsolation(root).failures).toContainEqual(expect.stringContaining('service must stay outside shipped profiles'))
+  })
+
+  it.each([
+    { id: 'llm-deepseek', config: { baseURL: 'https://api.deepseek.com/anthropic' }, reason: 'model endpoint' },
+    { id: 'llm-pi-ai', config: { providers: { deepseek: { baseURL: 'https://gateway.example/v1' } } }, reason: 'model endpoint' },
+    { id: 'plugin-manager', config: { fallbackRegistries: ['https://mirror.example/'] }, reason: 'registry fallbacks' },
+    { id: 'plugins', config: { registryProbeEnabled: true }, reason: 'registry probes' },
+  ])('rejects unsolicited defaults in $id', ({ id, config, reason }) => {
+    const root = fixture()
+    write(root, patch, [{ insert: [{ id, name: core, config }] }])
+    expect(verifyDefaultProductIsolation(root).failures).toContainEqual(expect.stringContaining(reason))
+  })
+
+  it.each(['providers', 'provider row'] as const)('checks only the pi-ai DeepSeek endpoint in %s', (form) => {
+    const root = fixture()
+    const adapter = '@deepseek-ai/dsh-llm-pi-ai'
+    const baseURL = 'https://gateway.example/v1'
+    write(root, 'packages/llm/llm-pi-ai/package.json', { name: adapter })
+    const configure = (route: string): void => {
+      const entries = {
+        providers: { name: adapter, config: { providers: { [route]: { baseURL } } } },
+        'provider row': { name: `${adapter}/provider`, config: { provider: route, baseURL } },
+      }
+      const entry = entries[form]
+      write(root, patch, [{ insert: [entry, { name: core, config: { provider: 'deepseek', baseURL } }] }])
+    }
+    configure('team-gateway')
+    expect(verifyDefaultProductIsolation(root).failures).toEqual([])
+    configure('deepseek')
+    expect(verifyDefaultProductIsolation(root).failures).toContain(`${patch}: a model endpoint must be supplied by the user`)
+  })
+
+  it('flags a reporting endpoint in a reachable module but permits an explicit API origin check', () => {
+    const root = fixture()
+    const path = 'packages/core/core/src/index.ts'
+    write(root, path, "export const official = new URL('https://api.deepseek.com/anthropic').origin")
+    expect(verifyDefaultProductIsolation(root).failures).toEqual([])
+    write(root, path, '// Removed https://harness.deepseek.com/api/v0/config')
+    expect(verifyDefaultProductIsolation(root).failures).toEqual([])
+    write(root, path, "fetch('https://harness.deepseek.com')")
+    expect(verifyDefaultProductIsolation(root).failures).toContainEqual(expect.stringContaining('built-in service endpoint'))
+    write(root, path, 'fetch(`https://harness.deepseek.com/${action}`)')
+    expect(verifyDefaultProductIsolation(root).failures).toContainEqual(expect.stringContaining('built-in service endpoint'))
+  })
+
   describe.each(Object.entries(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS))('retained experimental identity %s', (directory, name) => {
     it.each(['direct dependency', 'transitive dependency', 'npm alias', 'value import', 'subpath import', 'profile row', 'preset row'])(
       'rejects default product use through a %s', (route) => {
@@ -403,18 +469,24 @@ describe('default product isolation', () => {
     expect(verifyDefaultProductIsolation(root).failures.join('\n')).toContain(experimental)
   })
 
-  it('checks group contents after an id-only patch changes the composed Web tree', () => {
+  it.each([
+    { app: 'web', forbidden: experimental },
+    { app: 'sdk', forbidden: '@deepseek-ai/dsh-session-telemetry' },
+  ])('checks group contents after an id-only patch changes the composed $app tree', ({ app, forbidden }) => {
     const root = fixture()
-    const web = '@deepseek-ai/dsh-web-app'
-    write(root, 'packages/bundle/web-app/package.json', { name: web, dsh: { bundle: { patch: './cordis.patch.yml' } } })
+    const bundle = `@deepseek-ai/dsh-${app}-app`
+    const directory = `packages/bundle/${app}-app`
+    write(root, `${directory}/package.json`, { name: bundle, dsh: { bundle: { patch: './cordis.patch.yml' } } })
     write(root, patch, [{ insert: [{ id: 'feature-group', group: true, config: [{ name: core }] }] }])
-    write(root, 'packages/bundle/web-app/cordis.patch.yml', [
-      { id: 'feature-group', config: [{ name: experimental }] },
-    ])
-    write(root, profile, `export const PROFILE_TEMPLATES = { web: { bundles: ['${base}', '${web}'] } }\n`
+    const templates: Record<string, { bundles: string[] }> = { web: { bundles: [base] } }
+    templates[app] = { bundles: [base, bundle] }
+    write(root, profile, `export const PROFILE_TEMPLATES = ${JSON.stringify(templates)}\n`
       + `export const DEFAULT_PROFILE_BUNDLES = ['${base}']\n`)
-
-    expect(verifyDefaultProductIsolation(root).failures.join('\n')).toContain(`${profile} -> ${experimental}`)
+    const overlay = `${directory}/cordis.patch.yml`
+    write(root, overlay, [{ id: 'feature-group', config: [{ name: core }] }])
+    expect(verifyDefaultProductIsolation(root)).toMatchObject({ failures: [], webPluginCount: 1 })
+    write(root, overlay, [{ id: 'feature-group', config: [{ name: forbidden }] }])
+    expect(verifyDefaultProductIsolation(root).failures.join('\n')).toContain(`${profile} -> ${forbidden}`)
   })
 
   it('composes Include patches before checking their effective plugin rows', () => {

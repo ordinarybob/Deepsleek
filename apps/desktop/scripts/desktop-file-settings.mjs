@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { parseEnv } from 'node:util'
 
+// Older local packaging files may still carry update and upload keys. Never pass them to a build.
+const RETIRED_SETTING = /^(?:DSH_DESKTOP_(?:AUTO_UPDATE_ENV|UPDATE_CHANNEL|MANDATORY_UPDATE_.*)|DOWNLOAD_(?:TEST|PROD)_[A-Z_]+)$/u
 const FILE_SETTINGS = ['DSH_DESKTOP_WINDOWS_CER_FILE', 'DSH_DESKTOP_WINDOWS_SIGNTOOL', 'APPLE_API_KEY', 'APPLE_KEYCHAIN', 'CSC_LINK']
 
 /**
@@ -28,6 +30,10 @@ export function readDesktopPackageSettings(path, accepts) {
     throw new Error(`desktop package: invalid dotenv syntax in ${path}`)
   }
   for (const name of Object.keys(settings)) {
+    if (RETIRED_SETTING.test(name)) {
+      delete settings[name]
+      continue
+    }
     if (!accepts(name)) {
       throw new Error(`desktop package: unsupported setting ${name} in ${path}; use the platform template`)
     }

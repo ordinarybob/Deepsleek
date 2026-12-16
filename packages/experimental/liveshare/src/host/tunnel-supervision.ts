@@ -308,7 +308,7 @@ function nonEmpty(value: string | undefined): string | undefined {
 function bundleVersion(): string | undefined {
   for (const candidate of ['../package.json', '../../package.json']) {
     try {
-      const parsed: unknown = JSON.parse(readFileSync(new URL(candidate, import.meta.url), 'utf8'))
+      const parsed: unknown = JSON.parse(readFileSync(fileURLToPath(new URL(candidate, import.meta.url)), 'utf8'))
       if (isRecord(parsed) && typeof parsed.version === 'string' && parsed.version !== '') {
         return parsed.version
       }

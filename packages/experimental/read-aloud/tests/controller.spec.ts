@@ -24,6 +24,7 @@ const SEGMENTS = [{ start: 0, end: 16 }, { start: 17, end: 34 }]
 interface Options {
   readonly provider?: Partial<SynthesisProvider>
   readonly registered?: boolean
+  readonly selected?: boolean
   /** Saved voice preference. */
   readonly voice?: string
 }
@@ -31,7 +32,7 @@ interface Options {
 function fixture(options: Options = {}) {
   const ctx = new Context(); roots.push(ctx)
   const tts = new TextToSpeech(ctx, TextToSpeech.Config({
-    defaultProvider: providerId, ...options.voice === undefined ? {} : { voice: options.voice },
+    ...options.selected === false ? {} : { defaultProvider: providerId }, ...options.voice === undefined ? {} : { voice: options.voice },
   }))
   const spoken: string[] = []
   const voices: string[] = []
@@ -129,6 +130,18 @@ it('flushes a live Session before reading and uses its log length', async () => 
   expect(await api.plan({ sessionId: live, messageId: first }, never)).toMatchObject({ seq: 1, segments: SEGMENTS })
   expect(flushed).toEqual([live])
   expect(opened[0]!.reads).toEqual([{ offset: 0, length: 4 }])
+})
+
+it('reports unavailable and leaves the message untouched when no synthesizer is selected', async () => {
+  const { api, opened, spoken } = fixture({ selected: false })
+  const stream = api.follow(never)[Symbol.asyncIterator]()
+  expect((await stream.next()).value).toEqual({ state: 'unavailable' })
+  await stream.return?.()
+  await expect(api.plan({ sessionId: stored, messageId: first }, never)).rejects.toMatchObject({
+    code: 'readAloud/synthesis-failed', details: { code: 'service-unavailable', reason: 'No speech synthesis provider is configured' },
+  })
+  expect(opened).toEqual([])
+  expect(spoken).toEqual([])
 })
 
 it('refuses a plan for an unknown Session or message, without a provider, and after cancellation', async () => {

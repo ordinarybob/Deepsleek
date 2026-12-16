@@ -21,7 +21,7 @@ function fixture() {
     'scripts/cua-helper/package.ts': 'build helper',
     'apps/desktop/scripts/notarize-macos.mjs': 'notarize helper',
     '.github/workflows/cua-helper-package-macos.yml': 'build configuration',
-    '.github/workflows/release-publish.yml': 'publish configuration',
+    '.github/workflows/release-package.yml': 'packaging configuration',
     'packages/client/unrelated/src/index.ts': 'unrelated feature',
   }
   for (const [path, bytes] of Object.entries(files)) {
@@ -167,13 +167,13 @@ it('compares GitHub commit objects independently of artifact claims while allowi
   expect(await cuaHelperSourceMatches(f.root, repository, previous.commit, previous.api)).toBe(false)
 })
 
-it.each(['helper workflow', 'publish workflow', 'packaging script', 'manifest lifecycle', 'npm config', 'patch', 'tracked dependency', 'deleted file'])(
+it.each(['helper workflow', 'packaging workflow', 'packaging script', 'manifest lifecycle', 'npm config', 'patch', 'tracked dependency', 'deleted file'])(
   'rejects independent producer source proof after a changed %s', async (change) => {
     const f = fixture()
     const previous = producerSnapshot(f.root)
     const digest = cuaHelperSourceDigest(f.root)
     if (change === 'helper workflow') writeFileSync(join(f.root, '.github/workflows/cua-helper-package-macos.yml'), 'forged uploader')
-    if (change === 'publish workflow') writeFileSync(join(f.root, '.github/workflows/release-publish.yml'), 'forged caller')
+    if (change === 'packaging workflow') writeFileSync(join(f.root, '.github/workflows/release-package.yml'), 'forged caller')
     if (change === 'packaging script') writeFileSync(join(f.root, 'scripts/cua-helper/package.ts'), 'forged metadata')
     if (change === 'manifest lifecycle') writeFileSync(join(f.root, 'package.json'), JSON.stringify({
       version: '1.0.0', packageManager: 'pnpm@11.28.5', scripts: { postinstall: 'unexpected code' },

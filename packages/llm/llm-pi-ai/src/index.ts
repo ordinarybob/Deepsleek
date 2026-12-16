@@ -1,8 +1,8 @@
 /**
  * Generic pi-ai-backed LLM adapter plugin. One plugin instance owns a dict of
  * provider routes; a route naming an installed pi-ai provider inherits that
- * provider's endpoint, protocol, and model catalog as defaults, and a route
- * pi-ai does not ship is declared outright. Profile facts resolve per request
+ * provider's protocol and model catalog. It also inherits the endpoint except
+ * on `deepseek`, which requires `baseURL`. A custom route is declared outright. Profile facts resolve per request
  * over the optional `llm-pi-ai` user-settings section and the optional
  * credential seam, so a changed key, endpoint, model, or knob reaches the next
  * request without a restart; a changed *route set* (or a route's
@@ -348,18 +348,17 @@ export function apply(ctx: Context, config: Config): void {
   ): StoredModelDiscoveryProfile | undefined => {
     if (provider === undefined) return undefined
     const profile = profiles().get(provider)
-    if (profile === undefined) return undefined
+    if (profile?.baseURL === undefined) return undefined
     return {
+      baseURL: profile.baseURL,
       headers: profile.headers,
       resolveApiKey: () => resolveApiKey(provider, profile),
     }
   }
   // Interrogating an endpoint is a configuration-time action over a draft, so
   // it is offered for the whole namespace rather than per route: the provider
-  // a surface is adding does not exist yet. The draft is the whole request
-  // except the stored credential and deployment-owned headers: the curated UI
-  // accepts neither, so an already-configured route supplies both inside the
-  // Host rather than widening the discovery request.
+  // a surface is adding does not exist yet. The Host supplies the stored
+  // credential and deployment headers only for the saved route and endpoint.
   ctx.llm.registerModelDiscovery(settingsNs, (request, signal) => discoverModels(
     { ...request, ...signal === undefined ? {} : { signal } },
     () => storedDiscoveryProfile(request.provider),

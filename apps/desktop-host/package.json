@@ -15,7 +15,7 @@
   "files": [
     "lib/index.js",
     "lib/cli.js",
-    "cordis.patch.yml"
+    "config/desktop.cordis.patch.yml"
   ],
   "dependencies": {
     "koffi": "3.1.1",
@@ -28,11 +28,9 @@
     "@deepseek-ai/dsh-host-authentication-desktop": "workspace:*",
     "@deepseek-ai/dsh-jobs": "workspace:*",
     "@deepseek-ai/dsh-schedule": "workspace:*",
-    "@deepseek-ai/dsh-deepseek-account": "workspace:*",
     "@deepseek-ai/dsh-workspace": "workspace:*",
     "@deepseek-ai/dsh-plugin-manager": "workspace:*",
-    "@deepseek-ai/dsh-shared-texture": "workspace:*",
-    "@deepseek-ai/dsh-remote-config": "workspace:*"
+    "@deepseek-ai/dsh-shared-texture": "workspace:*"
   },
   "devDependencies": {
     "ws": "^8.21.3",
@@ -51,10 +49,5 @@
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-api-workspace-files": "workspace:*",
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*"
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    }
   }
 }

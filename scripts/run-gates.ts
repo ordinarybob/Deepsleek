@@ -382,9 +382,6 @@ export function gatesForMode(selected: Mode): Gate[] {
         pnpmScript('cordis-config', 'verify-cordis-config', { label: 'Cordis config' }),
         pnpmScript('client-domain-graph', 'verify-client-domain-graph', { label: 'client domain graph' }),
         pnpmScript('test', 'test'),
-        pnpmScript('approval-policy', 'test:approval-policy', { label: 'Weighted approval policy' }),
-        pnpmScript('issue-management', 'test:issue-management', { label: 'Issue management policy' }),
-        pnpmScript('stale-pull-requests', 'test:stale-pull-requests', { label: 'Stale pull-request reminders' }),
         pnpmScript('duplication', 'duplication'),
         snapshotGate(),
         expectedOutputGate(),
@@ -426,9 +423,6 @@ function ciSharedStaticGates(): Gate[] {
     pnpmScript('package-meta', 'verify-package-meta', { label: 'package metadata' }),
     pnpmScript('cordis-config', 'verify-cordis-config', { label: 'Cordis config' }),
     ...sharedHygieneGates(),
-    pnpmScript('approval-policy', 'test:approval-policy', { label: 'Weighted approval policy' }),
-    pnpmScript('issue-management', 'test:issue-management', { label: 'Issue management policy' }),
-    pnpmScript('stale-pull-requests', 'test:stale-pull-requests', { label: 'Stale pull-request reminders' }),
   ]
 }
 
@@ -1398,8 +1392,11 @@ export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateRes
       const pid = child.pid
       if (pid === undefined) return
       if (process.platform === 'win32') {
-        for (const args of taskkillArgs(pid, descendants)) {
-          spawnSync('taskkill', args, { stdio: 'ignore' })
+        for (const [index, args] of taskkillArgs(pid, descendants).entries()) {
+          const result = spawnSync('taskkill', args, { stdio: 'ignore' })
+          // Restricted Windows sessions can deny taskkill even for a child we started.
+          // Use the owned process handle so its pipes cannot keep the gate open.
+          if (index === 0 && result.status !== 0 && child.exitCode === null) child.kill(signalToSend)
         }
         return
       }

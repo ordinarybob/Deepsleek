@@ -63,16 +63,12 @@ Each session gets a session-owned directory under a readable project directory. 
   --<normalized-cwd>--/          # readable project directory (or _no-cwd/)
     <encoded-id>/                # session-owned directory
       session.jsonl.zstd         # released v0, compressed root
-      session.v1.jsonl.zstd      # released v1, compressed root
-      session.v2.jsonl.zstd      # released v2, compressed root
-      session.v3.jsonl.zstd      # released v3/current, compressed root
+      session.vN.jsonl.zstd      # format N >= 1, compressed root
       session.jsonl              # released v0, raw root
-      session.v1.jsonl           # released v1, raw root
-      session.v2.jsonl           # released v2, raw root
-      session.v3.jsonl           # released v3/current, raw root; later versions use vN
+      session.vN.jsonl           # format N >= 1, raw root
 ```
 
-Session ids are injectively escaped to one safe path segment before use (no traversal, no collision). The normalized cwd keeps the project directory readable for navigation; cwd strings that normalize alike share a project directory while session ids still select distinct session directories. Runtime operations select the numerically highest canonical generation, and format-refusal diagnostics name that absolute path so an operator can find the raw log a build refused to interpret.
+Session ids are injectively escaped to one safe path segment before use (no traversal, no collision). The normalized cwd keeps the project directory readable for navigation; cwd strings that normalize alike share a project directory while session ids still select distinct session directories. See [Session format status](../../../docs/session-format-status.md) for the current writer version. Runtime operations select the numerically highest canonical generation, and format-refusal diagnostics name that absolute path so an operator can find the raw log a build refused to interpret.
 
 ### Durability and crash semantics
 

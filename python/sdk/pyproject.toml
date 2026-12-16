@@ -9,17 +9,17 @@ description = "Python SDK for DeepSeek Harness"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-authors = [{ name = "DeepSeek" }]
+authors = [{ name = "ordinarybob" }]
 dependencies = [
   "pydantic>=2.12,<3",
   "deepseek-harness-runtime-bin==0.0.0.dev0",
 ]
 
 [project.urls]
-Homepage = "https://github.com/deepseek-ai/deepseek-harness"
-Documentation = "https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/python-sdk.md"
-Issues = "https://github.com/deepseek-ai/deepseek-harness/issues"
-Source = "https://github.com/deepseek-ai/deepseek-harness"
+Homepage = "https://github.com/ordinarybob/Deepsleek"
+Documentation = "https://github.com/ordinarybob/Deepsleek/blob/main/docs/user/guide/python-sdk.md"
+Issues = "https://github.com/ordinarybob/Deepsleek/issues"
+Source = "https://github.com/ordinarybob/Deepsleek"
 
 [dependency-groups]
 test = ["pytest>=8.0", "Pillow==12.3.0"]

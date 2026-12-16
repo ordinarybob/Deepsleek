@@ -18,8 +18,8 @@ export type ListingCredentialInput = HeaderMap | ListingCredential
 
 /** Host-owned inputs of one cache instance. */
 export interface ListingCacheDependencies<C extends ListingCredentialInput = HeaderMap> {
-  /** Latest route configuration for automatic refresh; `undefined` stops following the listing. */
-  readonly settings: () => ListingSettings | undefined
+  /** Supply a settings reader to opt in to automatic refresh. Returning `undefined` stops following the listing. */
+  readonly settings?: () => ListingSettings | undefined
   /** An authorization or plain map of credential headers for `url`; `undefined` means no credential. */
   readonly credential: (url: string) => Promise<C | undefined>
   /**
@@ -90,8 +90,8 @@ export class ModelListingCache {
   /**
    * Resolve the view for the current credential. The first access of a scope
    * waits for its load, which the request deadline bounds; later accesses
-   * return at once and refresh a stale listing in the background. After a load settles,
-   * automatic refresh uses the latest route settings; failures retain the last successful listing, including badges.
+   * return at once and refresh a stale listing in the background. A route that provides a settings reader
+   * also refreshes on a timer. Failures retain the last successful listing, including badges.
    * @param settings - endpoint and timing of the caller's configuration generation.
    * @param signal - abandons this wait only; the shared load continues.
    * @returns the view after any first load of the scope settles.
@@ -191,10 +191,11 @@ export class ModelListingCache {
 
   private schedule(settings: ListingSettings): void {
     clearTimeout(this.timer)
-    if (this.closed || settings.maxAgeMs === 0) return
+    const readSettings = this.dependencies.settings
+    if (this.closed || settings.maxAgeMs === 0 || readSettings === undefined) return
     const age = this.settledAt === undefined ? 0 : this.dependencies.now() - this.settledAt
     this.timer = setTimeout(() => {
-      const operation = this.refresh(settings).finally(() => {
+      const operation = this.refresh(settings, readSettings).finally(() => {
         this.pending.delete(operation)
       })
       this.pending.add(operation)
@@ -202,10 +203,10 @@ export class ModelListingCache {
     this.timer.unref()
   }
 
-  private async refresh(previous: ListingSettings): Promise<void> {
+  private async refresh(previous: ListingSettings, readSettings: () => ListingSettings | undefined): Promise<void> {
     let settings = previous
     try {
-      const next = this.dependencies.settings()
+      const next = readSettings()
       if (next === undefined) {
         this.invalidate()
         this.notify()

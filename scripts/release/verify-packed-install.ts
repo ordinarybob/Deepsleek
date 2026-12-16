@@ -42,7 +42,6 @@ function consumerEnvironment(consumerRoot: string): NodeJS.ProcessEnv {
   delete environment.NODE_PATH
   environment.DSH_HOME = resolve(consumerRoot, '.dsh')
   environment.DSH_AGENTS_HOME = resolve(consumerRoot, '.agents')
-  environment.DSH_TELEMETRY_DISABLED = '1'
   return environment
 }
 
@@ -119,7 +118,8 @@ function main(): void {
 
     const installedEntry = join(consumerRoot, 'node_modules', entry.packageName)
     const packageCount = verifyInstalledProductIsolation(installedEntry)
-    console.log(`release verify-packed-install: ${String(packageCount)} default-product packages exclude experimental packages`)
+    console.log(`release verify-packed-install: ${String(packageCount)} default-product packages exclude experimental packages`
+      + ' and no excluded services were found in the product or its shipped bundles')
     const bin = join(consumerRoot, 'node_modules', ...entry.packageName.split('/'), entry.binPath)
     const version = capture(process.execPath, [bin, '--version'], { cwd: consumerRoot, env: environment })
     if (version !== expected.version) {

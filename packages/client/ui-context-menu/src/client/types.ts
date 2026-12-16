@@ -12,13 +12,15 @@ export type ContextMenuTriggerProps = Pick<HTMLAttributes<HTMLElement>, 'onConte
 export interface ContextMenuBindings {
   /**
    * Bind an object or deferred business target to one element. This is an ordinary function, safe in loops.
-   * @param target - Object captured when the gesture runs; undefined retains native behavior.
+   * @param target - Object or factory called with the trigger before focus moves. Undefined retains native behavior.
    * @param handlers - Existing handlers run first and can cancel with preventDefault().
    * @param opener - Instance id published as {@link ContextMenus.opener} while the popup this element opened is up.
    * @returns Combined pointer and keyboard handlers plus a keyboard focus stop.
    */
   getTriggerProps: (
-    target: ContextMenuTarget | (() => ContextMenuTarget) | undefined, handlers?: ContextMenuTriggerProps, opener?: string,
+    target: ContextMenuTarget | ((trigger: HTMLElement) => ContextMenuTarget) | undefined,
+    handlers?: ContextMenuTriggerProps,
+    opener?: string,
   ) => ContextMenuTriggerProps
 }
 
@@ -28,9 +30,16 @@ export type UseContextMenu = () => ContextMenuBindings
 /** External plugins extend this map with their own target families. */
 export interface ContextMenuTargetMap {
   session: { readonly sessionId: SessionId; readonly displayTitle: string }
-  file: { readonly sessionId: SessionId; readonly path: string; readonly line?: number; readonly paneId?: PaneId }
+  file: {
+    readonly sessionId: SessionId
+    readonly path: string
+    readonly line?: number
+    readonly paneId?: PaneId
+    /** A transcript selection captured before the menu takes focus. */
+    readonly selectedText?: string
+  }
   directory: { readonly sessionId: SessionId; readonly path: string }
-  url: { readonly sessionId: SessionId; readonly url: string }
+  url: { readonly sessionId: SessionId; readonly url: string; readonly selectedText?: string }
   image: {
     readonly sessionId?: SessionId
     readonly url: string

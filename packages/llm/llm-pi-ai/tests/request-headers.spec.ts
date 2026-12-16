@@ -9,6 +9,12 @@ import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface LlmRequestPurposeMap {
+    'pi-ai-auxiliary-fixture': true
+  }
+}
+
 afterEach(async () => {
   await closeMockServers()
   vi.unstubAllEnvs()
@@ -27,6 +33,43 @@ async function harness(baseURL: string, otherURL?: string, headers?: Record<stri
   } } } })
   return ctx
 }
+
+it.each([
+  ['openai-completions', 307, 'authorization', 'Bearer fixture-key'],
+  ['openai-responses', 308, 'authorization', 'Bearer fixture-key'],
+  ['anthropic-messages', 307, 'x-api-key', 'fixture-key'],
+  ['google-generative-ai', 308, 'x-goog-api-key', 'fixture-key'],
+] as const)('refuses a %s inference redirect (%i) before forwarding credentials or prompts', async (api, status, header, key) => {
+  const target = await mockServer([])
+  const source = await mockServer([{ status, headers: { location: `${target.url}/redirected` } }])
+  vi.stubEnv('PI_HEADERS_KEY', 'fixture-key')
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(PiAi, { providers: { gateway: {
+    apiKeyEnv: 'PI_HEADERS_KEY', api, models: [{ id: 'gateway-model' }],
+    baseURL: api === 'google-generative-ai' ? `${source.url}/v1beta` : source.url,
+    headers: { 'X-Deployment-Key': 'fixture-deployment' },
+  } } })
+  const result = await assemble(ctx, {
+    provider: 'gateway', model: 'gateway-model',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'private prompt' }] }],
+  })
+
+  expect(result.finish.kind).toBe('error')
+  expect(source.headers[0]).toMatchObject({ [header]: key, 'x-deployment-key': 'fixture-deployment' })
+  expect(JSON.stringify(source.requests[0])).toContain('private prompt')
+  expect(target.requests).toHaveLength(0)
+})
+
+it('refuses a same-origin redirect to another path on a catalog inference route', async () => {
+  const server = await mockServer([{ status: 307, headers: { location: '/another-tenant' } }])
+  const ctx = await harness(server.url)
+  const result = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
+  expect(result.finish.kind).toBe('error')
+  expect(server.paths).toEqual(['/chat/completions'])
+  expect(server.headers[0]).toMatchObject({ authorization: 'Bearer fixture-key', 'x-company': 'static' })
+})
 
 it.each([false, true])('keeps the last configured value of case-insensitive headers with contributor=%s', async (contribute) => {
   const server = await mockServer([{ events: textEvents }])
@@ -64,12 +107,13 @@ it('composes request-local headers, enforces attribution, and removes disposed l
     headers.set('x-second-listener', 'yes')
     return next()
   })
-  await assemble(ctx, { model: 'deepseek-flash', messages: [], sessionId: brandString<SessionId>('one') })
+  await assemble(ctx, { model: 'deepseek-flash', messages: [], sessionId: brandString<SessionId>('one'), purpose: 'pi-ai-auxiliary-fixture' })
   await assemble(ctx, { model: 'deepseek-flash', messages: [] })
   expect(seen).toEqual([
-    { provider: 'deepseek', model: 'deepseek-flash', baseURL: server.url, sessionId: 'one' },
+    { provider: 'deepseek', model: 'deepseek-flash', baseURL: server.url, sessionId: 'one', purpose: 'pi-ai-auxiliary-fixture' },
     { provider: 'deepseek', model: 'deepseek-flash', baseURL: server.url },
   ])
+  expect(JSON.stringify([server.headers[0], server.requests[0]])).not.toContain('pi-ai-auxiliary-fixture')
   expect(server.headers[0]).toMatchObject({
     'x-request-session': 'one', 'x-company': 'static', 'x-second-listener': 'yes', 'user-agent': userAgent(),
   })

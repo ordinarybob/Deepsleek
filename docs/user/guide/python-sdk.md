@@ -2,14 +2,15 @@
 
 English | [中文](python-sdk.zh.md)
 
-This tutorial installs the published Python SDK, runs the shipped standalone minimal profile, and shows how to customize the same `dsh` profile from your own program.
+Build the Deepsleek Python SDK and matching runtime from source, run the standalone minimal profile and customize it in your own program.
 
 ## Prerequisites
 
 - Python 3.10 or newer
 - Git
+- Node.js 24.22.3 or a later 24.x release, or Node.js 26.13.1 or newer, and pnpm 11.28.5 for the build
 - Linux x64, Linux arm64, macOS 14 or newer on arm64, or Windows x64
-- A DeepSeek-compatible API endpoint and credential
+- An Anthropic Messages-compatible endpoint that serves your chosen model and a key for that endpoint
 - An isolated workspace and an isolated Harness home
 
 ## Install the SDK
@@ -22,28 +23,32 @@ This tutorial installs the published Python SDK, runs the shipped standalone min
 ::: code-group
 
 ```sh [Linux/macOS]
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
+git clone https://github.com/ordinarybob/Deepsleek.git
+cd Deepsleek
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install deepseek-harness-sdk
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 ```powershell [Windows PowerShell]
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-Set-Location deepseek-harness
+git clone https://github.com/ordinarybob/Deepsleek.git
+Set-Location Deepsleek
 py -3.10 -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install deepseek-harness-sdk
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 :::
 
-The installation includes a matching native runtime wheel and the `dsh` command. Normal SDK execution needs no system Node.js. Repository contributors who build the artifacts should use the [Python contributor workflow](../../../python/development.md).
+The installation includes the matching runtime and the `dsh` command. After the build the SDK can run without system Node.js. See the [Python contributor workflow](../../../python/development.md) for runtime build targets.
 
 ## Run the checked-in example
 
-Export the credential and, when needed, a compatible proxy endpoint:
+Set both variables for the Messages-compatible service you intend to use. Replace the loopback example with your own service's base URL.
 
 <div>
 <a id="linux-and-macos-1"></a>
@@ -54,12 +59,12 @@ Export the credential and, when needed, a compatible proxy endpoint:
 
 ```sh [Linux/macOS]
 export DEEPSEEK_API_KEY=sk-your-key-here
-# export DEEPSEEK_BASE_URL=http://127.0.0.1:8000/v1
+export DEEPSEEK_BASE_URL=http://127.0.0.1:8000/v1
 ```
 
 ```powershell [Windows PowerShell]
 $env:DEEPSEEK_API_KEY = "sk-your-key-here"
-# $env:DEEPSEEK_BASE_URL = "http://127.0.0.1:8000/v1"
+$env:DEEPSEEK_BASE_URL = "http://127.0.0.1:8000/v1"
 ```
 
 :::
@@ -189,11 +194,11 @@ Create a new root Session and ask it to create and list a shared task. Its first
 | Context compaction | Automatic; summarizes older history through an additional model request |
 | Session persistence | Uncompressed JSONL under `<dsh_home>/sessions` |
 
-The profile's sole bundle inserts the complete tree over an empty root and does not include `dsh-base`; later base-profile tools therefore cannot appear implicitly. It contains the SDK protocol, one environment-configured DeepSeek adapter, local execution, and persistence, while text file tools, settings, managed credentials, OTel telemetry, Web tools, subagents, and local instruction discovery are absent. The [DeepSeek session-log contributor](../../../packages/session/session-log-deepseek/README.md) uploads unaccepted log events with DeepSeek requests by default, at most `maxBytes` (8 MiB) per request; set `session-log-deepseek.enabled: false` in a profile patch to disable it. It pins `danger-full-access`, so the platform-selected persistent shell can modify any path visible to the runtime; use a disposable checkout or container.
+The `sdk-minimal` profile contains the SDK protocol, one environment-configured DeepSeek adapter, local execution and persistence. Its standalone bundle omits `dsh-base`, the text file tools, settings, managed credentials, Web tools, subagents and local instruction discovery. The persistent shell uses `danger-full-access` and can modify any path the runtime can access. Use a disposable checkout or container.
 
 Image reading requires an image-capable route. Automatic compaction preserves the complete Session log; see the [bundle reference](../../../packages/bundle/sdk-minimal/README.md) for model and storage effects. In this `sdk-minimal` composition, unsupported slash input remains ordinary prompt text.
 
-The installed wheel still packages the full `web` profile and frontend assets. Run `dsh web` against an explicit `DSH_HOME` when a Python SDK deployment also needs the browser application; `web` is a separate CLI application and cannot serve a Python SDK client.
+The runtime also includes the `web` profile and frontend assets. Start `dsh web` with an explicit `DSH_HOME` for browser use. The `web` CLI application cannot serve a Python SDK client.
 
 Use a fresh home when profiles, plugins, credentials, settings, and sessions must be isolated. Use a fresh session id for independent work; reuse a harness, home, and id only to continue the same durable conversation and session-owned resources.
 

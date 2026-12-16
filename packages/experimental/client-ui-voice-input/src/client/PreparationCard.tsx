@@ -14,8 +14,6 @@ export type PreparationCardProps = Pick<InjectFace<VoiceInputInjected>, 'prepare
   & PropsLocale<typeof NS> & {
     readonly provider: SpeechProviderView
     readonly connected: boolean
-    /** Open account sign-in; absent while the account UI offers no entry. */
-    readonly signIn?: (() => void) | undefined
   }
 
 function preparationTone(state: SpeechPreparationState): StateDotState {
@@ -48,7 +46,7 @@ function PreparationFailure({ state, t }: { state: Extract<SpeechPreparationStat
 }
 
 /** Render a collapsed current-step summary or all Host-owned preparation steps. */
-export function PreparationCard({ provider, connected, prepare, cancelPreparation, signIn, t }: PreparationCardProps) {
+export function PreparationCard({ provider, connected, prepare, cancelPreparation, t }: PreparationCardProps) {
   const state = provider.preparation
   const [expanded, setExpanded] = useState(false), [now, setNow] = useState(Date.now), [error, setError] = useState('')
   const [source, setSource] = useState(''), [submitting, setSubmitting] = useState(false)
@@ -131,8 +129,6 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
       <small className={css.metric}>{t(selectedSource === '' ? 'sourceAutoHelp' : 'sourceManualHelp')}</small>
     </div>}
     <div className={css.preparationActions}>
-      {state.phase === 'unavailable' && signIn !== undefined
-        && <Button variant="outline" size="sm" disabled={!connected} onClick={signIn}>{t('signIn')}</Button>}
       {canPrepare && <Button variant="outline" size="sm" disabled={!connected || submitting}
         onClick={prepareProvider}>{t(state.phase === 'unprepared' ? 'prepare' : 'retryPrepare')}</Button>}
       {preparing && state.phase !== 'waking' && <Button variant="ghost" size="sm" disabled={!connected || submitting || state.phase === 'cancelling'}
@@ -143,11 +139,10 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
 }
 
 /** Recognition preferences and preparation cards shared by plugin details and Settings. */
-export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn, ...props }: Pick<InjectFace<VoiceInputInjected>,
-  'useSpeechReadiness' | 'useAccountSignIn' | 'signIn' | 'configure' | 'prepare' | 'cancelPreparation' | 'createRecording'
+export function VoicePreparation({ useSpeechReadiness, ...props }: Pick<InjectFace<VoiceInputInjected>,
+  'useSpeechReadiness' | 'configure' | 'prepare' | 'cancelPreparation' | 'createRecording'
   | 'useMicrophoneDevice' | 'selectMicrophone'> & PropsLocale<typeof NS>) {
   const readiness = useSpeechReadiness(value => value), catalog = readiness.catalog
-  const signInPresent = useAccountSignIn(present => present)
   const [saving, setSaving] = useState(false), [error, setError] = useState('')
   const configure = async (patch: SpeechSelectionPatch): Promise<void> => {
     setSaving(true); setError('')
@@ -155,9 +150,6 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
     finally { setSaving(false) }
   }
   const selected = selectedProvider(catalog)
-  const cloud = catalog?.providers.find(provider => provider.location === 'cloud')
-  // Automatic can pick the cloud provider, so its cost and guide show with Automatic as with an explicit cloud choice.
-  const cloudBilled = cloud !== undefined && (catalog?.selection.mode === 'auto' || selected?.location === 'cloud')
   // Key order is the menu order: automatic detection, the UI languages, then the remaining recognition languages.
   const languageNames: Readonly<Record<string, string>> = {
     auto: props.t('auto'), zh: props.t('zh'), en: props.t('en'), ja: props.t('ja'), es: props.t('es'), fr: props.t('fr'), de: props.t('de'), ru: props.t('ru'), pt: props.t('pt'), yue: props.t('yue'), ko: props.t('ko'),
@@ -165,10 +157,10 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
   const language = catalog?.selection.language
   const languages = offeredLanguages(catalog, Object.keys(languageNames))
   const fallback = selected !== undefined && language !== undefined && !selected.languages.includes(language)
-  // An explicit choice shows only its provider; Automatic lists cloud providers before Host-local ones.
-  const cards = catalog === null ? []
-    : catalog.selection.mode === 'explicit' ? catalog.providers.filter(provider => provider.id === catalog.selection.providerId)
-      : [...catalog.providers].sort((a, b) => Number(a.location !== 'cloud') - Number(b.location !== 'cloud'))
+  // Automatic shows the registered providers in the order supplied by the Host.
+  const cards = catalog?.selection.mode === 'explicit'
+    ? catalog.providers.filter(provider => provider.id === catalog.selection.providerId)
+    : catalog?.providers ?? []
   return <div>
     {catalog && <div className={css.preferences}>
       <MicrophonePicker {...props} />
@@ -181,10 +173,7 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       {selected && <p className={css.selectionHint} role="status">
         <span>{props.t('selection.current', { name: providerLabel(selected, props.t) })}</span>
       </p>}
-      {cloudBilled && <p className={css.billing}>
-        <span>{props.t('cloudBilling')}</span>
-        <a className={css.link} href={props.t('cloudGuideUrl')} target="_blank" rel="noopener noreferrer">{props.t('cloudGuide')}</a>
-      </p>}
+      {selected?.location === 'cloud' && <p className={css.billing}>{props.t('cloudBilling')}</p>}
       <label>{props.t('language')}<select value={catalog.selection.language} disabled={!readiness.connected || saving}
         onChange={(event) => { void configure({ language: event.target.value }) }}>
         {languages.map(code => <option key={code} value={code}>{languageNames[code] ?? code}</option>)}
@@ -196,8 +185,7 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       {catalog.selection.mode === 'auto' && <p className={css.metric}>{props.t('selection.autoHelp')}</p>}
       {error && <p role="alert">{props.t('failed', { message: error })}</p>}
     </div>}
-    {cards.map(provider => <PreparationCard key={provider.id} provider={provider} connected={readiness.connected}
-      signIn={signInPresent ? signIn : undefined} {...props} />)}
+    {cards.map(provider => <PreparationCard key={provider.id} provider={provider} connected={readiness.connected} {...props} />)}
     {!catalog && <p role="status">{props.t('loading')}</p>}
     {readiness.error && <p role="alert">{props.t('failed', { message: readiness.error })}</p>}
   </div>

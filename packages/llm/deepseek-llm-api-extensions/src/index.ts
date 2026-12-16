@@ -162,7 +162,7 @@ export class DeepSeekLlmApiExtensionRegistry extends Service {
 
   /**
    * Register the sole provider of one request header for the calling fiber.
-   * The adapter reserves its user-id, session-id, and compact headers.
+   * The adapter reserves the session-id and compact headers and blocks the retired user-id header.
    * @param name - declaration-merged lowercase `x-deepseek-harness-` header of hyphen-separated ASCII letters and digits.
    * @param provider - synchronous request-time value computation.
    * @returns disposer that releases the header.

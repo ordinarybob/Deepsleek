@@ -503,12 +503,15 @@ describe('HttpFetchProvider body cancellation on error paths', () => {
 })
 
 describe('web-fetch-http plugin registration', () => {
-  it('registers the provider into ctx.web (HMR-safe)', async () => {
+  it('registers the provider with the Deepsleek user agent and removes it on disposal', async () => {
     const ctx = new Context()
     await ctx.plugin(WebRuntime, { fetchProvider: LOCAL_FETCH_PROVIDER_ID })
     const fiber = await ctx.plugin(fetchPlugin, {})
+    let userAgent: string | undefined
+    server.once('request', (req) => { userAgent = req.headers['user-agent'] })
     await expect(ctx.web.fetch({ url: `${base}/` }))
       .resolves.toMatchObject({ statusCode: 200 })
+    expect(userAgent).toBe('Deepsleek')
     await fiber.dispose()
     await expect(ctx.web.fetch({ url: `${base}/` }))
       .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' }))

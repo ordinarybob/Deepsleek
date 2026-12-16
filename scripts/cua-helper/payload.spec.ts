@@ -119,13 +119,13 @@ it.skipIf(process.platform === 'win32').each(['source', 'configuration', 'archit
   expect(() => { stageCuaHelperPayload(f.payload, join(f.root, 'consumer'), identity) }).toThrow()
 })
 
-it('keeps company signing outside pull-request release rehearsals', () => {
+it('keeps signing outside pull-request release rehearsals', () => {
   const workflow = readFileSync(resolve('.github/workflows/cua-helper-package-macos.yml'), 'utf8')
   expect(workflow).toContain('workflow_dispatch:')
   expect(workflow).toContain('workflow_call:')
   expect(workflow).not.toContain('pull_request:')
-  expect(workflow).toContain('dsh-mac-package-trial')
-  const release = readFileSync(resolve('.github/workflows/release-publish.yml'), 'utf8')
+  expect(workflow).toContain('DESKTOP_MACOS_ARM64_SIGNING_RUNNER')
+  const release = readFileSync(resolve('.github/workflows/release-package.yml'), 'utf8')
   expect(release).toContain('needs: [cua-helper-macos, cua-helper-windows]')
   expect(release).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
   expect(readFileSync(resolve('.github/workflows/release.yml'), 'utf8')).not.toContain('cua-helper-package-macos.yml')

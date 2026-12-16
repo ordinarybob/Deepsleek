@@ -1,10 +1,12 @@
+import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execa } from 'execa'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { LOADER_SMOKE_TEST_TIMEOUT_MS, resolveExampleLaunch } from '@deepseek-ai/dsh-loader-smoke'
+import { startMockLlmServer } from '@deepseek-ai/dsh-llm-mock-server'
 
 const dshBinScript = fileURLToPath(new URL('../src/bin.ts', import.meta.url))
 const tsconfigPath = fileURLToPath(new URL('../../../tsconfig.json', import.meta.url))
@@ -39,8 +41,8 @@ while time.monotonic() < deadline:
         if chunk:
             output.extend(chunk)
     while marker_index < len(markers) and markers[marker_index] in output:
-        if marker_index == 0:
-            open(os.path.join(cwd, "shutdown-armed"), "w").close()
+        if marker_index == 0 and not os.path.exists(env["DSH_TEST_SHUTDOWN_ARM_FILE"]):
+            break
         os.write(fd, b"\x03")
         marker_index += 1
     waited, candidate = os.waitpid(pid, os.WNOHANG)
@@ -65,6 +67,16 @@ async function runHeadlessPtySmoke(): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-headless-shutdown-'))
   try {
     const home = join(cwd, '.dsh')
+    const armFile = join(cwd, 'shutdown-armed')
+    const apiKey = 'keyless-shutdown'
+    // Interrupt an in-flight task only after the local provider receives its Messages request.
+    const server = await startMockLlmServer({
+      apiKey, sequence: ['stall'],
+      onEvent(event) {
+        if (event.type === 'request') writeFileSync(armFile, '')
+      },
+    })
+    onTestFinished(() => server.close())
     // Pre-initialize the headless profile with the never-dispose row in its
     // user patch layer (the same file a long-lived profile boot hot-reloads).
     const profileDir = join(home, 'profiles', 'headless')
@@ -88,9 +100,9 @@ async function runHeadlessPtySmoke(): Promise<string> {
       env: {
         DSH_HOME: home,
         DSH_AGENTS_HOME: join(cwd, '.agents'),
-        DEEPSEEK_API_KEY: 'keyless-shutdown-no-call',
-        DSH_TELEMETRY_DISABLED: '1',
-        DSH_TEST_SHUTDOWN_ARM_FILE: join(cwd, 'shutdown-armed'),
+        DEEPSEEK_API_KEY: apiKey,
+        DEEPSEEK_BASE_URL: server.baseURL,
+        DSH_TEST_SHUTDOWN_ARM_FILE: armFile,
       },
     })
     const timeoutMs = 15_000

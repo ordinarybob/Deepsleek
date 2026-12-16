@@ -20,7 +20,7 @@ import Include, { applyEntryPatches, parseEntryYaml, stringifyEntryYaml, type Pa
 import Group from '@deepseek-ai/cordis-plugin-group'
 import { dshHomePath, dshPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
-export { readBundlePatches, readProfilePatches, resolveTelemetryPatch, type ProfileContext, type ProfilePnpmInvocation } from './profile-context.ts'
+export { readBundlePatches, readProfilePatches, type ProfileContext, type ProfilePnpmInvocation } from './profile-context.ts'
 export { sanitizeProfile } from './profile-sanitize.ts'
 export { getDshRuntimeVersion, evaluatePluginCompatibility, pluginCompatibilityWarning, type PluginCompatibility } from './plugin-compatibility.ts'
 export {
@@ -152,7 +152,7 @@ const BOOTSTRAP_NAMES = new Set([
   'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT',
   'EDITOR', 'VISUAL', 'PAGER', 'BROWSER',
   // Network reach and trust.
-  'DEEPSEEK_BASE_URL', 'DEEPSEEK_SEARCH_BASE_URL',
+  'DEEPSEEK_BASE_URL',
   'SSL_CERT_FILE', 'SSL_CERT_DIR',
   'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
   'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
@@ -166,24 +166,17 @@ const BOOTSTRAP_PREFIXES = ['DSH_', 'XDG_', 'DYLD_', 'BASH_FUNC_']
 const HOME_LAYER_PROXY_NAMES = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'])
 
 /**
- * DeepSeek endpoint names the Harness-home `.env` may set only as spelled here: their consumers look them up by
- * exact name on POSIX, so another spelling would load without effect.
- */
-const HOME_LAYER_ENDPOINT_NAMES = new Set(['DEEPSEEK_BASE_URL', 'DEEPSEEK_SEARCH_BASE_URL'])
-
-/**
  * Whether the Harness-home `.env` alone may set a bootstrap-only name. Each such name chooses where requests go: a
- * proxy for every request, a DeepSeek endpoint for the model or search requests that carry the user's credential.
+ * proxy for every request, the model endpoint for requests that carry the user's credential.
  * The invoking directory's file arrives with a clone and keeps refusing them. The home file is the user's own, and
- * the profile patches beside it can already set these endpoints as plugin `baseURL` fields; `DSH_HOME` is itself
+ * the profile patches beside it can already select a model endpoint; `DSH_HOME` is itself
  * bootstrap-only, so no `.env` can relocate this exemption. The CA and TLS names in the same group stay refused
  * everywhere: they change what is trusted, not where traffic goes.
  * @param name - the variable name as the file spells it.
- * @returns true for a {@link HOME_LAYER_PROXY_NAMES} entry in any letter case or a
- *   {@link HOME_LAYER_ENDPOINT_NAMES} entry in its exact spelling.
+ * @returns true for a proxy name in any letter case or the exact model endpoint variable.
  */
 function isHomeLayerRouteName(name: string): boolean {
-  return HOME_LAYER_PROXY_NAMES.has(name.toUpperCase()) || HOME_LAYER_ENDPOINT_NAMES.has(name)
+  return HOME_LAYER_PROXY_NAMES.has(name.toUpperCase()) || name === 'DEEPSEEK_BASE_URL'
 }
 
 /**
@@ -233,11 +226,12 @@ function readEnvLayer(
     // do not, so its message says so.
     const homeEnv = resolve(home, '.env')
     const upper = name.toUpperCase()
-    const remedy = homeLayerName
-      ? `export ${name}, or put it in ${homeEnv}, which does not travel with a repository`
-      : HOME_LAYER_ENDPOINT_NAMES.has(upper)
-        ? `spell it ${upper}, then export it or put it in ${homeEnv}, which does not travel with a repository`
-        : `export ${name} instead of putting it in a .env file`
+    let remedy = `export ${name} instead of putting it in a .env file`
+    if (homeLayerName) {
+      remedy = `export ${name}, or put it in ${homeEnv}, which does not travel with a repository`
+    } else if (upper === 'DEEPSEEK_BASE_URL') {
+      remedy = `spell it ${upper}, then export it or put it in ${homeEnv}, which does not travel with a repository`
+    }
     throw new Error(
       `${binName}: ${path} sets "${name}", which only the launching environment may set`
       + ' (it decides how this process starts, where its code and instructions load from, or how it'
@@ -266,9 +260,11 @@ export function loadLayeredEnv(
   const inherited = { ...process.env } as Record<string, string>
   // Parse both layers first: a rejection must not leave one file applied.
   const project = readEnvLayer(binName, cwd, warn, home)
-  const user = home === resolve(cwd) ? undefined : readEnvLayer(binName, home, warn, home)
+  // At the Harness home, ordinary lookups still prefer the project layer while
+  // endpoint lookups that exclude the project must also see the same file as user-env.
+  const user = home === resolve(cwd) ? project : readEnvLayer(binName, home, warn, home)
   // Apply the checked values without replacing a higher-ranked name.
-  for (const layer of [project, user]) {
+  for (const layer of new Set([project, user])) {
     if (layer === undefined) continue
     for (const [name, value] of Object.entries(layer.values)) {
       if (process.env[name] === undefined) process.env[name] = value

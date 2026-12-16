@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/skill-badge/README.md
 /:
-  en: c32f79a869ebd48a
-  zh: 44e64fb59fa75e57
+  en: 339e09fa750da6a8
+  zh: 77c61c15e979404d
 /deepseek-ai-dsh-skill-badge:
   en: 2e49dd1b621b834d
   zh: 1eb37e3b23098c77
 /deepseek-ai-dsh-skill-badge/summary:
-  en: 49bdd760ee9e4370
-  zh: 2a4e68a7ef28d3e6
+  en: fe654b41eec47608
+  zh: c909b59ec281b153
 /deepseek-ai-dsh-skill-badge/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-skill-badge/use-this-package:
-  en: 0da087eb29c565b0
-  zh: ec86044ef1255440
+  en: 4eb87ad861f87b2a
+  zh: 8cf4a913e45228d0
 /deepseek-ai-dsh-skill-badge/use-this-package/when-to-choose-it:
-  en: 4e424f3ab2a8b5b1
-  zh: e38162f15f0a8354
+  en: e34833fedb43d546
+  zh: bd1686a1f395cffd
 /deepseek-ai-dsh-skill-badge/use-this-package/enable-the-plugin:
   en: a52d308db24e47bc
   zh: 4e79dae8fa75e484

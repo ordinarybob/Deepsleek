@@ -42,7 +42,7 @@ The [CLI behavior reference](reference/README.md) owns exact layer precedence, f
 
 ## Optional overlays
 
-`config/examples/` ships opt-in overlays for GitHub review webhooks, memory MCP servers, [cross-Session messages](../../docs/user/session-control.md) in Web profiles, and runtime Cordis tools. They are never part of a default profile; the [user guides](../../docs/user/guide/index.md) and [developer practice guides](../../docs/user/develop/practice/index.md) own setup and safety instructions.
+The source checkout's `config/examples/` contains opt-in overlays for [memory MCP servers](../../docs/user/guide/mcp-memory.md), [cross-Session messages](../../docs/user/session-control.md) in Web profiles, team mode and programmatic tool calls. The [GitHub review webhook](../../docs/user/guide/github-review.md) example belongs to the optional `@deepseek-ai/dsh-webhook-github` package. See the [user guides](../../docs/user/guide/index.md) and [developer practice guides](../../docs/user/develop/practice/index.md) for setup and safety instructions.
 
 ## Installed payload
 

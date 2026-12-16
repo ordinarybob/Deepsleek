@@ -2,7 +2,7 @@
 
 [English](computer-use.md) | 中文
 
-自动电脑操作让智能体能够按照你的指令，在 macOS 和 Windows 的桌面应用中完成任务。模型会根据应用窗口中显示的内容，判断在哪里点击、输入什么文字或何时滚动页面；DeepSeek Harness（DSH）在你的电脑上执行这些操作，并将结果返回给模型，以便它决定下一步。
+自动电脑操作让智能体能够按照你的指令，在 macOS 和 Windows 的桌面应用中完成任务。模型会根据应用窗口中显示的内容，判断在哪里点击、输入什么文字或何时滚动页面；Deepsleek（DSH）在你的电脑上执行这些操作，并将结果返回给模型，以便它决定下一步。
 
 如果想把这项能力通过 MCP 接入 Claude Code、Cursor 或 VS Code 等其他应用，请参阅[自动电脑操作 MCP](./computer-use-mcp.zh.md)。
 
@@ -57,7 +57,7 @@
 <a id="building-from-source-permissions-and-security"></a>
 ## 从源码构建：权限与安全设置
 
-如果你从源码构建并运行 DSH，请阅读本节，以避免 macOS 系统权限失效或 Windows 智能应用控制拦截辅助程序。DSH 桌面端已自带签名的辅助程序，无需这些步骤。
+如果你从源码构建并运行 DSH，请阅读本节，以避免 macOS 系统权限失效或 Windows 智能应用控制拦截辅助程序。本地构建的桌面端也可能未签名，请检查所用的[打包模式](../../../apps/desktop/packaging/README.zh.md)。
 
 ### macOS
 
@@ -81,7 +81,7 @@
 
 #### 使用桌面端的辅助程序
 
-1. 安装 Windows x64 版 DSH 桌面端，在安装目录的 `resources\app.asar.unpacked` 下找到 `dsh-cua-windows.exe`。请将它保留在原目录中，以便加载配套的运行时文件。
+1. 安装已签名的 Windows x64 版 Deepsleek 桌面端，在安装目录的 `resources\app.asar.unpacked` 下找到 `dsh-cua-windows.exe`。请将它保留在原目录中，以便加载配套的运行时文件。
 2. 打开 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（DSH 主目录默认为 `~/.dsh`）。请将 `<profile>` 替换为开启自动电脑操作的配置名称，例如 `desktop` 或 `web`。
 3. 将 `helperPath` 设为辅助程序的绝对路径。如果已有 `cua-windows` 条目，只需在其 `config` 中添加 `helperPath`，保留其他设置。否则，请添加以下条目，并将示例路径替换为实际路径：
 
@@ -96,7 +96,7 @@
 <a id="limitations"></a>
 ## 使用限制
 
-- 自动电脑操作支持 macOS 14 及以上版本和 Windows 11 x64。桌面端和 npm 安装包自带 Windows x64 辅助程序；Windows ARM64 需要自行编译辅助程序并配置 `helperPath`（参见 [Windows 后端说明](../../../packages/computer-use/cua-windows/README.zh.md#setup)）。不支持 WSL。
+- 自动电脑操作支持 macOS 14 及以上版本和 Windows 11 x64。Windows x64 桌面端安装包自带辅助程序。Windows ARM64 需要自行编译辅助程序并配置 `helperPath`（参见 [Windows 后端说明](../../../packages/computer-use/cua-windows/README.zh.md#setup)）。不支持 WSL。
 - macOS 和 Windows 上的部分系统应用不支持自动电脑操作。在 Windows 上，以管理员等更高权限运行的应用无法在普通用户会话中操作。
 - macOS 或 Windows 锁屏，或 Windows 弹出用户账户控制（UAC）提示时，智能体操作会被阻止。请先解锁电脑或处理提示，再继续执行任务。
 

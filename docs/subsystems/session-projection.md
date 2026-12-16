@@ -446,6 +446,14 @@ summaryKeys(): ReadonlySet<Extract<keyof SessionProjectionMap, string>>
  * @returns the viewed block, or `undefined` when `sessionData` serves no stored state for the selection.
  */
 getProjectionsFromCache( header: SessionHeader, keys?: ProjectionKeySelection, options?: { readonly acceptLowerFormatVersion?: boolean }, ): ProjectionSnapshot | undefined
+
+/**
+ * Refresh a view that depends on a live service as well as the Session log.
+ * The update has the current watermark and appends no event.
+ * @param session - live Session whose external input changed.
+ * @param key - affected projection. Released and host-only units have no live view.
+ */
+republish(session: Session, key: Extract<keyof SessionProjectionMap, string>): void
 ```
 
 Types: [ReadonlySessionData](session.md) · [Session](session.md) · [SessionHeader](persistence.md)

@@ -8,16 +8,18 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 选择模型提供方，并按要求填写 API 地址和凭据。
   - list:
     - listitem:
-      - text: DeepSeek API deepseek-official
-      - img "API 密钥已配置"
-      - text: API 密钥
+      - alert: "llm-deepseek: no endpoint configured. Set baseURL in this provider's settings or DEEPSEEK_BASE_URL in the launch environment."
+      - paragraph:
+        - link "模型配置指南":
+          - /url: https://github.com/ordinarybob/Deepsleek/blob/main/docs/user/guide/providers.zh.md
+      - text: DeepSeek API deepseek-official API 密钥
       - button "认证说明": "?"
-      - text: sk-messa••••••••••ding
-      - button "更换 API 密钥"
-      - button "清除 API 密钥"
+      - textbox "API 密钥":
+        - /placeholder: 留空使用环境认证（DEEPSEEK_API_KEY）
+      - paragraph: 未检测到环境变量。请填写 API 密钥，或设置环境变量 DEEPSEEK_API_KEY。
       - region "模型":
         - button "模型" [expanded]
         - text: deepseek-flash DeepSeek-V4.1-Flash
@@ -31,8 +33,8 @@
         - button "高级设置" [expanded]
         - text: API 地址
         - textbox "API 地址":
-          - /placeholder: https://api.deepseek.com/anthropic（默认使用环境 DEEPSEEK_BASE_URL）
-        - text: 请填写兼容 Anthropic Messages 协议的 API 地址。
+          - /placeholder: 没有默认地址
+        - text: 请填写兼容 Anthropic Messages 协议的 API 地址。 提供方地址配置：DEEPSEEK_BASE_URL
         - group "重试策略":
           - text: 重试策略
           - combobox "重试策略":

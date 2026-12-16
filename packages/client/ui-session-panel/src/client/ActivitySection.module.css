@@ -36,7 +36,7 @@
 }
 
 .rowLine:focus-visible,
-.rowLine:has(> .rowBody:focus-visible) {
+html:not([data-input-modality='pointer']) .rowLine:has(> .rowBody:focus-visible) {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }

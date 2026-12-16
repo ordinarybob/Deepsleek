@@ -255,6 +255,8 @@ describe('web e2e: assistant IconActions wait for the turn to end', () => {
       element.closest<HTMLElement>('[data-chat-flow-kind="assistant-step"]')?.getBoundingClientRect().top)
     expect(leadTop).toBe((processBottom ?? 0) + 12)
     await process.focus()
+    expect(await page.getByRole('button', { name: 'Copy', exact: true }).count()).toBeGreaterThan(0)
+    expect(await page.getByRole('button', { name: /^(Good|Bad) response$/ }).count()).toBe(0)
     const completed = await captureStableAria(page, '[class*="centerCol"]', scaffold!.workspaceCwd)
     await compareOrRefreshGolden(COMPLETED_EXPECTED, completed, MODE)
     expect(tripwire.pageErrors).toEqual([])

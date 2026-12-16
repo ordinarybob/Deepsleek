@@ -25,7 +25,7 @@ const MODE = webSnapshotMode()
 const SESSION_ID = 'rich-text-quotes-web-e2e'
 const OTHER_ID = 'rich-text-quotes-other'
 const LEGACY_DRAFT_KEY = `dsh.conversation.${SESSION_ID}`
-const CURRENT_DRAFT_KEY = `dsh.conversation.${SESSION_ID}`
+const CURRENT_DRAFT_KEY = `dsh.conversation.draft.${SESSION_ID}`
 const LEGACY_DRAFT = JSON.stringify({ draft: 'Imported plain draft', view: 'chat', viewRequest: null })
 const SOURCE_TEXT = 'Durable source phrase selected from an earlier message and preserved as structured quote metadata.'
 const THINKING_TEXT = 'Settled reasoning source'
@@ -601,7 +601,7 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
     expect(submitted).not.toHaveProperty('data.source.quotes')
     await expect.poll(() => input.textContent()).toBe('')
     const persisted = await page.evaluate((key): unknown => JSON.parse(localStorage.getItem(key)!), CURRENT_DRAFT_KEY)
-    expect(persisted).toMatchObject({ draft: { text: '', references: [] } })
+    expect(persisted).toMatchObject({ text: '', references: [] })
     await page.reload({ waitUntil: 'load' })
     await page.getByText(REPLY, { exact: true }).waitFor({ timeout: 20_000 })
     await expectScrollableQuote(page, longSentQuote, SENT_SYNTAX_TEXT)
@@ -648,7 +648,7 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
     const viewport = page.viewportSize()!
     try {
       await page.evaluate(({ key, draft }) => {
-        localStorage.setItem(key, JSON.stringify({ draft, view: 'chat', viewRequest: null }))
+        localStorage.setItem(key, JSON.stringify(draft))
       }, { key: CURRENT_DRAFT_KEY, draft })
       await page.reload({ waitUntil: 'load' })
       const draftQuotes = page.locator('[data-composer-quote] [data-quote-preview]')

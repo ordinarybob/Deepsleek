@@ -11,7 +11,7 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
     permissions: Record<string, string>
     concurrency: { group: string; 'cancel-in-progress': boolean }
     jobs: Record<string, {
-      'runs-on': string[]
+      'runs-on': string
       env: Record<string, string>
       steps: Array<{
         id?: string
@@ -25,44 +25,28 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
     }>
   }
 
-  it('archives using the same persistent pnpm store as packaging', () => {
-    const cache = (job: string) => workflow.jobs[job]!.steps.find(step => step.name === 'Configure persistent package caches')
-    expect(cache('upload-artifact')).toEqual(cache('package'))
-    expect(cache('upload-artifact')?.run).toContain('PNPM_CONFIG_STORE_DIR=')
-  })
-
-  it('confines signed Mac packaging to manual dispatch and a dedicated Apple Silicon runner', () => {
+  it('defaults to hosted unsigned builds and requires explicit signing and manual dispatch', () => {
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
-    expect(workflow.jobs.package!.env.PACKAGE_VERSION_MODE).toBe("${{ inputs.version_mode == 'follow-dsh' && 'product' || inputs.version_mode == 'build-number' && 'auto' || inputs.version_mode }}")
+    expect(workflow.jobs.package!.env.PACKAGE_VERSION_MODE).toBe('${{ inputs.version_mode }}')
     expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: {
-      update_channel: { default: 'stable', options: ['stable', 'develop', 'nightly'] },
+      signing: { default: 'unsigned', options: ['signed', 'unsigned'] },
       version_mode: { default: 'default', options: ['default', 'follow-dsh', 'build-number', 'manual'] },
     } })
-    expect(workflow.jobs.package).not.toHaveProperty('name')
-    expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: { test_release_id: { type: 'string', default: '', required: false } } })
-    expect(workflow.on.workflow_dispatch).not.toHaveProperty('inputs.publish')
     expect(workflow.permissions).toEqual({ contents: 'read' })
     expect(workflow.concurrency).toEqual({ group: 'macos-desktop-package', 'cancel-in-progress': false })
-    expect(workflow.jobs.package!['runs-on']).toEqual(['self-hosted', 'macOS', 'ARM64', 'dsh-mac-package-trial'])
+    expect(workflow.jobs.package!['runs-on']).toContain('DESKTOP_MACOS_' + arch.toUpperCase() + '_SIGNING_RUNNER')
+    expect(workflow.jobs.package!['runs-on']).toContain(arch === 'arm64' ? 'macos-latest' : 'macos-15-intel')
     const steps = workflow.jobs.package!.steps
     expect(steps.find(step => step.id === 'checkout')?.with).toMatchObject({ 'persist-credentials': false, clean: true })
-    for (const step of steps) expect(step.run ?? '').not.toContain('${{ inputs.')
-    const uploads = steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'))
-    expect(uploads).toHaveLength(1)
-    const archive = workflow.jobs['upload-artifact']!
-    expect(archive['runs-on']).toEqual(['self-hosted', '${{ needs.package.outputs.runner }}'])
-    const installer = archive.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))!
-    expect(uploads[0]?.if).toBe("always() && steps.checkout.outcome == 'success'")
-    expect(installer.if).toBe("${{ !cancelled() && steps.archive.outcome == 'success' }}")
-    expect(installer.with?.path).toBe('${{ steps.archive.outputs.dmg-path }}')
-    expect(installer.with).toMatchObject({ archive: false, overwrite: true, name: '${{ steps.archive.outputs.dmg-name }}' })
+    const logs = steps.find(step => step.name === 'Retain packaging diagnostics')!
+    expect(logs.if).toBe("always() && steps.checkout.outcome == 'success'")
+    expect(logs.with).toMatchObject({ 'include-hidden-files': true })
   })
 
   it('defaults to notarization and labels the explicit debugging option', () => {
-    expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: { skip_notarization: {
-      type: 'boolean', default: false,
-      description: '跳过公证和 stapling：仅限内部调试，禁止发布到 test / production 或用于自动更新；需要发布请勿勾选',
-    } } })
+    const trigger = workflow.on.workflow_dispatch
+    expect(trigger).toMatchObject({ inputs: { skip_notarization: { type: 'boolean', default: false } } })
+    expect(trigger).toHaveProperty('inputs.skip_notarization.description', expect.stringContaining('stapling'))
     const steps = workflow.jobs.package!.steps
     expect(steps.filter(step => step.run?.includes('args+=(--skip-notarization)'))).toHaveLength(2)
   })
@@ -89,7 +73,8 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
     const steps = workflow.jobs.package!.steps
     const staging = steps.findIndex(step => step.name === 'Build and stage notarized Computer Use helpers')
     expect(staging).toBeGreaterThan(steps.findIndex(step => step.name === 'Check packaging configuration and toolchain'))
-    expect(staging).toBeLessThan(steps.findIndex(step => step.name === 'Build signed installers'))
+    expect(staging).toBeLessThan(steps.findIndex(step => step.name === 'Build installers'))
+    expect(steps[staging]?.if).toBe("inputs.signing == 'signed'")
     const run = steps[staging]?.run ?? ''
     // Sources whose dsh does not ship the bundle, or that predate helper packaging, skip staging.
     expect(run).toContain("optionalDependencies?.['@deepseek-ai/dsh-cua-macos']")
@@ -100,28 +85,22 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
   })
 
   it('passes the same target to preparation, packaging and retention', () => {
-    const archive = workflow.jobs['upload-artifact']!
-    const uploads = expectDesktopArchive(archive, 3)
-    expect(archive.steps.find(step => step.id === 'archive')?.run).toContain('archive-desktop-ci.ts --split-macos')
-    for (const [index, kind] of ['dmg', 'update', 'metadata'].entries()) {
+    const job = workflow.jobs.package!
+    const [unsigned, ...uploads] = expectDesktopArchive(job, 4)
+    expect(unsigned!.if).toBe("inputs.signing == 'unsigned'")
+    expect(job.steps.find(step => step.id === 'archive')?.run).toContain("inputs.signing == 'signed' && '--split-macos'")
+    for (const [index, kind] of ['dmg', 'app', 'metadata'].entries()) {
       expect(uploads[index]?.with).toMatchObject({
         name: '${{ steps.archive.outputs.' + kind + '-name }}',
-        path: '${{ steps.archive.outputs.' + (kind + '-path') + ' }}',
-        archive: false, overwrite: true, 'if-no-files-found': 'error', 'retention-days': 14,
+        path: '${{ steps.archive.outputs.' + kind + '-path }}',
       })
-      expect(uploads[index]?.if).toBe("${{ !cancelled() && steps.archive.outcome == 'success' }}")
+      expect(uploads[index]?.if).toBe("${{ !cancelled() && inputs.signing == 'signed' && steps.archive.outcome == 'success' }}")
     }
-    const job = workflow.jobs.package!
     expect(job.env.DSH_DESKTOP_TARGET_PLATFORM).toBe('darwin')
     expect(job.env.DSH_DESKTOP_TARGET_ARCH).toBe(arch)
     const builds = job.steps.filter(step => step.run?.includes('pnpm run package:desktop:mac:'))
     expect(builds).toHaveLength(2)
     for (const step of builds) expect(step.run).toContain(`package:desktop:mac:${arch}`)
-    expect(archive.env.DESKTOP_ARCHIVE_NAME).toBe('macos-' + arch + '-${{ needs.package.outputs.mode }}-${{ needs.package.outputs.version }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip')
-    if (arch === 'x64') {
-      const rosetta = job.steps.findIndex(step => step.run === 'arch -x86_64 /usr/bin/true')
-      expect(rosetta).toBeGreaterThan(-1)
-      expect(rosetta).toBeLessThan(job.steps.findIndex(step => step.name === 'Install locked dependencies'))
-    }
+    expect(unsigned!.with?.name).toContain('macos-' + arch + '-${{ steps.settings.outputs.mode }}-')
   })
 })

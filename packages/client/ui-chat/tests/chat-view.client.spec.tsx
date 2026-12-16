@@ -802,6 +802,14 @@ describe('Chat node rendering', () => {
       expect(opened).toHaveBeenLastCalledWith(expected, { x: 10, y: 60 })
     }
     expect(opened).toHaveBeenCalledTimes(10)
+    const selection = document.getSelection()!
+    for (const [index, kind] of [[0, 'file'], [2, 'url']] as const) {
+      const button = view.getByRole('button', { name: String(index) })
+      selection.selectAllChildren(button)
+      fireEvent.contextMenu(button, { clientX: 50, clientY: 60 })
+      selection.removeAllRanges()
+      expect(opened.mock.calls.at(-1)?.[0]).toMatchObject({ kind, value: { selectedText: String(index) } })
+    }
     expect(h.openFile).not.toHaveBeenCalled()
   })
 
@@ -860,6 +868,13 @@ describe('Chat node rendering', () => {
       kind: 'file', value: { sessionId: SID, path: '/workspace/moved/site/report.html' },
     }, { x: 0, y: 0 })
     expect(opened).toHaveBeenCalledTimes(2)
+    const selection = document.getSelection()!
+    selection.selectAllChildren(mention)
+    fireEvent.contextMenu(mention, { clientX: 12, clientY: 34 })
+    selection.removeAllRanges()
+    expect(opened.mock.calls.at(-1)?.[0]).toMatchObject({
+      kind: 'file', value: { path: '/workspace/moved/site/report.html', selectedText: 'report.html' },
+    })
     expect(h.openFile).not.toHaveBeenCalled()
     fireEvent.click(mention)
     // The vocabulary was built from the closing message's own owner currency.
@@ -2794,7 +2809,7 @@ describe('ChatView', () => {
   it('renders every terminal failure inline with neutral quota copy and no transient notice', () => {
     const h = makeHarness({ nodes: [
       user(1, 'try'), turnError(2, 'AUTH'), turnError(3), turnError(4, 'QUOTA'), turnError(5, 'ACCOUNT_QUOTA'),
-      turnError(6, 'INTERRUPTED'),
+      turnError(6, 'ACCOUNT_SIGN_IN_REQUIRED'), turnError(7, 'INTERRUPTED'),
     ] })
     const view = render(<h.ChatView {...h.props} />)
     const statuses = view.getAllByRole('status')
@@ -2802,7 +2817,8 @@ describe('ChatView', () => {
       '本轮运行失败API 密钥无效AUTH',
       '本轮运行失败plugin exploded',
       '本轮运行失败当前请求的额度已用尽QUOTA',
-      '本轮运行失败当前请求的额度已用尽ACCOUNT_QUOTA',
+      '本轮运行失败plugin explodedACCOUNT_QUOTA',
+      '本轮运行失败plugin explodedACCOUNT_SIGN_IN_REQUIRED',
       '任务已停止DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps

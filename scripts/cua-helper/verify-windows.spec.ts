@@ -5,15 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { Header } from 'tar'
-import { expect, it, onTestFinished, vi } from 'vitest'
-import { attempt, attemptEchoed, capture } from '../release/process.ts'
-import { publishRelease } from '../release/publish.ts'
+import { expect, it, onTestFinished } from 'vitest'
+import { capture } from '../release/process.ts'
+import { verifyPackedHelpers } from './verify-tarball.ts'
 import { verifyWindowsHelperTarball } from './verify-windows.ts'
-
-vi.mock('../release/process.ts', async importOriginal => ({
-  ...await importOriginal<typeof import('../release/process.ts')>(),
-  attempt: vi.fn(), attemptEchoed: vi.fn(),
-}))
 
 const commit = capture('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname })
 const prefix = 'package/native/bin/win-x64/'
@@ -77,7 +72,5 @@ it('rejects a changed provider in publish-order.txt even with a valid filename m
   copyFileSync(archive().file, decoy)
   verifyWindowsHelperTarball(decoy, { commit })
   writeFileSync(join(root, 'publish-order.txt'), 'provider.tgz\n')
-  await expect(publishRelease('dsh', root)).rejects.toThrow('Windows CUA executable or file list differs')
-  expect(attempt).not.toHaveBeenCalled()
-  expect(attemptEchoed).not.toHaveBeenCalled()
+  await expect(verifyPackedHelpers(root)).rejects.toThrow('Windows CUA executable or file list differs')
 })

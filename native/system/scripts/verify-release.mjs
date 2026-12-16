@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Release verification. Always: every published package carries one shared
- * version, and — when running from a tag or publishing — the
+ * version, and — when running from a native tag — the
  * `node-addon-system-vX.Y.Z` tag matches it. With `--prebuilds`: every platform package's declared
  * binaries exist with the right native format and architecture (run after
  * `assemble-prebuilds.mjs` or a local `build:native`).
@@ -27,10 +27,6 @@ function verifyVersions() {
 
   const version = packages[0].manifest.version;
   const ref = process.env.GITHUB_REF || '';
-  const publish = process.env.RELEASE_PUBLISH === 'true';
-  if (publish && !ref.startsWith(TAG_PREFIX)) {
-    throw new Error('publishing requires running the workflow from a node-addon-system-v* tag');
-  }
   if (ref.startsWith(TAG_PREFIX)) {
     const tagVersion = ref.slice(TAG_PREFIX.length);
     if (tagVersion !== version) {

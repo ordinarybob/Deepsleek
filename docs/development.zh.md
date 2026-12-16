@@ -14,7 +14,7 @@
 - 启用 Node.js TypeScript 类型剥离。仓库构建脚本用 tsdown 的 native 配置加载器加载 `tsdown.config.ts`，并把[编译器入口](#typescript-project-layout)作为 TypeScript 文件启动，因此当 `NODE_OPTIONS` 含 `--no-experimental-strip-types` 或 Node.js 构建缺少 TypeScript 支持时会失败；`pnpm run build` 会先检查这一条件并指出原因。
 - 启用了 Corepack 的 pnpm。仓库在 `package.json` 中固定使用 `pnpm@11.28.5`；如果 `pnpm --version` 无法通过 Corepack 解析，请先运行 `corepack enable`。
 - Git 2.26 或更高版本；钩子设置会启用 Git 的 worktree 专属配置扩展。
-- 可选：一个 DeepSeek API key，用于 Web、headless 和 ACP（Agent Client Protocol）自动化 agent（智能体）演示以及真实 API 的 e2e 测试。
+- 如需运行 Web、headless 和 ACP（Agent Client Protocol）自动化 agent（智能体）演示或真实 API 测试，请配置兼容的模型端点及其 API 密钥。
 
 ### Windows 与 WSL 2
 
@@ -147,14 +147,14 @@ pnpm run build
 
 ### 环境变量
 
-真实的 DeepSeek 适配器和需要密钥的 agent 演示从环境变量或仓库根目录一个被 gitignore 的 `.env` 文件读取凭证：
+如需向 DeepSeek Messages 服务发送真实请求，请在启动 shell 中或 `$DSH_HOME/.env` 文件中设置以下两个变量。请将示例端点与密钥换成自己的值。
 
 ```sh
-DEEPSEEK_API_KEY=sk-...
-DEEPSEEK_BASE_URL=https://... # optional
+export DEEPSEEK_BASE_URL=https://gateway.example/anthropic
+export DEEPSEEK_API_KEY=sk-...
 ```
 
-`DEEPSEEK_BASE_URL` 可选，默认为公开 API。e2e 与 Web 的 Vitest 配置，以及 `DSH_SNAPSHOT=record` 时的快照配置，会自行加载根目录 `.env`；而从仓库根目录启动的 `pnpm dsh` 和 `pnpm run demo:ptc` 会把它当作项目 `.env` 读取，项目 `.env` 不能设置 `DEEPSEEK_BASE_URL`，因此这些启动需要导出该变量，或把它写入 `$DSH_HOME/.env`。请勿提交真实凭证。未设置 `DEEPSEEK_API_KEY` 时，真实 API 的 e2e 套件会自动跳过。
+CLI 拒绝项目 `.env` 中的 `DEEPSEEK_BASE_URL`，防止检出的项目决定密钥的发送目标。e2e 和 Web 的 Vitest 配置及快照录制模式（`DSH_SNAPSHOT=record`）可以为测试加载仓库中被 Git 忽略的 `.env`。pi-ai 和 Codex 的 Chat Completions 测试使用 `DEEPSEEK_PI_BASE_URL` 指定 API 根地址。真实请求测试需要相应的端点和密钥，普通快照回放无需设置。请勿提交凭据。
 
 ### Git 集成
 
@@ -198,7 +198,7 @@ keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若�
 pnpm run build
 ```
 
-单次运行的 Headless coding agent 需要环境变量或仓库根目录 `.env` 中的 `DEEPSEEK_API_KEY`：
+配置 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_API_KEY` 后，运行一次 Headless 编程任务。
 
 ```sh
 pnpm dsh --profile headless "summarize this workspace"

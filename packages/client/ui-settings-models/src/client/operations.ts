@@ -6,6 +6,7 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { deriveKeyRef } from './store.ts'
 import type {
   LlmDiscoveredModel, LlmModelDiscoveryRequest,
   SettingsNamespaceView, SettingsPathOpView,
@@ -21,6 +22,12 @@ export type SettingsWriteOutcome =
    */
   | { readonly kind: 'conflict'; readonly message: string }
   /** Any other refusal, with the Host's own diagnostic. */
+  | { readonly kind: 'refused'; readonly message: string; readonly unconfirmed?: true }
+
+/** A fresh revision check and, when requested, the proposed credential's redacted binding. */
+export type CredentialTarget =
+  | { readonly kind: 'current'; readonly bound: boolean }
+  | { readonly kind: 'conflict' }
   | { readonly kind: 'refused'; readonly message: string }
 
 /** What one endpoint interrogation answered. */
@@ -32,6 +39,8 @@ export type ModelDiscoveryOutcome =
 
 /** The Host operations the Models page and its cards invoke. */
 export interface ModelsOperations {
+  /** Verify a credential write against the Host, including edits not yet pushed to this card. */
+  checkCredentialTarget(ns: string, revision: number, ref?: string): Promise<CredentialTarget>
   /**
    * Store one credential literal under its reference.
    * @param ref - credential reference name.
@@ -75,6 +84,26 @@ export interface ModelsOperations {
  */
 export function createModelsOperations(ctx: ClientContext): ModelsOperations {
   return {
+    checkCredentialTarget: async (ns, revision, ref) => {
+      const response = await ctx.remote.settings.describe()
+      if (!response.ok) return { kind: 'refused', message: response.error.message }
+      const { namespaces } = response.value
+      if (namespaces.find(view => view.ns === ns)?.revision !== revision) return { kind: 'conflict' }
+      if (ref === undefined) return { kind: 'current', bound: false }
+      // A custom route must not adopt a reference already used by another
+      // profile, even if that profile has no stored credential yet.
+      const named = namespaces.some(({ ns: other, value }) => {
+        if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+        if (other !== ns && value['apiKeyEnv'] === ref) return true
+        const profiles = value['providers']
+        return typeof profiles === 'object' && profiles !== null && !Array.isArray(profiles) && Object.values(profiles).some(profile =>
+          typeof profile === 'object' && profile !== null && !Array.isArray(profile) && profile['apiKeyEnv'] === ref)
+      })
+      if (named) return { kind: 'current', bound: true }
+      const credential = await ctx.remote.credentials.describe([ref])
+      if (!credential.ok) return { kind: 'refused', message: credential.error.message }
+      return { kind: 'current', bound: credential.value[ref]?.configured !== false }
+    },
     storeCredential: async (ref, value) => {
       const response = await ctx.remote.credentials.set(ref, value)
       return response.ok ? undefined : response.error.message
@@ -87,7 +116,9 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
       const response = await ctx.remote.settings.mutate(ns, ops, expectedRevision)
       if (response.ok) return { kind: 'written', view: response.value }
       const { code, message } = response.error
-      return code === 'settings/conflict' ? { kind: 'conflict', message } : { kind: 'refused', message }
+      if (code === 'settings/conflict') return { kind: 'conflict', message }
+      if (code === 'settings/rejected') return { kind: 'refused', message }
+      return { kind: 'refused', message, unconfirmed: true }
     },
     discoverModels: async (settingsNs, request) => {
       const response = await ctx.remote.llm.discoverModels(settingsNs, request)
@@ -96,4 +127,41 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
         : { kind: 'refused', message: response.error.message }
     },
   }
+}
+
+/** The page owns its conventional route name and any replacement it allocated for that route. */
+export function managedCredential(provider: string, ref: string): boolean {
+  const derived = deriveKeyRef(provider)
+  const prefix = `DSH_${derived}_`
+  return ref === derived || (ref.startsWith(prefix) && /^[A-F0-9]{32}$/.test(ref.slice(prefix.length)))
+}
+
+/**
+ * Store a replacement under a fresh reference before publishing its endpoint.
+ * Neither observers of the credential event nor readers of the old settings
+ * can use the replacement for the old address. The prior key may be shared.
+ * @param operations - Host writes for this card.
+ * @param provider - route that owns the new reference.
+ * @param key - replacement API key.
+ * @param publish - one revision-fenced write naming the new endpoint and reference.
+ * @returns the settings result, or a credential refusal.
+ */
+export async function writeWithFreshCredential(
+  operations: ModelsOperations,
+  provider: string,
+  key: string,
+  publish: (ref: string) => Promise<SettingsWriteOutcome>,
+): Promise<SettingsWriteOutcome | { kind: 'credential'; message: string }> {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  const suffix = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase()
+  const ref = `DSH_${deriveKeyRef(provider)}_${suffix}`
+  const stored = await operations.storeCredential(ref, key)
+  if (stored !== undefined) return { kind: 'credential', message: stored }
+  const result = await publish(ref)
+  if (result.kind === 'written') return result
+  // A transport interruption can hide a successful commit. Never delete a key
+  // the live profile might already reference on an unconfirmed response.
+  if (result.kind === 'refused' && result.unconfirmed) return { ...result, message: `${result.message} (${ref})` }
+  const cleanup = await operations.removeCredential(ref)
+  return cleanup === undefined ? result : { kind: 'credential', message: `${result.message}\n${ref}: ${cleanup}` }
 }

@@ -27,10 +27,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
      * never the value.
      */
     'credential/rejected': { readonly ref: string }
-    /** Default-model initialization cannot inspect configured provider API keys. */
-    'models/provider-credentials-unavailable': Record<string, never>
-    /** The account provider lists no model to save as the default. */
-    'models/provider-models-unavailable': { readonly provider: string }
   }
 }
 

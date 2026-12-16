@@ -1,6 +1,7 @@
 """Run a short SDK session, close immediately, and try restoring its history.
 
-Requires an installed SDK/runtime and DEEPSEEK_API_KEY. Run this file directly.
+Run this file with the SDK and runtime installed and both DEEPSEEK_BASE_URL
+and DEEPSEEK_API_KEY set for a Messages-compatible service.
 The temporary Harness home is retained for inspection.
 """
 

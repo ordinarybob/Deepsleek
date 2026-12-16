@@ -313,6 +313,21 @@ it('keeps copy-path available on failed metadata and reports native action failu
   expect(h.remote.desktopFiles.applications).toHaveBeenCalledTimes(queried)
 })
 
+it('keeps selected transcript text separate from the file path and link address', async () => {
+  const h = await boot()
+  const selectedText = 'A selected sentence with a reference.'
+  const file = { kind: 'file', value: { sessionId, path: 'file.svg', selectedText } } as const
+  const link = { kind: 'url', value: { sessionId, url: 'https://example.com/page', selectedText } } as const
+  for (const target of [file, link]) {
+    const id = 'open-in-app.' + target.kind + '/copySelection'
+    const menu = await h.resolve(target)
+    expect(menu.source.getSnapshot().find(item => item.id === id)?.label).toBe('copy')
+    menu.select(id)
+    await vi.waitFor(() => { expect(h.writeText).toHaveBeenLastCalledWith(selectedText) })
+  }
+  expect(h.writeText).toHaveBeenCalledTimes(2)
+})
+
 it('opens links in the registered browser, externally, and on the clipboard', async () => {
   const h = await boot()
   const target = { kind: 'url', value: { sessionId, url: 'https://example.com/page' } } as const

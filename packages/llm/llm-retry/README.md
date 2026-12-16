@@ -36,6 +36,7 @@ Choose it when a composition runs the agent loop and wants durable request recov
 ```yaml
 - name: '@deepseek-ai/dsh-llm-deepseek-api-key'
   config:
+    baseURL: https://gateway.example/anthropic
     apiKeyEnv: DEEPSEEK_API_KEY
     retryPolicy:
       mode: always

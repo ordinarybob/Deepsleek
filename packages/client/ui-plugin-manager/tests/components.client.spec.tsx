@@ -148,7 +148,6 @@ function renderTab(
     setRowEnabled: vi.fn(),
     dismissNotice: vi.fn(),
     checkVersions: vi.fn(),
-    ensureVersions: vi.fn(),
     openUpdate: vi.fn(),
     openGitUpdate: vi.fn(),
     runUpdate: vi.fn(),
@@ -608,7 +607,11 @@ describe('PluginManagerPage', () => {
     expect(b.actions.loadDetail).toHaveBeenCalledWith('dsh-better-sidebar', '0.16.0', 'en', false)
     expect(screen.getByRole('status', { name: en.detailLoading })).toBeTruthy()
     const key = bundleDetailKey('dsh-better-sidebar', '0.16.0', 'en')
-    b.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'guide/DETAIL.md', markdown: '# Sidebar\n\n![shot](img/a.png)' } } })
+    const markdown = [
+      '# Sidebar', '![shot](img/a.png)', '![Demo](https://images.example/demo.png)',
+      '[![Badge][badge]](https://project.example/)', '[badge]: https://images.example/badge.svg',
+    ].join('\n\n')
+    b.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'guide/DETAIL.md', markdown } } })
     const sections = [...document.querySelectorAll('[data-plugin-detail="dsh-better-sidebar"] section')]
     const order = sections.map(section => section.hasAttribute('data-detail-document') ? 'detail' : section.hasAttribute('data-plugin-source') ? 'source' : 'other')
     expect(order[0]).toBe('detail')
@@ -616,6 +619,9 @@ describe('PluginManagerPage', () => {
     expect(screen.getByRole('heading', { name: 'Sidebar' })).toBeTruthy()
     expect(screen.getByRole('img', { name: 'shot' }).getAttribute('src'))
       .toBe('https://dsh.example/api/plugin-manager/detail-file?bundle=dsh-better-sidebar&document=guide/DETAIL.md&path=img/a.png')
+    expect(document.querySelectorAll('[data-detail-document] img')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Demo' }).getAttribute('href')).toBe('https://images.example/demo.png')
+    expect(screen.getByRole('link', { name: 'Badge' }).getAttribute('href')).toBe('https://project.example/')
     const failures = [['too-large', en.detailTooLarge], ['network', en.detailNetwork], ['denied', en.detailFailed], ['invalid', en.detailInvalid], ['other', en.detailFailed]] as const
     for (const [failure, text] of failures) {
       b.setDetails({ [key]: { status: 'error', failure } })
@@ -648,8 +654,8 @@ describe('PluginManagerPage', () => {
     expect(facts()).toEqual([en.sourceSpec, en.sourceBuiltIn])
     act(() => { b.navigation.actions.setView({ kind: 'package', name: 'dsh-missing' }) })
     expect(facts()).toEqual([en.sourceSpec, en.sourceNotInstalled])
-    // A bundle whose files are not installed is read from the npm file CDNs.
-    expect(b.actions.loadDetail).toHaveBeenLastCalledWith('dsh-missing', undefined, 'en', true)
+    expect(b.actions.loadDetail).not.toHaveBeenCalledWith('dsh-missing', undefined, 'en', true)
+    expect(screen.queryByRole('button', { name: en.detailLoadOnline })).toBeNull()
   })
 
   it('preserves the requested bundle through StrictMode effect replay and page remounts', () => {
@@ -872,7 +878,7 @@ describe('PluginManagerPage', () => {
         ...[
           '@deepseek-ai/dsh-base',
           '@deepseek-ai/dsh-web-app',
-          '@deepseek-ai/dsh-desktop-host',
+          '@deepseek-ai/dsh-cua-mcp',
           '@deepseek-ai/dsh-headless',
           '@deepseek-ai/dsh-sdk-app',
           '@deepseek-ai/dsh-sdk-preset',
@@ -2927,6 +2933,19 @@ describe('on-demand Official bundles', () => {
     installTarget: { spec: `${name}@2.0.0`, version: '2.0.0' },
   })
 
+  it('waits for an explicit request before reading an offered package and its images from npm', () => {
+    const { actions, setDetails } = renderTab({ packages: [catalog()] })
+    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', title) }))
+    expect(actions.loadDetail).not.toHaveBeenCalled()
+    expect(actions.detailImage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en.detailLoadOnline }))
+    expect(actions.loadDetail).toHaveBeenCalledExactlyOnceWith(name, '2.0.0', 'en', true)
+    const key = bundleDetailKey(name, '2.0.0', 'en')
+    setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'readme', path: 'README.md', markdown: '![Demo](demo.png)' } } })
+    expect(actions.detailImage).toHaveBeenCalledWith(name, 'README.md', 'demo.png', true)
+  })
+
   it('keeps one card on the secondary page before installation, after installation, and after removal', () => {
     const entry = catalog()
     const { actions, set } = renderTab({ packages: [entry] })
@@ -3081,7 +3100,16 @@ describe('registry versions and updates', () => {
     act(() => { navigation.actions.setView({ kind: 'package', name: 'dsh-better-sidebar' }) })
   }
 
-  it('checks once on opening, offers the newest installable version, and lists newer versions when unfolded', () => {
+  it('opens registry package details offline and checks versions only on request', () => {
+    const { actions, navigation } = renderTab({ packages: [updatable()] })
+    open(navigation)
+    expect(actions.checkVersions).not.toHaveBeenCalled()
+    expect(within(section()).queryByText(en.versionsChecking)).toBeNull()
+    fireEvent.click(within(section()).getByRole('button', { name: en.versionsCheck }))
+    expect(actions.checkVersions).toHaveBeenCalledExactlyOnceWith('dsh-better-sidebar')
+  })
+
+  it('shows a cached check without querying again and lists newer versions when unfolded', () => {
     const versions = [
       v('2.1.0-beta.1', { prerelease: true, tags: ['next'] }),
       v('2.0.0', { tags: ['latest'], incompatible: incompatible('2.0.0'), publishedAt: '2026-10-10T00:00:00.000Z' }),
@@ -3093,8 +3121,7 @@ describe('registry versions and updates', () => {
     const { actions, navigation } = renderTab({ packages: [updatable()], versions: { 'dsh-better-sidebar': check } })
     expect(screen.getByText(en.statusUpdateAvailable)).toBeTruthy()
     open(navigation)
-    expect(actions.ensureVersions).toHaveBeenCalledWith('dsh-better-sidebar')
-    expect(actions.ensureVersions).toHaveBeenCalledOnce()
+    expect(actions.checkVersions).not.toHaveBeenCalled()
     expect(within(section()).getByText('Update to 1.4.0 available')).toBeTruthy()
     expect(within(section()).getByText('Published 2026-09-28')).toBeTruthy()
     fireEvent.click(within(detail()).getAllByRole('button', { name: 'Update to 1.4.0' })[0]!)
@@ -3185,7 +3212,7 @@ describe('registry versions and updates', () => {
     const { actions, navigation } = renderTab({ packages: [linked] })
     open(navigation)
     expect(section()).toBeNull()
-    expect(actions.ensureVersions).not.toHaveBeenCalled()
+    expect(actions.checkVersions).not.toHaveBeenCalled()
   })
 
   it('says in the toolbar what the version checks found', () => {

@@ -1,11 +1,15 @@
-# DeepSeek Harness Python SDK
+# Deepsleek Python SDK
 
 English | [中文](README.zh.md)
 
-Python subprocess SDK for driving DeepSeek Harness over newline-delimited JSON-RPC on stdio. Install `deepseek-harness-sdk`; it installs the exact same-version `deepseek-harness-runtime-bin` wheel for the current platform.
+Python subprocess SDK for driving Deepsleek over newline-delimited JSON-RPC on stdio. Deepsleek publishes no PyPI packages: build the runtime for the current platform from a repository checkout, then install `deepseek-harness-sdk` with its matching `deepseek-harness-runtime-bin`. The [Python contributor workflows](../development.md) cover other targets and wheel builds.
 
 ```sh
-python -m pip install deepseek-harness-sdk
+git clone https://github.com/ordinarybob/Deepsleek.git
+cd Deepsleek
+pnpm install
+pnpm exec tsx scripts/build-exe-for-python-sdk.ts
+python -m pip install -e python/sdk-runtime -e python/sdk
 ```
 
 ## Optional Office operations
@@ -30,7 +34,9 @@ The authoring environment is independently optional through `deepseek_harness_ru
 
 The Python SDK has no separate application entrypoint. It launches the bundled `dsh` CLI with `--profile sdk`; the selected profile owns the JSON-RPC server, agent composition, credentials, persistence, tools, and shutdown behavior. Pass `profile="sdk-preset"` to run Agents composed from the Web app's agent presets; the [SDK preset bundle](../../packages/bundle/sdk-preset/README.md) describes preset selection and patches.
 
-Every launch requires an explicit Harness home. Pass `dsh_home` or provide a non-empty `DSH_HOME` in the child environment. The SDK deliberately never discovers `~/.dsh`.
+Every launch requires an explicit Harness home. Pass `dsh_home` or provide a non-empty `DSH_HOME` in the child environment. The SDK never discovers `~/.dsh`.
+
+For the `deepseek-official` route in a fresh home, set `DEEPSEEK_BASE_URL` to your Messages-compatible endpoint and `DEEPSEEK_API_KEY` to its credential before starting Python. You can also pass `base_url` and `api_key` to `DeepSeekHarness`. A key alone never selects an endpoint.
 
 ```py
 from deepseek_harness import DeepSeekHarness
@@ -135,7 +141,7 @@ with DeepSeekHarness(
 
 `provider` selects a provider route registered by the chosen Cordis composition; `model` is the model id resolved by that adapter. `reasoning_effort` is an optional non-empty adapter-owned identifier for that exact route; omission preserves the model's own default. `max_tokens` is an optional positive per-request output-token cap for the root agent and its in-process descendants; omission leaves the provider default in control. Initialization rejects a missing adapter, unavailable model, or unsupported effort before a prompt runs. Compaction summaries keep the separate limit configured by their compaction plugin. The bundled default composition registers `deepseek-official`. A custom composition can mount `llm-pi-ai`, configure provider-specific credentials/endpoints there, and select any provider/model present in pi-ai's installed catalog.
 
-The shipped `sdk-minimal` profile is a standalone explicit tree rather than an overlay on `dsh-base`. Select it with `profile="sdk-minimal"`; the ordinary `model` argument is the sole runtime model selection, including for model ids outside the adapter's advisory catalog. It provides a platform-selected persistent shell, `read_image`, local execution, JSONL sessions, and automatic compaction. Text file tools, settings, managed credentials, telemetry, Web tools, and the full default tool roster remain available through the separate full `sdk` and `web` profiles. The `sdk-minimal` profile leaves unsupported slash input on the ordinary prompt path.
+Select `profile="sdk-minimal"` to run a standalone profile with a platform-specific persistent shell, `read_image`, local execution, JSONL sessions and automatic compaction. The `model` argument selects the runtime model, including ids outside the adapter's advisory catalog. Unsupported slash input follows the ordinary prompt path. For text file tools, settings, managed credentials, Web tools and the full default tool set, use the `sdk` profile.
 
 ## Native user questions
 

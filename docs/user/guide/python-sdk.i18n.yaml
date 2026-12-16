@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/python-sdk.md
 /get-started-with-the-python-sdk:
-  en: 97975036927be6e3
-  zh: fe37c7bf8844277a
+  en: 807732007e7a1a6c
+  zh: 193d36092f21a8db
 /get-started-with-the-python-sdk/prerequisites:
-  en: b5a921f7d6c4a420
-  zh: ef51283857d18c64
+  en: ec7c5a2a543cf4e2
+  zh: 984753bd2534c63c
 /get-started-with-the-python-sdk/install-the-sdk:
-  en: c2b15716ea155625
-  zh: 0879be26f0afc452
+  en: 2ca306fe746e69ea
+  zh: 278b7cd5653d8b2f
 /get-started-with-the-python-sdk/run-the-checked-in-example:
-  en: 23d04cd9dcb6a530
-  zh: e7a9471b9493b888
+  en: 858a7294f389bb3b
+  zh: 447dafe61dce05a8
 /get-started-with-the-python-sdk/use-the-sdk-in-your-program:
   en: d1e350be0ba38196
   zh: 893220ee7b12b12f
@@ -27,5 +27,5 @@
   en: 820e942903b8660a
   zh: 195b8f6cb00009b8
 /get-started-with-the-python-sdk/understand-the-minimal-profile:
-  en: 5c17de933c20f69a
-  zh: fc2e295418078471
+  en: a1fe10d23a84dfbe
+  zh: 53b7f106235dc945

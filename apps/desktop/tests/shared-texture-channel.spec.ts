@@ -81,7 +81,7 @@ it('routes valid control to Main with the Host identity and answers each request
   expect(request.mock.calls.map(([payload, link]) => [payload, typeof link.pid])).toEqual([
     [{ op: 'capabilities' }, 'number'], [{ op: 'adapter-luid', timeoutMs: 1 }, 'number'], [{ op: 'adapter-luid', timeoutMs: 1000 }, 'number'],
   ])
-  await host.stop(true)
+  await host.stop()
   expect(request).toHaveBeenCalledTimes(3)
 })
 

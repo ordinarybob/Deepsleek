@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-read-aloud-bundle",
-  "description": "Experimental read-aloud of assistant replies with DeepSeek cloud speech synthesis",
+  "description": "Experimental read-aloud of assistant replies using a configured speech synthesis provider",
   "version": "0.3.0-rc.3",
   "icon": "./icon.svg",
   "publishConfig": {
@@ -38,7 +38,6 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-text-to-speech": "workspace:*",
-    "@deepseek-ai/dsh-text-to-speech-deepseek": "workspace:*",
     "@deepseek-ai/dsh-read-aloud": "workspace:*",
     "@deepseek-ai/dsh-client-ui-read-aloud": "workspace:*"
   },

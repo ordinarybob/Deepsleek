@@ -39,7 +39,7 @@ export interface CuaHelperSelection {
 }
 
 /**
- * Select the last executed helper job, preserving its producer attempt across pack/publish-only reruns.
+ * Select the last executed helper job, preserving its producer attempt across pack-only reruns.
  * Automatic misses rebuild; explicit misses and unreadable GitHub evidence fail without selecting another run.
  * @param repository - Same repository that owns the producer and consumer.
  * @param runId - Optional decimal run ID; empty selects automatic discovery.
@@ -57,7 +57,7 @@ export async function selectCuaHelperArtifact(repository: string, runId: string,
 
 async function selectArtifact(repository: string, runId: string, buildKey: string,
   api: (path: string, paginate?: boolean) => Promise<unknown>, source: Source, now: Date): Promise<CuaHelperSelection | undefined> {
-  const workflows = ['release-publish.yml']
+  const workflows = ['release-package.yml']
   if (source.platform === 'macos') workflows.unshift('cua-helper-package-macos.yml')
   assert(/^[\w.-]+\/[\w.-]+$/u.test(repository) && !repository.split('/').some(part => part === '.' || part === '..'),
     'CUA reuse: invalid repository')

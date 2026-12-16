@@ -106,6 +106,7 @@ function scriptedFace(options: {
   baseProviders?: Record<string, JsonValue>
   /** Routes the adapter reports as hand-declared; the rest come back as shipped. */
   declaredRoutes?: readonly string[]
+  nativeRefs?: Record<string, string[]>
   discover?: ReturnType<typeof vi.fn>
   mutate?: ReturnType<typeof vi.fn>
   set?: ReturnType<typeof vi.fn>
@@ -129,6 +130,7 @@ function scriptedFace(options: {
           settingsNs: 'llm-pi-ai',
           settingsPath: ['providers', provider],
           declared: options.declaredRoutes?.includes(provider) ?? false,
+          ...options.nativeRefs?.[provider] === undefined ? {} : { nativeAuth: { env: options.nativeRefs[provider], oauth: false } },
         })),
       ))),
       discoverModels: discover,
@@ -159,9 +161,7 @@ const contexts = new WeakMap<object, PageContext>()
 function ctxWith(face: object): PageContext {
   const existing = contexts.get(face)
   if (existing !== undefined) return existing
-  const ctx = Object.assign(new Context(), { remote: { ...face,
-    models: { initializeDefaultModel: async () => ({ ok: true, value: undefined }) },
-  } })
+  const ctx = Object.assign(new Context(), { remote: face })
   contexts.set(face, ctx)
   return ctx
 }
@@ -826,6 +826,31 @@ describe('endpoint interrogation', () => {
     })
   })
 
+  it.each([true, false])('never probes a cleared endpoint with a new key (inherited URL: %s)', async (inherited) => {
+    const discover = vi.fn(() => Promise.resolve(ok([])))
+    const baseURL = 'https://inherited.example/v1'
+    await mountSection({
+      discover,
+      providers: { acme: { api: 'openai-completions', baseURL: 'https://old.example/v1' } },
+      baseProviders: inherited ? { acme: { baseURL } } : {},
+      declaredRoutes: ['acme'],
+    })
+    openEditor('acme')
+    const address = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
+    fireEvent.change(address, { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-replacement' } })
+    expect(address.placeholder).toBe(inherited ? baseURL : en.baseUrlDefault)
+    const fetch = screen.getByRole<HTMLButtonElement>('button', { name: en.fetchModels })
+    expect(fetch.disabled).toBe(!inherited)
+    fireEvent.click(fetch)
+    if (!inherited) {
+      expect(discover).not.toHaveBeenCalled()
+      return
+    }
+    await waitFor(() => { expect(discover).toHaveBeenCalledOnce() })
+    expect(lastProbe(discover)).toMatchObject({ baseURL, apiKey: 'fixture-replacement' })
+  })
+
   it('carries the protocol the profile already names', async () => {
     const discover = vi.fn(() => Promise.resolve(ok([])))
     await mountSection({
@@ -1245,7 +1270,7 @@ describe('hand-declared providers', () => {
         taken={['openai']}
         protocols={PROTOCOLS}
         reasoningLevels={LEVELS}
-        revision={7}
+        revision={scripted.namespace.revision}
         operations={operationsWith(scripted.face)}
         t={t}
         readOnly={false}
@@ -1256,9 +1281,8 @@ describe('hand-declared providers', () => {
     return { ...scripted, onClose }
   }
 
-  it('creates a custom provider without changing the default model', async () => {
-    const { face, mutate, set, onClose } = mountCard()
-    const initialize = vi.spyOn(ctxWith(face).remote.models, 'initializeDefaultModel')
+  it('creates a custom provider with one profile and credential write', async () => {
+    const { mutate, set, onClose } = mountCard()
     fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme-gateway' } })
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://gateway.example/v1' } })
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'test-key' } })
@@ -1268,7 +1292,80 @@ describe('hand-declared providers', () => {
     await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
     expect(mutate).toHaveBeenCalledOnce()
     expect(set).toHaveBeenCalledOnce()
-    expect(initialize).not.toHaveBeenCalled()
+  })
+
+  it.each(['stored', 'referenced'])('keeps a %s credential separate from a new custom endpoint', async (source) => {
+    const set = vi.fn((_ref: string, _key: string) => Promise.resolve(remoteOk(undefined)))
+    const alias = 'ACME_GATEWAY_API_KEY'
+    const providers: Record<string, JsonValue> = source === 'referenced' ? { openai: { apiKeyEnv: alias } } : {}
+    const { face, mutate, onClose } = mountCard({}, { providers, set })
+    if (source === 'stored') {
+      face.credentials.describe.mockResolvedValue(remoteOk({ [alias]: { configured: true, writable: true } }))
+    }
+    fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme-gateway' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://new.example/v1' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-key' } })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'model' } })
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    const fresh = set.mock.calls[0]?.[0]
+    expect(fresh).toMatch(/^DSH_ACME_GATEWAY_API_KEY_[A-F0-9]{32}$/)
+    expect(set).toHaveBeenCalledExactlyOnceWith(fresh, 'fixture-key')
+    expect(firstMutate(mutate).ops[0]?.value).toMatchObject({ baseURL: 'https://new.example/v1', apiKeyEnv: fresh })
+    expect(set).toHaveBeenCalledBefore(mutate)
+  })
+
+  it('reserves the Google native key even when no GEMINI_API_KEY has been stored', async () => {
+    const set = vi.fn((_ref: string, _key: string) => Promise.resolve(remoteOk(undefined)))
+    const { mutate } = await mountSection({
+      providers: { google: {} }, nativeRefs: { google: ['GEMINI_API_KEY'] }, set,
+    })
+    openCustomMode()
+    fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'gemini' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://gateway.example/v1' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-gateway-key' } })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'model' } })
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    const fresh = set.mock.calls[0]?.[0]
+    expect(fresh).toMatch(/^DSH_GEMINI_API_KEY_[A-F0-9]{32}$/)
+    expect(set).toHaveBeenCalledExactlyOnceWith(fresh, 'fixture-gateway-key')
+    expect(firstMutate(mutate).ops[0]?.value).toMatchObject({ apiKeyEnv: fresh })
+  })
+
+  it('reserves the Google native key when a hand-declared gemini profile first adds a credential', async () => {
+    const set = vi.fn((_ref: string, _key: string) => Promise.resolve(remoteOk(undefined)))
+    const { mutate } = await mountSection({
+      providers: { google: {}, gemini: { api: 'openai-completions', baseURL: 'https://gateway.example/v1' } },
+      declaredRoutes: ['gemini'], nativeRefs: { google: ['GEMINI_API_KEY'] }, set,
+    })
+    openRow('gemini')
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-gateway-key' } })
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    const fresh = set.mock.calls[0]?.[0]
+    expect(fresh).toMatch(/^DSH_GEMINI_API_KEY_[A-F0-9]{32}$/)
+    expect(set).toHaveBeenCalledExactlyOnceWith(fresh, 'fixture-gateway-key')
+    expect(firstMutate(mutate).ops).toEqual([{ op: 'set', path: ['providers', 'gemini', 'apiKeyEnv'], value: fresh }])
+  })
+
+  it.each(['stale', 'unreadable'])('refuses a new credential while the target is %s', async (state) => {
+    const { face, mutate, set } = scriptedFace()
+    const check = vi.fn<ModelsOperations['checkCredentialTarget']>()
+    if (state === 'stale') check.mockResolvedValue({ kind: 'conflict' })
+    else check.mockResolvedValue({ kind: 'refused', message: 'credential unavailable' })
+    mountCard({ operations: { ...operationsWith(face), checkCredentialTarget: check } })
+    fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.example/v1' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-key' } })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'model' } })
+    fireEvent.click(screen.getByText(en.create))
+    await screen.findByText(state === 'stale' ? en.conflict : 'credential unavailable')
+    expect(mutate).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
   })
 
   it('writes the whole profile and the key under the derived reference', async () => {
@@ -1300,7 +1397,7 @@ describe('hand-declared providers', () => {
       }],
       // The section this card was drafted over: a route another tab declared
       // meanwhile makes this a conflict rather than an overwrite.
-      expectedRevision: 7,
+      expectedRevision: 3,
     })
     expect(set).toHaveBeenCalledWith('ACME_GATEWAY_API_KEY', 'gw-key')
   })

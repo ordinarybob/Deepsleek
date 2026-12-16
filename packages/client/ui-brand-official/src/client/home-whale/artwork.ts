@@ -1,4 +1,4 @@
-/** Fixed artwork choices for the official home whale. */
+/** Fixed artwork choices for the official home shark. */
 
 /** Visual parameters shared by the dot and code fills. */
 export interface WhaleArtwork {

@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/read-aloud.md
 /read-aloud:
-  en: 5596501cb04ccb67
-  zh: c2bdeeb27cb63ce2
+  en: 5817f160114f1d69
+  zh: c6183da6adc16ffa
 /read-aloud/synthesis-providers:
-  en: 8b2edca903ac2130
-  zh: e057e0c3a3bb8f05
+  en: 354ca1ba0da6da1f
+  zh: e70c8c3b78218577
 /read-aloud/pacing:
-  en: df78e0531a9f4f15
-  zh: 204f535181dc8759
+  en: ce77c9ccf2f9e343
+  zh: a041753083349c2d
 /read-aloud/voices:
-  en: afb304bb87c1b2c6
-  zh: 5d41e6a8fe7f34f3
+  en: c34bca06e8f915b7
+  zh: df81401bb39cc62f
 /read-aloud/browser-and-host-ownership:
   en: e5f65580dba6014c
   zh: 8f1e6d610af577b7

@@ -9,13 +9,13 @@ description = "Bundled dsh CLI runtime for the DeepSeek Harness Python SDK"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-authors = [{ name = "DeepSeek" }]
+authors = [{ name = "ordinarybob" }]
 
 [project.urls]
-Homepage = "https://github.com/deepseek-ai/deepseek-harness"
-Documentation = "https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk-runtime/README.md"
-Issues = "https://github.com/deepseek-ai/deepseek-harness/issues"
-Source = "https://github.com/deepseek-ai/deepseek-harness"
+Homepage = "https://github.com/ordinarybob/Deepsleek"
+Documentation = "https://github.com/ordinarybob/Deepsleek/blob/main/python/sdk-runtime/README.md"
+Issues = "https://github.com/ordinarybob/Deepsleek/issues"
+Source = "https://github.com/ordinarybob/Deepsleek"
 
 [project.scripts]
 dsh = "deepseek_harness_runtime:main"

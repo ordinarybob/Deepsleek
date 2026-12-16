@@ -116,7 +116,7 @@ export interface PiAiProviderProfile {
    * no protocol at all; a route the catalog does not ship must name one.
    */
   api?: string
-  /** Endpoint for this route's models; defaults to the installed catalog's endpoint. */
+  /** Endpoint for this route's models. Required for `deepseek`. Other routes use the installed catalog's endpoint when available. */
   baseURL?: string
   /**
    * This route's model catalog. Omission serves the installed catalog for the
@@ -510,7 +510,7 @@ export function resolveProfiles(
       throw new Error(`llm-pi-ai: provider "${provider}" must use requestImageMaxBytes to set the per-image cap; maxImageBytes is internal`)
     }
     if (provider.length === 0) throw new Error('llm-pi-ai: provider names must be non-empty')
-    if (source.baseURL !== undefined && source.baseURL.length === 0) {
+    if (source.baseURL !== undefined && source.baseURL.trim().length === 0) {
       throw new Error(`llm-pi-ai: provider "${provider}" has an empty baseURL`)
     }
     if (source.displayName !== undefined && source.displayName.length === 0) {

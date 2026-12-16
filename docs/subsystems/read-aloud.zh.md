@@ -2,21 +2,21 @@
 
 [English](read-aloud.md) | 中文
 
-实验性朗读把一条已完成的助手回复读出来。它包含三个角色：[服务定义](../../packages/experimental/text-to-speech/README.zh.md)把文本路由到具名的合成 Provider，[DeepSeek Provider](../../packages/experimental/text-to-speech-deepseek/README.zh.md)调用云端接口，[Remote 消费者](../../packages/experimental/read-aloud/README.zh.md)为浏览器规划并合成回复。[可选 Bundle](../../packages/experimental/read-aloud-bundle/README.zh.md)把它们与[消息按钮](../../packages/experimental/client-ui-read-aloud/README.zh.md)组合起来。
+[朗读组合包](../../packages/experimental/read-aloud-bundle/README.zh.md)可朗读已完成的助手回复。插件向[语音合成服务](../../packages/experimental/text-to-speech/README.zh.md)注册合成 Provider。将 `defaultProvider` 设为该 Provider 的 id 后，[Host 控制器](../../packages/experimental/read-aloud/README.zh.md)和[消息控件](../../packages/experimental/client-ui-read-aloud/README.zh.md)就能使用它。在选定的 Provider 就绪前，控件保持隐藏，也不会发送待合成文本。
 
 ## 合成 Provider
 
 `SynthesisProviderId` 为注册标识添加类型品牌。`SynthesisProviderInfo` 携带显示名称、`host-local` 或 `cloud` 处理位置、Provider 的 16 位单声道 PCM 的采样率、`maxCharacters`（一次调用接受的最长文本），以及 `voices`（它提供的音色 id）。`SynthesisRequest` 包含文本和可选的音色；`resolve()` 应用配置的 Provider 和保存的音色，返回捕获该 Provider 实例和音色的 `SynthesisSpec`。缺失的 Provider 和超过上限的文本会明确报错，文本不会回退到其他地方。
 
-`SynthesisProvider.synthesize()` 接收完整的 `SynthesisInput` 与 `AbortSignal`，以异步可迭代对象返回音频，各块可以在字节流的任意位置切分。Provider 以带有 `SynthesisFailureCode` 的 `SpeechSynthesisError` 报告已分类的失败。`SynthesisAvailability` 为 `ready`、带原因的 `unavailable`，或带 Host 诊断信息的 `failed`；`SynthesisSnapshot` 把每个 Provider 的可用状态与配置的 id 放在一起。注销注册会中止它的流，并且只等待仍在进行的 Provider 调用。
+`SynthesisProvider.synthesize()` 接收完整的 `SynthesisInput` 与 `AbortSignal`，以异步可迭代对象返回音频块，字节流可在任意位置切分。`SpeechSynthesisError` 携带 `SynthesisFailureCode`。`SynthesisAvailability` 报告 `ready`、带原因的 `unavailable`，或带 Host 诊断的 `failed`。`SynthesisSnapshot` 列出这些状态，仅在配置了默认 Provider 时包含 `selected`。撤销注册会中止该 Provider 的流，并等待正在执行的调用结束。
 
 ## 控速
 
-合成接口对提交的每个字符计费，合成速度又远快于朗读速度，所以朗读从不提交听者还没听到的文本。`ReadingPlan` 以 `ReadingSegment` 区间列出回复的各段，区间指向它的朗读文本，每段估算为 `segmentSeconds` 的朗读时长，并在句末收段。一个 `SegmentRequest` 合成一段。Client 在持有的音频剩余可播放时长不超过 `dispatchBelowMs` 时请求下一段，停止会取消进行中的请求。因此，提前停止只为已经请求的段计费，之后的内容不计费。
+`ReadingPlan` 将回复划分为多个 `ReadingSegment` 区间，每段以 `segmentSeconds` 秒语音为目标，在句尾结束。每个 `SegmentRequest` 请求一段。剩余音频时长不超过 `dispatchBelowMs` 时，Client 请求下一段。停止朗读会取消正在进行的请求，后续各段也不会发送。
 
 ## 音色
 
-Provider 列出自己的音色，第一个是默认音色。`SynthesisSelectionPatch` 把一个音色保存到注册表的 profile 条目，`SynthesisProviderView` 报告实际使用的音色：Provider 提供保存的音色时用它，否则用默认音色。合成接口根据文本识别语种，也没有语速参数，所以这两项都不能选择。
+Provider 列出的第一个音色是默认音色。`SynthesisSelectionPatch` 将选定的音色保存到注册表的 profile 条目中。只要 Provider 仍提供已保存的音色，`SynthesisProviderView` 就报告该音色，否则回退到默认音色。此设置只控制音色。
 
 配置的 Provider 已注册时，`ReadAloudStatus` 携带 `SynthesisFacts`：音色列表、保存的音色和采样率。Bundle 详情据此列出音色，并保存一个 `VoiceSelection`。`ReadingPlan` 在生成时确定音色，每个 `SegmentRequest` 都带着它，所以一次朗读只用一个音色，之后的选择在下一次朗读生效。`SampleRequest` 用一个音色朗读 Host 固定的一句话，听者不必朗读回复就能比较音色。
 

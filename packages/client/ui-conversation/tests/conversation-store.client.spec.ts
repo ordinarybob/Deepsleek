@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { DraftSnapshot } from '../src/client/contract/draft-editor.ts'
 import {
-  createConversationStore, readConversationDraft, readConversationViewPreference, restoredViewRequest,
+  createConversationStore, readConversationDraft, readConversationViewPreference, restoredViewRequest, writeConversationDraft,
 } from '../src/client/stores.ts'
 
 const KEY = 'dsh.conversation'
@@ -18,14 +18,12 @@ afterEach(() => {
 })
 
 describe('createConversationStore', () => {
-  it('owns draft, selected View, and one-shot View requests', () => {
+  it('owns the selected View and one-shot View requests', () => {
     const store = createConversationStore().create()
-    expect(store.store.getSnapshot()).toEqual({ draft: '', view: null, viewRequest: null })
+    expect(store.store.getSnapshot()).toEqual({ view: null, viewRequest: null })
 
-    store.actions.setDraft('hello')
     store.actions.setView('chat')
     expect(store.store.getSnapshot()).toEqual({
-      draft: 'hello',
       view: 'chat',
       viewRequest: null,
     })
@@ -54,14 +52,12 @@ describe('createConversationStore', () => {
 
   it('persists per Session scope and clears the persisted value', () => {
     const first = createConversationStore().create('sess-1')
-    first.actions.setDraft('draft for one')
     first.actions.setView('chat')
     expect(localStorage.getItem(`${KEY}.sess-1`)).not.toBeNull()
     expect(localStorage.getItem(`${KEY}.sess-2`)).toBeNull()
 
     const restored = createConversationStore().create('sess-1')
     expect(restored.store.getSnapshot()).toMatchObject({
-      draft: 'draft for one',
       view: 'chat',
     })
 
@@ -73,8 +69,8 @@ describe('createConversationStore', () => {
     const handle = createConversationStore()
     const first = handle.create()
     const second = handle.create()
-    first.actions.setDraft('only first')
-    expect(second.store.getSnapshot().draft).toBe('')
+    first.actions.setView('only first')
+    expect(second.store.getSnapshot().view).toBeNull()
   })
 
   it('reads only a usable persisted View preference', () => {
@@ -87,7 +83,7 @@ describe('createConversationStore', () => {
     expect(readConversationViewPreference(sessionId)).toBeNull()
   })
 
-  it('restores structured references from the Session store and persists their removal', () => {
+  it('saves structured references under their own draft record and persists their removal', () => {
     const sessionId = 'structured' as SessionId
     const draft: DraftSnapshot = {
       text: '🙂 @file @file',
@@ -97,19 +93,16 @@ describe('createConversationStore', () => {
       })),
     }
     const store = createConversationStore().create(sessionId)
-    store.actions.setDraft(draft)
+    writeConversationDraft(sessionId, draft)
     store.actions.setView('trajectory')
 
-    expect(JSON.parse(localStorage.getItem(`${KEY}.${sessionId}`)!)).toEqual({
-      draft, view: 'trajectory', viewRequest: null,
-    })
+    expect(JSON.parse(localStorage.getItem(`${KEY}.draft.${sessionId}`)!)).toEqual(draft)
+    expect(JSON.parse(localStorage.getItem(`${KEY}.${sessionId}`)!)).toEqual({ view: 'trajectory', viewRequest: null })
     expect(readConversationDraft(sessionId)).toEqual(draft)
-    expect(createConversationStore().create(sessionId).getSnapshot().draft).toEqual(draft)
     expect(readConversationDraft('another-session' as SessionId)).toEqual({ text: '', references: [] })
 
-    store.actions.setDraft({ text: '', references: [] })
+    writeConversationDraft(sessionId, { text: '', references: [] })
     expect(readConversationDraft(sessionId)).toEqual({ text: '', references: [] })
-    expect(createConversationStore().create(sessionId).getSnapshot().draft).toEqual({ text: '', references: [] })
     expect(readConversationViewPreference(sessionId)).toBe('trajectory')
   })
 
@@ -150,6 +143,28 @@ describe('createConversationStore', () => {
     expect(readConversationViewPreference(sessionId)).toBeNull()
   })
 
+  it('a second store instance cannot rewrite a sent draft', () => {
+    const sessionId = 'two-instances' as SessionId
+    const first = createConversationStore().create(sessionId)
+    writeConversationDraft(sessionId, { text: 'sent text', references: [] })
+    const second = createConversationStore().create(sessionId)
+    writeConversationDraft(sessionId, { text: '', references: [] })
+    first.actions.setView('trajectory')
+    second.actions.setView('chat')
+    expect(readConversationDraft(sessionId)).toEqual({ text: '', references: [] })
+    expect(readConversationViewPreference(sessionId)).toBe('chat')
+  })
+
+  it('reads the draft record, not an older draft left in the View record', () => {
+    const sessionId = 'migrated' as SessionId
+    localStorage.setItem(`${KEY}.${sessionId}`, JSON.stringify({ draft: 'already sent', view: 'chat', viewRequest: null }))
+    expect(readConversationDraft(sessionId)).toEqual({ text: 'already sent', references: [] })
+    writeConversationDraft(sessionId, { text: '', references: [] })
+    createConversationStore().create(sessionId).actions.setView('trajectory')
+    expect(readConversationDraft(sessionId)).toEqual({ text: '', references: [] })
+    expect(readConversationViewPreference(sessionId)).toBe('trajectory')
+  })
+
   it('returns empty preferences for a missing record', () => {
     const sessionId = 'missing' as SessionId
     expect(readConversationDraft(sessionId)).toEqual({ text: '', references: [] })
@@ -173,7 +188,7 @@ describe('createConversationStore', () => {
       const sessionId = 'denied' as SessionId
       expect(readConversationDraft(sessionId)).toEqual({ text: '', references: [] })
       expect(readConversationViewPreference(sessionId)).toBeNull()
-      expect(read.mock.calls).toEqual([[`${KEY}.${sessionId}`], [`${KEY}.${sessionId}`]])
+      expect(read.mock.calls).toEqual([[`${KEY}.draft.${sessionId}`], [`${KEY}.${sessionId}`]])
     } finally { read.mockRestore() }
   })
 })

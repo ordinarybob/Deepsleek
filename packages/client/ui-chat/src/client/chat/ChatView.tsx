@@ -19,6 +19,7 @@ import { TurnNavigator } from './TurnNavigator.tsx'
 import { ChatAside } from './ChatAside.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
 import { useTextInteraction } from './text-interaction.ts'
+import { menuSelection } from './text-selection.ts'
 import { useChatScroll } from './use-chat-scroll.ts'
 import { fileMediaUrl, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
@@ -69,11 +70,11 @@ export function ChatView({
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
   const { getTriggerProps } = useContextMenu()
-  const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
+  const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps((trigger) => {
     switch (target.kind) {
-      case 'file': return { kind: 'file', value: { sessionId, path: resolveFilePath(target.path),
+      case 'file': return { kind: 'file', value: { sessionId, path: resolveFilePath(target.path), ...menuSelection(trigger),
         ...(target.line === undefined ? {} : { line: target.line }) } }
-      case 'url': return { kind: 'url', value: { sessionId, url: target.url } }
+      case 'url': return { kind: 'url', value: { sessionId, url: target.url, ...menuSelection(trigger) } }
       case 'image': return { kind: 'image', value: { sessionId, url: target.url,
         ...(target.name === undefined ? {} : { name: target.name }),
         ...(target.mediaType === undefined ? {} : { mediaType: target.mediaType }),

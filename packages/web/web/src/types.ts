@@ -33,23 +33,21 @@ export interface WebSearchRequest {
   /**
    * Upper bound on returned sources; the seam truncates to it. Omitted = no
    * bound. `dsh-tool-web` always sets it. A provider whose API supports a
-   * result-count control (the DeepSeek Search API's `count`) should apply it
+   * result-count control should apply it
    * at the request layer as a cost/latency optimization; the seam enforces the
    * bound regardless.
    */
   readonly maxResults?: number
   /**
-   * Provider route id of the model request this search serves. While no search
-   * provider is configured, the seam selects with it, as `searchReady()` selects
-   * with its argument. Omitted = the search serves no model request.
+   * Provider route id of the model request this search serves. The selected
+   * search provider may use it for authentication. Omitted = no model request.
    */
   readonly llmProvider?: string
 }
 
 /**
  * Normalized search outcome. `content` is optional provider-generated answer
- * text or summary (DeepSeek returns none; a provider whose API generates an
- * answer returns it here).
+ * text or summary, when the provider generates one.
  * `sources[]` is the portable citation shape. `truncated` is set by the seam
  * when it cut `sources[]` down to `maxResults`.
  */
@@ -195,6 +193,22 @@ export interface WebProviderList {
   readonly search: readonly WebProviderInfo[]
   /** Registered fetch providers. */
   readonly fetch: readonly WebProviderInfo[]
+}
+
+/** A registered provider's id and its local usability at the time of the query. */
+export interface WebProviderAvailability {
+  /** Registry id selected by `searchProvider` or `fetchProvider`. */
+  readonly id: string
+  /** Result of the provider's local `available()` check. */
+  readonly available: boolean
+}
+
+/** Local availability of registered providers, sorted by id within each capability. */
+export interface WebProviderAvailabilityList {
+  /** Registered search providers. */
+  readonly search: readonly WebProviderAvailability[]
+  /** Registered fetch providers. */
+  readonly fetch: readonly WebProviderAvailability[]
 }
 
 /**

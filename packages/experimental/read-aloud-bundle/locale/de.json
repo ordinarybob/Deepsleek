@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Vorlesen",
-    "description": "Liest Antworten des Assistenten mit der Cloud-Sprachsynthese von DeepSeek über ein DeepSeek-Konto oder einen API Key vor. Die Synthese wird pro Zeichen abgerechnet.",
+    "description": "Lass dir Antworten über einen selbst installierten und konfigurierten Sprachsyntheseanbieter vorlesen.",
     "detail": "docs/DETAIL.md"
   }
 }

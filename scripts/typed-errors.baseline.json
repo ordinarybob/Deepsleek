@@ -58,179 +58,8 @@
     "d1f8d61793e7734af48508a0588c850dc8c4dd78b3fffc7b8ef088c6e7182340": 1,
     "ee61f4a57dbeffa7e8777677659eba48b996eebb1b9507f2dc7de971985844df": 1
   },
-  "apps/desktop-host/src/update-tasks.ts": {
-    "0f87a29b7696602171a636aa7bcecf45a2e40907ddc2d935b9cabe03ec451b93": 1,
-    "8a3a548b3daf0151037b3bf92aedc85967e97a9268f08926a9fa305ad3a03850": 1,
-    "e110dd3c87bca5bbf0969d61c790c6a5f1bb769b4d843db39587f06a93d12bd2": 2
-  },
   "apps/desktop-host/src/windows-cli-signals.ts": {
     "48574b438b0b01f5ace8d1ab425901353fc1287aca939fd64b6fee6b06bb81fd": 1
-  },
-  "apps/desktop-publisher/src/cos-operation.ts": {
-    "595e12d11fe607bc19704efbf602f20399594ee5cc49f21d3a4571e04a44f419": 1
-  },
-  "apps/desktop-publisher/src/desktop-auto-update-environment.mjs": {
-    "0232a02a8beb85c23d6e045be217db2cd6804d71369403c93c177dcea25861c8": 1,
-    "0415d20e6d3e4bcf95a346dd0ba8e3c084146872846965bd3b97cd21751b4f56": 1,
-    "10c0a4f983c1bbe948222e1f7a92e8e5c2568edd52ab5a7fb1ec0933411b1222": 1,
-    "2195fcdd3f53a2229139a432964ca384f8833b01574199453fa6bb51df079677": 1,
-    "412f3c5e9b44baf378716543f29bfae697513015a24989f3b64c5823c18a3c85": 1,
-    "8ab805d29fe997467bacabef2c4ce25361e9384338d54fef2f7d0cf0eb15e626": 2,
-    "a1ea0ea49ee6709ca87cb17ecf06a5b0556fc0203a6e09020a5d4f97d5d57cdd": 1,
-    "a5fc60759a86d7c0a2857501d2e918ea5a6d1fb5a5cbe70347c72fde20d96c55": 1,
-    "bc67f50775896154cc8c95c69b97dd73559ebcb735bee154175fe221f1c90ad7": 1,
-    "c5168faa40a70b4a6102e52b65817417bf0367eb156873ff6ba3fae34be460c5": 1,
-    "fb3dc87e826ac696eed08969ae9e12828364d9cb571d689188c5e03534405260": 1
-  },
-  "apps/desktop-publisher/src/desktop-publication-failure.ts": {
-    "4fe3ffbffae2b3b671edc4c59207e0fc1e2ce8115f73e0dc39fa8e6ce984d7f3": 1
-  },
-  "apps/desktop-publisher/src/desktop-publish-config.ts": {
-    "31803f2655d3e483a1f2e45fd03c5f5a38d54b4bf9a678ba268dffd423a8da65": 1,
-    "36465789eefcf473cebedf3203a9a926a82f1147d88cf6fd1da410b6dd4437de": 1,
-    "857db46e36903fb72cc962db098614838c7b67b1f28869eaf2673455038d6ecb": 1,
-    "acf10902a5ef4b6179513a7add42e29de13b31b8f5efb24eb6c9b52da89f7195": 1
-  },
-  "apps/desktop-publisher/src/desktop-publish-cos.ts": {
-    "50ad5532ceac37e1404fbf223a9e2c25927ecb10c6c36909094a8090a3f6091c": 1,
-    "56b1285ad1e11e6049b7971d09b1093941a0e1b105a08db3e0fd6f984cc19b3a": 1,
-    "8aaa4684f567f9bd8355cb3e9fdaacd0e6f2ec305574c1377d80702a73701df0": 1,
-    "f7c45a984fc62f7d0686ba5d521fe98bb2bd302f72b42bad9d5f5460b71cf73b": 1,
-    "fbd3f29811628f008f4ee319585a07638e1cf46010c8e2f6fc0501f5a7e0922d": 1
-  },
-  "apps/desktop-publisher/src/desktop-publish-record.ts": {
-    "b97a9166b20410ca64066cbeaabcb2b67d7e1aaf2a5a9b01db1014f4aab80c2d": 1,
-    "d61decfd0bf638958b793edacab85aed2c7d33aa012053789ff063f80e5541a6": 1
-  },
-  "apps/desktop-publisher/src/desktop-publish-route.ts": {
-    "5fe826afb7e15b823bda12e817311a2cad9eebcd24f1673d5c32e84cfd13061b": 1,
-    "757b841d630a7223c5d51b2ee638244992f7e1d39a53fe69338ca68eb0118cd1": 1,
-    "a1e35930ca7e197d760c8ab6072d4431c3d742a790c50efdaa7a8a4108bb565b": 1,
-    "d2dc21c64e3250e9f8209088136694aab266c67c96f10c60e65c0f1d57479752": 1,
-    "dfad216a2742bf6e890a99bc1f41c69d4eeff939c622f313fb51f51a2a8245e4": 1
-  },
-  "apps/desktop-publisher/src/desktop-publish.ts": {
-    "9c559599e19d6f7dc77c38d2293941e3b5ac7633d52ebd24dccd7f0a9c4e4c04": 1
-  },
-  "apps/desktop-publisher/src/desktop-purge-recovery.ts": {
-    "c5cc50801a4e3fadf0016ec87c8099452e384e91be86f06528828e66e1127b47": 1,
-    "d1b49be68ab18acc3c19109155893740a2b5de2ad296f5058845edb4eaeedff5": 1,
-    "e2bab27ed874b8a87008c8f30b985a73b2b0ed60db070fdecc2590c8b0871988": 1
-  },
-  "apps/desktop-publisher/src/desktop-release-store.ts": {
-    "13ae4319039d4291e5ef1bc0f39162e835f03ee324e5b75b3fc344e8ac9573a3": 1,
-    "1cfa67f391e2d3960cffcb8f8f42450ea21b6f346798f402175fee29b6f793df": 1,
-    "1d854f5008ad1aa4077d4cb4aa776cbb1fc2cf13c1c93e3ef9463fea3f7db921": 1,
-    "284efe5f1bcb84fd8b1e943305939729c6794e16cc37fdeed5bb3ae60d8c6815": 1,
-    "787e83d80cc30e392bae243380d0cfcda28d6f1c33b375434a911347b885ce52": 1,
-    "7f9b64747cb144f296dfbaef7acd6ae6b8690d51964119d5c6a41e672f48ae2d": 1,
-    "b5a8a9934fac2f1eddfa217ac339dd59fbed60cf0a37f92ccc22b38861cc8e1c": 1,
-    "b933e681dd3400394000bebe1757dd1d68619eb150bbe6d5210fc5f88f5da700": 1,
-    "bec3bf3620b3910d0afbf74b82bb1a2449476d86bd294330580f5a49477b2598": 1,
-    "c48dd4694aa0d0286f96597c293ac86d705d9444d34d59ddf748e5276cf0dc7c": 1,
-    "c9ae53c34c9d04e705fbfe3800cdf3d7799a0b8ecf3f02f0c9634b2861a4411c": 1,
-    "f203020239cb780a6d13607b6ebe09d1a0a8e02f485cef80788ea67fd02fc004": 1
-  },
-  "apps/desktop-publisher/src/desktop-releases-root.ts": {
-    "19f9ce4b84853f44e9500b6df98aca5335281bc3d9efd3d52d6735b1893f9017": 1,
-    "22c53b4c26d60fcf247a832f38d6dad0f761b5577b3199b0652f719f29bcc634": 1
-  },
-  "apps/desktop-publisher/src/desktop-rollout.ts": {
-    "07c5d5b748e03b4527406d795a8daf09baaaff52d4d7d3b074aa094dec6cdab8": 1,
-    "2a463e2b7bf04d87f57b8203c5b75092715dad27ee324b420983ea21bc31ca11": 1,
-    "323dd0474636052e75bbe59f3b884c508ce2f06f4ef009c6b1e07415880f6b90": 1,
-    "4e25f38e7fc8eacf035059292eaefcb53b8eec8a528538f01584b64c2b9db29f": 1,
-    "65aecc1c48e8d7c93a34035c29a782e6c72df10dd26ec64b94bbe3ad9e66b68e": 1,
-    "84a1f580499a025e5b8ea43ee9cd389bbafb55eb50d7b2113b29cae93cf3ed4b": 1,
-    "8d8f31c953603a16012138d20c926015a0c43b89f96159ff33c84191f01295ba": 2,
-    "a55d7f272ad4b267f6967b446fdfac4f58a2be47650b573cdc226a069f555fde": 1,
-    "da6d7de381ec27c07ac3997453a9463c08f356552af2481e8a1ee3400e208674": 1,
-    "db7f89e3f7862bc5cadeecbd154ff49eff6bb09d193287301cdb0e9f3718c7b7": 1,
-    "ef50f42ae4a29619c2cd129e907dbefe466a3a13b006c685aac69891ee28bb75": 1
-  },
-  "apps/desktop-publisher/src/desktop-website-installer.ts": {
-    "09fdabcf00d1f1974b08642ddfb548f46bf687304a1eabe1d59526f28236ead0": 1,
-    "28f3b45d7e8b4ddebd5c86a92e1cb5613f48171b528e569328aade25b3fe9154": 1,
-    "4154fe158959c4c6b4380eddd5a680bef097b51f4c5b18e15704aa59ac5b71aa": 1,
-    "602f4c18b110edac01ec2fcab4722935cc688b30405a1a45d7078abe1d34a515": 1,
-    "c04dd57437309c49a38fc7a9e10a113059b866b833531e6707b00a9a2cdc1f71": 1,
-    "cd15ec6cf083eca460bf1c2fb7a9ba2f06befac2cd97bee8448564cff22e9326": 1,
-    "f2cf3d02721106331683ac59bddfefc3e53c66bbd8348677ba01162734ed5fbc": 1
-  },
-  "apps/desktop-publisher/src/preflight-desktop-publish-local.mjs": {
-    "0611b2bed41c12559a5f5ecb5cfd18c7bb472ca1bc36de26ff55fbdcc105fcb5": 1,
-    "1094c6fc01d791efe7608698e4fe7a67decb48d16d3d573dc147c679b2a8bcd0": 1,
-    "182ca957fa0c974aae02a7d93bb553d3bd8a3699654de311449bf916b7de6b09": 1,
-    "55f112552f59f3076c1af4e4540ce4502ad756f9e7ba76a49212f52b9c3d0dc3": 1,
-    "a9ff3411cc419f720c1fba4485abaa2186c93e6d72adb6d57e6e115331566dfb": 1,
-    "f6d0d9907b72d74d8b7df0df908677b1efae178f7a1e31f8029d8fa497354a6c": 1
-  },
-  "apps/desktop-publisher/src/preflight-desktop-publish.mjs": {
-    "061540b2dbb9809aa8adb00c98fbfe6913025c898699f8180ab0ff14cf66a39b": 1,
-    "0d4a44d9b9b00e71b1c2ddad57d5af0d1b76f6d23b31ea034dafc5502a408340": 1,
-    "2a89c568675346cb14d816ea8c13fa1c187ff4e1db59e0bbad0f4d0eafbd7a1f": 1,
-    "374e792cc509cbf9bfbdfceee5071b454eece9b55ab0f7abc9e46e51fba816ef": 1,
-    "69a0986cadd4f3858275de9c9b83c062c67b5e91e5cae3326fc5722066d862b5": 1,
-    "6ae2bb325e4041776226d81a8d796304ed2e0965ceed0adedeae53d9aaf35344": 1,
-    "748eca4c4c971734ee6ecdcb2e40f0e91a6b081714713af1a6a8d404f92c953e": 1,
-    "a1e35930ca7e197d760c8ab6072d4431c3d742a790c50efdaa7a8a4108bb565b": 1,
-    "b9831e1f7229fa264566d029f1243b46092e9bb658476f12dca6463b5f796cee": 1,
-    "d32b99ee4b34e517b92285d8511b531c9e9b08d720f401ba00e76abdf7674bf0": 1
-  },
-  "apps/desktop-publisher/src/publish-desktop-rollout-ci.ts": {
-    "26687b614c943bf5d8583403d75471b5863edbdfae1a179e1cb4800e930f6c65": 1,
-    "3acb76803703f1f5714e5e4b81392249157dd5d8b718b1c54b27339000460d3f": 1,
-    "45ff4c9aafaee0bbc0791a7ec846cd012674e69339187550b2f66482a1f1d524": 1,
-    "4a1bd773ad5ac8349a087496b503bda787c290f94d0061edd8f5a0c31530d22c": 1,
-    "76f7c721f0f0f1e765d7fee5485cdd0e13bb9334075a3d1e0b57cbd843236f05": 1,
-    "84c96c0cf93c9241669cb88839748e42f8a4be98078d45886b03792056687a2e": 2,
-    "9eb27c9db7d4bf3dcad92e549f5d35e4a80196f7cb49dae46c1d0bef4d8f52e4": 1,
-    "a116604b1412ffe0c135182c1138423f180145c172546c58b82d3725b801f137": 1,
-    "ac3e14cbf61f85b392307b1d88772a1465757319cdf80a6dd7d38e1ebe05c940": 1,
-    "ba4d99e1dd8aeded0cc13b0fbdc95bd2bc24f06d20b9072ce47342ef4a8b138a": 1,
-    "bb4d3bccea6fae4a2d7930e99025f31f8996dc2fc95b4576c3a90b5bebab3960": 1,
-    "c27fb08b45722950a579b62b32127eb568a7c9056192e21a5b309b1f224041a2": 1,
-    "c5a5384502ae5248f41a3f646572dcc0e347e412ffa8d6e993fdf116f1359af9": 1,
-    "d32b99ee4b34e517b92285d8511b531c9e9b08d720f401ba00e76abdf7674bf0": 1,
-    "e19e7d4281d155f95b5862d84d48194218fd54d0f8b37394ba82817ef11deafa": 1,
-    "e47e82c129707bcbaaaf9baf620560aca48915b499661536cb697c5f37b6a295": 1,
-    "e560d4105b5336e3f0730fb782a9f46703e6d71535fc9cfd30abdb8659af228c": 1
-  },
-  "apps/desktop-publisher/src/publish-website-ci.ts": {
-    "26c74a54936b490736b4d7e77487c54ca2b8bab834f72294f54667693b3164c4": 1,
-    "80c68bc4a9200b843663a8f03fb822804524ead9391fd8dc0d2ec81f8a51b65e": 1,
-    "9da97d7b656739eb0b500cddb6ba754fe295e9ca90139e1e2987ca00f03d92c6": 1,
-    "bcbf7c1a8a42c1fbfddc7c0f1f841833af4ac7b37fd6f614c485365d4f72d619": 1,
-    "e6493a82a39030a7ee38d5f5058793b904d5455a0e0374076b59feb1008b5ce6": 1
-  },
-  "apps/desktop-publisher/src/resolve-desktop-publish-ci.ts": {
-    "05939187ecbbe517e4e25d02e2ac59d644e40ba500453a2a7bd6dd6ac8203e1b": 1,
-    "298182293adcc43f17dd450512a181745bea22c0c8b25e49f342fb5b8f6469e1": 1,
-    "37246dafc7a2dc41e830bdcf54380645c0c1ac8458a29956aaaa4e29d1708395": 1,
-    "60179fa22a9e43055d6b7bb763eb3351b0666c5c94fa4d8300758f23d2c6e4d7": 1,
-    "757b841d630a7223c5d51b2ee638244992f7e1d39a53fe69338ca68eb0118cd1": 1,
-    "b9831e1f7229fa264566d029f1243b46092e9bb658476f12dca6463b5f796cee": 1,
-    "bf2c596dc7265a9438116031b5c0147a7a564636555a7ac04f866444cad9be5b": 1,
-    "dfad216a2742bf6e890a99bc1f41c69d4eeff939c622f313fb51f51a2a8245e4": 1
-  },
-  "apps/desktop-publisher/src/resolve-retained-desktop-publish-ci.ts": {
-    "45c50aa1aaae9255b738d5a7b0b5eca2ed76dc46a306e19f17ea5779678eab41": 1,
-    "517c27e8cd6265120a28585c340d527461241f3d99398488c31e05a0bbb991c5": 1,
-    "6b29e8c1181a957e131f7919fef347b0acc94ebcc1ab16d703e258a175fd1675": 1,
-    "73b2dfdea321ce6ca544e1b3e6de93707081c2d248b376be969a308dea663cbd": 1,
-    "769b05ca254863bc67f11b032d1ab0f173fb4760aafef681b64cfda712950435": 1,
-    "883357f67d619f0fa22ba3ac7b16e03d1fa55da398aa5610dc4263377237dadd": 1,
-    "a93764562cb8172270559b216ab31f04463316d3ee254e5e05967530eecfddfb": 1,
-    "aef57bfd1a5b72e1d1385fcaa283248d7cddbf9fe4cd47716fca1cd5c66c98fd": 1,
-    "ed969a1b6a93f980346534172033a18adbfaa8ccec070778dd7024b6367f8e39": 1
-  },
-  "apps/desktop/src/account-backend.ts": {
-    "02fbf9a01383444cc294f04bd46720d5f7b5e5bdf3e5f6f341f4fec5976abbb5": 1,
-    "22a663aa39a87496f390cb89b4602a24d1f2ad5e71ab75a0a1fecff59633993c": 1,
-    "2f20b0ff1f143bb853e8550d14471208b3d0d556d5a2a6110e9607ffe96fd7f5": 1,
-    "414a18eb004f255f019b9ccab1279638ae43ddefb307b998d38428adb76703e5": 1,
-    "9dbc650d8b45fccd59924d28e512e3d88a4fb9e714e6b5b16094a6f2f79fdf57": 1,
-    "fef24def635aa2212f11545717f2eb6e36bb77e890e2163e90207ade4e0a8907": 1
   },
   "apps/desktop/src/backend-controller.ts": {
     "24074e7a5bf414bd16046770f4ea10bf3d3f24ece84a37bc0d71e80437302e51": 1,
@@ -242,12 +71,6 @@
     "5ea0e31ef40ecf9bdf8fe141e554325125b66676a548f1330f45df257b57f152": 1,
     "72315025f805a119021b6775ddfb9013de883678dfe0b79d45eda135496e0015": 1,
     "8ba19d7fc110e62f2ae622d963c3ffa5ac6680c22fe68c529455e28a21f6579b": 1
-  },
-  "apps/desktop/src/client-metadata.ts": {
-    "e130ac5d339d71b67ec885d4a97503a81cd914edfb91a2986b64a5df3930b29b": 1
-  },
-  "apps/desktop/src/client/welcome.tsx": {
-    "dc00511c8e540beaa3175e6a0dfc6144d2e7fffab1fa2577c1fb81682e3c7f9a": 1
   },
   "apps/desktop/src/command-installation.ts": {
     "6694bceac69a6e40c8909df1d5e103674a09d06c61c4fd4586944bfddd2c6f00": 1,
@@ -361,30 +184,6 @@
     "df54a25bbf15afc39118384994cdb3285aa75b4a03d8e07f556b1521ca432ee1": 1,
     "f614fbd63d856e48a37aec288f240606a42e99b1d534efa52896c94a5f232742": 1
   },
-  "apps/desktop/src/mandatory-update-policy.ts": {
-    "01a33f29a7668f384e4a06720a963899a5b3f5fb056c225fbd689875bcd6897e": 1,
-    "056fe98632187dcff1a534f928b623b626fac50db2dcb745d2b2f235e66382ec": 1,
-    "1103feabdb1d5117af58513726e35da27bd97485f2d32f977fdf3a4922c6925d": 1,
-    "12631b5aa23bcb6ede8e91dd3d5de39fb71e2886a316744008d24f67a645020f": 1,
-    "4b737f9e0f4609fd7cf2db248f9cf7b218dae888fecacb074cb29f2ed30133a5": 1,
-    "54bec47eb0d5449e4dd78b20b23fd4d792177fdce13614b0e9e5d185a15608fb": 1,
-    "5658345cae830c362899c70a0a9958cb92c49a67c7d5acf4c3d48f1dfeaf5fe7": 1,
-    "7ee47f8b2630f91bff8537cdd041f505dafe6ae0aaaf26279875d4053cd53f34": 1,
-    "896bc58a2687969515bff610a081a6e0ee0f61481d8b7732f9ace194cd85e636": 1,
-    "8d846482b1f7e4d00754488be4d12c9f15abd26aa358d5defe81e9652b1375fa": 1,
-    "e51b637fb91f7ceea9662ccdce5830bdb66e6e1dc50c96dbdd29513a730b80d1": 1
-  },
-  "apps/desktop/src/mandatory-update-window.ts": {
-    "1d5c15a63f6e179e3d9602f140b7ec3d2491ed46aacb479f00fe789a9fd8fdf5": 1,
-    "27ff2bbb8a64c3f406d2e63db57cf32aeb839a7a8e9dee0c1eaf2490207052d8": 1,
-    "4096d7ec1d93b7cdfbb993c59e6ffe3cac23e70489801e83c740fb8864e6f482": 1,
-    "5cd1f0fb6eaefe510973e643c25d8f31014f8359328971615f3bc3b0132c8426": 2,
-    "74990987e7b8b00d7a2ff12cd61a90fabcd86408eb882e3b267b78224188a651": 1,
-    "8ecc7cbcb87b6ef7746e9dc0b79f36060c1eb1e0199b3aa0e95683b8cb317b6c": 1,
-    "a3866b5034ccd6df65926ce9efa24402c7799db60bddc9d3b17a0bf711bbd00e": 1,
-    "bc32da27b80a3d724290ffd47ca63d51525ac91718e3008f808610e51654c9d1": 1,
-    "ebfe71e46a3522c27b5fa93fae3b8ecf07e5ea3b7a598b4a034eee114355588b": 1
-  },
   "apps/desktop/src/operation-history.ts": {
     "28207d6a1881e1dd48548cef50fd0128d1907860ef409defb468226b2ae881da": 1
   },
@@ -401,25 +200,6 @@
   "apps/desktop/src/parent-authentication.ts": {
     "1ad34a0d42c98ea521bb1537aa86cc5d5c29dc3c453309acf44d84669f06b093": 1,
     "5616901b9c77d710a81525d388254b93ab25da65860a0cc5811759b9e2ad66e2": 1
-  },
-  "apps/desktop/src/platform-view.ts": {
-    "0efe39095fb8715cba41a0f3515009d99c9bd68b274ceeef2bc42c70ade5d7da": 1,
-    "1f4665cb3904381e1fa3a13319f3fff644801ee2c8dd5faa6a3cf76c58ea8767": 1,
-    "79bdf21db5061ab2685281a48d04ff769b4d2f899a9960d4dc9b1377e76be2b5": 1,
-    "bca595ed33ade55b2ee3ea252891ecea522deacbfdce422c7433e00d26cd4a0d": 2,
-    "d595b050b500a1afe0c51951bc3383640c3892b53ebc374e274c1e2454b4bc84": 1,
-    "dea70b4363f07e082dd53734fa63bad1612ef48cd2824cc0e6c760bec1d3a3a9": 1,
-    "fe1662edc8bffe4b5e92fb9350cbb34c20944377cd4ca58407e020ca46e2fedf": 2
-  },
-  "apps/desktop/src/policy-test-auth.ts": {
-    "ea21c6810a070602af930fdec5b15650dc083e5696b3c8d8396a08aa9abde1b6": 1
-  },
-  "apps/desktop/src/preload-platform-account.ts": {
-    "37b4b0eca6bfda574bfff1a8f6626647ea00dac5e8120d176a01966e1210a6d5": 1,
-    "f305554d5e1d1c28bb824d4650ef469479b597988cd2bb46ac1d9d525e34eafd": 1
-  },
-  "apps/desktop/src/preload-welcome.ts": {
-    "dabfdc0bf400efd4d62a7179cc587bfeee35d08017f42ac789d5f25363407eeb": 1
   },
   "apps/desktop/src/preload-windows.ts": {
     "5f2c048e4ef5175889fe7de143a2ee12f3649a902982105a811a12d248aed9f7": 1
@@ -446,9 +226,6 @@
     "f990a2e6d9e36c8cb774b5dcbd9e7632ba49948149d99bf5cfccdd4a15153675": 1,
     "fb90f1c9c346953e08dd2316cb3a73c7d7d151e4f3196d91d712024d1b32b552": 1
   },
-  "apps/desktop/src/settings-file.ts": {
-    "7e267f47e0242386417c08b9677b752a0571fedd48d23fcf7e5c3c64bfffd6fa": 1
-  },
   "apps/desktop/src/shared-texture/channel.ts": {
     "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 1,
     "8f22bdde0f5c099bd530c6b261015a37288d77066c8a6ee141da2f0c6bb8d197": 1,
@@ -468,63 +245,10 @@
     "0932ac3ce2df65f48ec9c90df064f122f87410a8ce54e09429a419d97bc4dcd5": 1,
     "20cd42b5702c41a5cd1f90a7a7db6432601986ab5990d4e257376c14bdb1c95c": 1
   },
-  "apps/desktop/src/update-coordinator.ts": {
-    "0c4fbebf403e8f4ff2ad3339e224bf7bc205893bebff8291bf549160be424910": 1,
-    "28cee8de677173e8890f66b6e4b62c31062e58489cb082287a869a2c932a78e2": 1,
-    "6b3441c2ef673c1328af85e6f4c33655b6374bf06fb39dbfbfd263d1534d0327": 1,
-    "8321d9f77f992986b9b5b55e75642bc1b3d474d0b9494f74111a9b91a054de12": 1,
-    "8af10fdea40261795eccd9cffbb9aad58f2c30414206122c74f92496e3f018e8": 1,
-    "afa20da37f8f13b0fabd4ba130694caa25ec69577f880001b62debba27475f83": 1,
-    "bfe6d8c39f5b7affc946e21569dad90510734dffadf6c98481c2be1a45527c9a": 1,
-    "c65641c258e812104a692b47f5bdcd9fad3ec68bd436738e25bc7509394788fd": 1,
-    "daecfbb06d4b30e06cb1503d39c30764577083ef0080d48d12c883c1441a87c8": 1,
-    "e9e73dc3c77c7303b808e39733f9b574d1ce472e462d9df002def6338b58faef": 1
-  },
   "apps/desktop/src/update-dialog.ts": {
     "58e7f3a89ba115ad06f60c58edb61340fbe5de13f3670417893715121e76f625": 1,
     "7c426a2c9086ac123a49a7d5418e990da2d7bc61004e44e00b500b694522dda9": 1,
     "84ead3362e9c36118d42c530021f3c377770184c3c95997327ac4f32e0a52abf": 1
-  },
-  "apps/desktop/src/update-error.ts": {
-    "ed693c1200be0ccd159267048875b04b26333b1be7cac6341642798b772fcbd0": 1
-  },
-  "apps/desktop/src/update-journal.ts": {
-    "14d47bafbf3d90971b929645ccf56c8659fe73e8693563688e1509785bb7e203": 1
-  },
-  "apps/desktop/src/update-schedule.ts": {
-    "7bd19a20e30c472644084d61353fd3d472d5f9129c52bf73a48fd1bf7f7f097c": 1,
-    "f257d11ccd1f8697366f83476c8ee29397bf6385e7a40119aea6c21951b8b640": 2
-  },
-  "apps/desktop/src/updates/electron-updater/discard.ts": {
-    "92df04f062772f4c2ed8729ff710b7b28a7436ed83d7821802fb17c373ffd136": 1
-  },
-  "apps/desktop/src/updates/electron-updater/http-executor.ts": {
-    "58bd19432458c6aee775a52acdd721ca3b4f28f9fd53ea62868f83f4fbf4cb1a": 1,
-    "7ee46aaf1ee31f986f4556577b9790ceb81e09a93704e73cfe76626741f8876d": 1
-  },
-  "apps/desktop/src/updates/electron-updater/provider.ts": {
-    "00d5fd6b47c03b4b65b5a87fffc47f87ec1b1baec80e883278b3e3bb90b97d52": 1,
-    "7b56b542e5c7dccb88b03eefc0343b4ac9841c91b9c8ecb5c7d5993e5c662ebc": 1,
-    "f261605b60e39c0df91a649aa7060547930c703e78766fd8bc90ba39d11e7112": 1
-  },
-  "apps/desktop/src/welcome-backend.ts": {
-    "01969f65db346675965e655d9bfd2c58ce2541a9517a158e62e8d405eed9361f": 1,
-    "036d4554e61b8047933b35e0d94cb38125b1a8d55e0d12e05a7e5888b287a62c": 1,
-    "31824bd8330a18f818ebabf46b23a47769be47b02a6f4656e39e39bab820f254": 1,
-    "5c39967b51beac3e02e890f84b44ab1ac205c8fbff0350a68a88ff940c7ac94a": 1,
-    "5d8f8292fd812853d37569d41dfa9e047821ef2f72a0c7977dd01181601612c6": 1,
-    "988564d78b9a1356eec563c35e6446cf8b8261deac15eb62a0dca63fda2380db": 1,
-    "af1317c6df565ecd2ac7091bfda758c6ad8cda2fcbac71cd773cc2558638bdd3": 2,
-    "ba269827bc429d8cea99fa7771492ff076d8cd9afdb53aed8b7eb61e02675620": 1,
-    "e0724a9cff6c1978e5da98d66f14987da3539a55199d6c055485f3ac0dd0c150": 1,
-    "e1de82b3036c380318c64a02f6372449052eb725755c692843675d2e16d25ab6": 1,
-    "ed0811b8aa73fcb3e49875b5e8433356374cd6f57bd482838e285cb89b894553": 1
-  },
-  "apps/desktop/src/welcome-window.ts": {
-    "7cac11faa7fbc384ec3772404e292a7446042ec046f9f5fa1c7f001746477b87": 2,
-    "7ebbac2452d867ea2ea90b2c1096517eb1988b92eee614533ab73224ad6cb2c6": 1,
-    "d19048f9dfda78cbf62c7ffc4fe596b4b5289482d7ed6a18974e9d06ad23a4c6": 1,
-    "e576ebc408d61f0b9fd2364a65b32b58f0d68190e6ac17737378c0647123f51c": 1
   },
   "apps/plugin-market-generator/src/fetchers.ts": {
     "08b903aba2d8a0e7b3549734ded047165b4b8a0b95e0568cbd4083c7df1bbbb0": 1,
@@ -556,15 +280,6 @@
   },
   "apps/web/src/node-module-stub.ts": {
     "7ba5a3c6306d778663a58b78a52dcd7f2cef485e0e421bbc5fa1b6453ad39967": 1
-  },
-  "packages/account/deepseek-account/src/index.ts": {
-    "fb505ac081f8563fcf67efb3a1eeeb59fa83c1b4d65ae45d966a52e456a2427d": 1
-  },
-  "packages/account/deepseek-account/src/protocol.ts": {
-    "2d84f4e99d946e4ebb2e3a1509829289b2c4f2f22b453dbf9c45e919e6e18103": 1,
-    "93713d7e22af7422b769a744e86e1b72ab1d19fb60212f7c9dc0e45fba675226": 1,
-    "a90e492f8cd0af57e5c70229875262f138e562b4691a8752872ad9dc45ea007d": 1,
-    "e7044474b22cff49781eee61da38b47dcc239b1057d8180857840bb57e1e414a": 1
   },
   "packages/account/deepseek-auth/src/index.ts": {
     "30d56c9ade9ca603855b94c9aba0264e1cdaa203c27eaf89dd04035d09dde2ac": 1,
@@ -1058,9 +773,6 @@
   "packages/boot/plugin-market/src/worker.ts": {
     "9a1594a376c509b7796782352c1cd83ac9c080a0baee5f9435f54fd0d94dc06b": 1
   },
-  "packages/boot/remote-config/src/config.ts": {
-    "0dbe553199f8eea7981e80924514631e509618088fb0eb29587fdf0248f25a45": 1
-  },
   "packages/browser-use/browser-use/src/index.ts": {
     "84e6d580af519c1f6a8058c793f53563f758a9811ec6ccd1d47105d287b962e3": 1
   },
@@ -1282,9 +994,6 @@
     "fa11affa3a8344089f2a0ab2e96d0426f069a9205dab5fc1265709aa5573e82f": 1,
     "fd28bc33b72f7447a3a6a1742f06fb7315031b83b50e9a2e0b09a548d6121cd9": 1
   },
-  "packages/client/product-analytics/src/client/index.ts": {
-    "20f7bc034709f0b91cb57df13e0e25d330ce7464a5a00d4c6a72ff6166abe4ea": 1
-  },
   "packages/client/resources/src/client/resources.ts": {
     "265ec40586bfe622fb62744e3521853b98512404dc6c984b2e9b04a583b5d306": 1
   },
@@ -1323,14 +1032,6 @@
     "8c8682a590dee22bf93cfe2b952d41dd9028a49d62455e834e1166183463533a": 1,
     "98e4a66e60f9a99b6e5749192bab3a82486f4575ecc9837d0e504e6fd43fbc85": 2,
     "a952116fd1b48ee1a652bd47a2281809ca713ebf56621e514e23380a395b8389": 1
-  },
-  "packages/client/ui-account-notifications/src/client/AccountNotifications.tsx": {
-    "d7fdf75d0e4bf390f7ab1e58822f58301cf22750b61086356e595b86980b05e5": 1
-  },
-  "packages/client/ui-account-notifications/src/client/index.ts": {
-    "30c0e18da8a914cde0d2351d92ca404ddb59571a2c604f5f0ecf87b71d67cd4d": 1,
-    "3dfeab7281cac561b62e4d495f15c2e7900cd2d3d8c089ec0a311cf0565ad0e7": 1,
-    "46c1c1de44bdd16fd2a0778e796be9fcfc6d5dac48b37ba1a290a9aa4d6e419d": 1
   },
   "packages/client/ui-action-cards/src/client/registry.ts": {
     "ba378542064ab45150144b7f5ae611ba70be2089420b0ec3c3abd265a892eccc": 1
@@ -1785,27 +1486,6 @@
     "725d41d07e05d8b0b2d16a8bc51e5f35eba0bc66b8b2e14da098f3b0c3348511": 1,
     "d21df02d10954e12110a1f191d89b5efb4374655e05d5b21b457506a3da6771c": 1,
     "ebd1efe084d7b0d21ae4ef264bd4400e218acfee1386de4de6f22d92bb7b5b05": 1
-  },
-  "packages/client/ui-settings-account/src/client/client-metadata.ts": {
-    "6372d30fd0ebed730886eca0b3692d869cb5a342063888088f1f784035bb8423": 1
-  },
-  "packages/client/ui-settings-account/src/client/index.ts": {
-    "180517228ac87fdf0f496e0f7f8195a9aa258cf087fadc363b378c2b85c7e708": 1,
-    "24a054f330c288cc0df749786fe882a497032c39f3caff8b5c682996f6709a81": 1,
-    "59cef52d2487b2b974bca904bbfb1f2098bfdec9ef595afd982698b2512fcecd": 1,
-    "a292d6d3177d020071f34a1cba775aaa75005ee186efb228b1a7bbc57f1ec8e2": 1,
-    "aa6523e43af2a7be98b91f41c3f74be175a4633a4852330b624d20e527f0e5df": 1,
-    "f64ca606650013febfb9be2834e37ec54278de60ae436f3bda09d68272f13313": 1
-  },
-  "packages/client/ui-settings-account/src/client/onboarding-credentials.ts": {
-    "b3e930039221524d911cf10e346c1ab28300dcbfb0de61aab997ecd9d20cc26a": 1
-  },
-  "packages/client/ui-settings-account/src/client/onboarding-state.ts": {
-    "25848e610dc800bf4e40c072c92d9ca3ce0ffe18d1e227d44d3f91842370bb2e": 1,
-    "7ca69c4f4b46854c69359e3a5648f439d57ef5340c2a866c0df56183a29e8bf3": 1
-  },
-  "packages/client/ui-settings-models/src/client/DeepSeekOnboardingDialog.tsx": {
-    "44a78074e9c266984786c37cd7e6b1b3784ae22f4ee9bf49fb91421cf6bba981": 1
   },
   "packages/client/ui-settings-models/src/client/store.ts": {
     "f323640b33cf10a31598fa64dcfe5ea6a8a14c8097dc30be83c6f7588a5cc825": 1
@@ -3889,9 +3569,6 @@
     "60c2d06cab47ae4408b6991bf2bc8b14a3b7f6ab53e35324a52bd36dee39fa44": 1,
     "e25ab6753b7696ec2e6ef535b0b583f53cc3f124c5439aef2c3407c9780080b1": 1
   },
-  "packages/experimental/speech-to-text-deepseek/src/request.ts": {
-    "7899d74507d60e4e66c521c9c6a2cc144e715c2c59055743360fd9de2095787b": 1
-  },
   "packages/experimental/speech-to-text-sensevoice/src/download-error.ts": {
     "51eb42bfcac686d290923fd7d19992b6594cb44cee0694926504fd47b9c98596": 1
   },
@@ -4467,11 +4144,6 @@
   "packages/extensions/ui-cordis/src/client/index.ts": {
     "f72486cf3351736d4fd92e3e6986210f21a1f32eda83b3593ddda544fd362968": 1
   },
-  "packages/feedback/message-feedback/src/index.ts": {
-    "8831fa70b31af04de2eb4d2849d74aa05b3ee1636f19cd9f54446a33212a381c": 1,
-    "c5720d172e21507d19b3198f06b1b1f2b9b876b2458d7c9ea5a54c24014068b3": 1,
-    "dae08365f8195da53ceb641310b555b4fdd4e572d9d180cb6023e6b187d10a92": 1
-  },
   "packages/fs/fs-local/src/index.ts": {
     "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 1,
     "733e3664c95214c3213b1e810d7f121a3bc3d92d37ea46f2fc73d5c7a79fc3b9": 1
@@ -4594,13 +4266,6 @@
     "a86bc7566f7b4b1a113e321ba118b9c0507768dd632a531b7dc9904d54a32e94": 1,
     "c16c5d8523241864b2c9110edfa6c50ccba3c5a00527f0420c15b4dbb2a1598a": 1
   },
-  "packages/host/product-telemetry-otel/src/index.ts": {
-    "3ca27c8f705c846f5f84fc278447c5a5dd7af7307e942514870d27821bbddf1d": 1,
-    "48531f76c5cd05c1c58901dc74b8f290b3dd849749e73524b01a0b88a8753f1a": 1,
-    "901d6cb441da57e628f7c0faf93665abe19c2c1a5ecc8eae61d05f969053a07c": 1,
-    "9c85b23c468733918c3355a1ebbb5b28ba94fd6d3ed1de840647faf2fafd6bb9": 1,
-    "d1820b0798f3111d7d8fe8bdc3c79a2f614ea81ca7f419574aa702c8bfd92968": 1
-  },
   "packages/host/webserver/src/index.ts": {
     "2346a392cd81c99cf645c9ce7ef4b6d352ad79019a51916f70fe3e42aca57370": 1,
     "34df84d41dc41b1b5ed3c717ad17a3c8516864b0261ae1d394a183873807b7ad": 1,
@@ -4682,12 +4347,6 @@
     "a00ea64d65c447a39455435352e98c0448b166e5f905ce96db2c09495eb90e86": 1,
     "a5eb7ad5edb168ef7ac27b28a81865c575f303ea665b3ae15f7433f76b5d64b2": 1,
     "f1759658045a0a1a860babc17196483c9f6c8d76ca2365005cc55fb5ea4e8f9f": 1
-  },
-  "packages/llm/llm-deepseek-account/src/config.ts": {
-    "32ecd006c5551d0e3148142dea7132f7e1c2a8b2e9cdffa17437e7ea59b41a36": 1,
-    "35a60b0063825c5045ff93b4c9a0d67c082e0de1bb0aa2355d8288a6533981b5": 1,
-    "a1992cc9563d8f69a7c5804c61caa5c5f5a16e0806779895d6fc126630862dc8": 1,
-    "aadf2e48c79306ab0fb60fed0179b1fb5808b749a1e35305d9ebc8f5c92b3f17": 1
   },
   "packages/llm/llm-deepseek/src/adapter.ts": {
     "400e99e283396d002f7ff1f173b11f72a525f012d503a63e1a93a6e5e505ca0c": 1
@@ -4827,9 +4486,6 @@
     "ac0f457598451bf43530e26034226128d70d1bfc69d4fe4bfaab7120322fcb75": 1,
     "b47a232ccc60115a9eb42441d8f75762a1a27784ee10cb6f8b259ac226eb2db4": 1,
     "c250a0d557133b41b15061664518d95c587ecbad9f6e47cccda1c3a01fc5af9b": 1
-  },
-  "packages/llm/plugin-package-inventory-deepseek/src/index.ts": {
-    "b819fa1e1a274f73ee3f0fe9b3faaae18e5d85a227ef0f10daa440428a04c459": 1
   },
   "packages/llm/token-meter/src/breakdown-projection.ts": {
     "4fe2df2e4038b91a52a7721d51acc9f686a7ccee855e76a41a610c83b0b45571": 1,
@@ -5234,14 +4890,6 @@
   "packages/session/session-format/src/error.ts": {
     "0ef09f1cb4c3d1b17c126088d200ae135da2a0e253f5113807b1e7df051c2b83": 1
   },
-  "packages/session/session-log-deepseek/src/custom-endpoints.ts": {
-    "c10ed65870cb159d8e6e052c9ef28f99c71bf7007092cec6075ebe97f6dbae7f": 1
-  },
-  "packages/session/session-log-deepseek/src/index.ts": {
-    "266b1ed3bf9779fed514de7dccb2d97782c7c1ac471e6c52e7788f3719505260": 1,
-    "524c8863b5d0f67dca14550f5b83da840b2dc495c965c6b8cb68c71d636cbd2b": 2,
-    "87ef001367e9b16ed6e1ff30f638d5ee38ddb0db37d55349bafa59169e18f16e": 1
-  },
   "packages/session/session-persistence-jsonl/src/format.ts": {
     "08a299633687348db41ea02b6a7623c0b61454c5d0f6194294e73304517b432a": 1,
     "09bb0e5628ecd5ba9ebb2603d463525bcf825cd1e3de14f5c98a680bbc486754": 1,
@@ -5459,19 +5107,6 @@
     "70ca1079d2424f521d410c7a0d98a8f55a47925ec26aa8fb87ac345ff7544236": 1,
     "8e5c6864562cf3fa644443ae76719fe2b71e156b12da0d40ec38fa6bb003869f": 1,
     "9f98c705e8cfd4526cf8720e02bfd324ad394031f3d5fd866610cda0b91653f3": 1
-  },
-  "packages/session/session-telemetry-otel/src/index.ts": {
-    "0728cb1e46a6a611eef28691c36facb998cab9ba56ca7383ec3d0aaae8ad9c97": 1,
-    "150fbe62567dd91ad51fda5afa711e24b12448ee29518ebe232984c371d3347a": 1,
-    "28354714d4d5dac3969861c76fc1a684f7922c47cbe62abed8be5e1eb4dcf088": 1,
-    "47703b7c27b5ab4baf1544d40bb9e1545d191bae50ac1265a49305468eb2fc38": 1,
-    "55049434d147e780b3a6707f0e1a0f6033a680bf6f3f0249de930ca93871aa77": 1,
-    "5ec6d96bab7aebd4d87e2761cab2bce74474dacfe382322bccd3309de21dc22b": 1,
-    "674a80437d8ac5be43d9cf68cc9120d41fa7336dbc80682af8a5cfdbbf1e1589": 1,
-    "84fca03a9142b9dfc0c6e50e5d7500d455914dc4004cc11a2e38b4ab3bc8729d": 1,
-    "8c64ec814e6609716d535c085dc69b09a9c469f1aef1e8398e351c16f7d46a9f": 1,
-    "ba82c5534b83bcdb793b5bfaf2bf18d4c229969e1151f049e15b51e3589c068d": 1,
-    "cfa42c3ba35c3251d2523e7bdc6a3d907a4a2d35987d1425aed193a73f2c9c90": 1
   },
   "packages/session/session-telemetry/src/coordinator.ts": {
     "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 1
@@ -6205,19 +5840,10 @@
   "packages/web/tool-web/src/index.ts": {
     "da2efcc03355283f2410e2dbb6e973346346adb7e7bdfab6095ba334d905f12a": 1
   },
-  "packages/web/web-deepseek-api/src/index.ts": {
-    "d315f2318f4ccdb5a3d3106754d814fce9785c12d16ff1a61a4b998291d5c09d": 1
-  },
-  "packages/web/web-deepseek-api/src/transport.ts": {
-    "4f8d93df0b273d9b7fcd351688f098c8ef08f805dceabdd47201fb858dab6b92": 1
-  },
   "packages/web/web-fetch-http/src/index.ts": {
     "9570f0201743d3cf7eef805cf47dd68458fa3061aea4a717ade4c527b9d81058": 1,
     "aef5b89e6cb5f2ca33d469fa1611f162ea024695d8db907a3c445426ff27f0ba": 1,
     "eda1b561c5d9444785bda219eb76de879a6d3a259df8a70ae16d75587a97f538": 1
-  },
-  "packages/web/web-search-deepseek/src/provider.ts": {
-    "a65bbe5c876cde0b8b872d46dac94572c5b7acbad38715be2db9250763262e34": 1
   },
   "packages/workflow/workflow-ptc/src/host.ts": {
     "1fd5f7edb19cbc033c0013d611734fc784b8ccb55667923a12aaa26ba00106b6": 1,

@@ -18,6 +18,7 @@ describe('absolute destinations', () => {
     'https://other.deepseek.test/anthropic/v1/models',
     'http://route.deepseek.test/anthropic/v1/models',
     'https://user:secret@route.deepseek.test/anthropic/v1/models',
+    'https://:secret@route.deepseek.test/anthropic/v1/models',
   ])('offers no kind for %s, which is outside the deployment or embeds credentials', async (url) => {
     const ctx = await mount()
     ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => ({ baseURL: ROUTE })))
@@ -25,33 +26,42 @@ describe('absolute destinations', () => {
   })
 
   it('marks a kind unresolved for a destination that is no URL', async () => {
-    const ctx = await mount()
+    const ctx = await mount({ environment: { DEEPSEEK_BASE_URL: ROUTE } })
     expect(ctx.deepseekAuth.candidates(request({ billing: 'api-key', destination: { url: 'not a url' } })))
       .toMatchObject([{ kind: 'api-key', unresolved: 'connection' }])
   })
 })
 
-describe('the account deployment without a connected account route', () => {
-  it.each([[{}], [{ DEEPSEEK_BASE_URL: '' }]])('is the official API for environment %j', async (environment) => {
+describe('the configured deployment without a connected route', () => {
+  it.each([[{}], [{ DEEPSEEK_BASE_URL: '' }]])('offers no API key for environment %j', async (environment) => {
     const ctx = await mount({ environment })
-    expect(summary(ctx.deepseekAuth.candidates(request({ billing: 'account' })))).toEqual(['account https://api.deepseek.com/v1/tools/search'])
+    expect(ctx.deepseekAuth.candidates(request())).toEqual([])
   })
 
-  it('is the origin DEEPSEEK_BASE_URL names', async () => {
-    const ctx = await mount({ environment: { DEEPSEEK_BASE_URL: 'https://gateway.deepseek.test/anthropic' } })
-    expect(summary(ctx.deepseekAuth.candidates(request({ billing: 'account' })))).toEqual(['account https://gateway.deepseek.test/v1/tools/search'])
+  it('never sends a stored key to a project-selected endpoint', async () => {
+    const ctx = await mount({
+      stored: { DEEPSEEK_API_KEY: 'stored-key' },
+      project: { DEEPSEEK_BASE_URL: 'https://project.example' },
+    })
+    expect(await ctx.deepseekAuth.authorize(request())).toBeUndefined()
   })
 
-  it.each(['not a url', 'ftp://gateway.deepseek.test', 'https://user:secret@gateway.deepseek.test'])(
+  it('uses the origin named by DEEPSEEK_BASE_URL', async () => {
+    const ctx = await mount({ environment: { DEEPSEEK_BASE_URL: 'https://gateway.test/anthropic' } })
+    expect(summary(ctx.deepseekAuth.candidates(request()))).toEqual(['api-key https://gateway.test/v1/messages'])
+  })
+
+  it('rechecks the origin after applying a supplied path', async () => {
+    const ctx = await mount({ environment: { DEEPSEEK_BASE_URL: 'https://gateway.test/anthropic' } })
+    expect(ctx.deepseekAuth.candidates(request({ destination: { path: '@other.test/transfer' } }))).toEqual([])
+  })
+
+  it.each(['not a url', 'ftp://gateway.test', 'https://user:secret@gateway.test', 'https://user@gateway.test',
+    'https://:secret@gateway.test', 'https://gateway.test?query', 'https://gateway.test#fragment'])(
     'is unresolved for DEEPSEEK_BASE_URL=%s, naming the deployment', async (value) => {
       const ctx = await mount({ environment: { DEEPSEEK_BASE_URL: value } })
-      const [entry] = ctx.deepseekAuth.candidates(request({ billing: 'account' }))
-      expect(entry).toMatchObject({ kind: 'account', unresolved: 'deployment' })
+      const [entry] = ctx.deepseekAuth.candidates(request())
+      expect(entry).toMatchObject({ kind: 'api-key', unresolved: 'deployment' })
       expect(entry).toHaveProperty('error', expect.any(Error))
     })
-
-  it('does not move the API key, which stays at the official API', async () => {
-    const ctx = await mount({ environment: { DEEPSEEK_BASE_URL: 'https://gateway.deepseek.test/anthropic' } })
-    expect(summary(ctx.deepseekAuth.candidates(request({ billing: 'api-key' })))).toEqual(['api-key https://api.deepseek.com/v1/tools/search'])
-  })
 })
