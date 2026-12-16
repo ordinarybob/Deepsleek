@@ -5,25 +5,19 @@
 // runs (the CLI only auto-loads .env from its cwd — a temp dir here, so
 // sessions never land in the repo's .sessions).
 //
-// Selector convention: CSS Modules hash as [hash]_[local], so class-substring
-// selectors are unreliable — anchor on data-* attributes (data-variant /
-// data-sample) or visible text. The one [class*=] use below
-// (frame/handle) rides local names that survive hashing as suffixes; prefer
-// data-* for anything new.
-//
 // Flow order matters: chat rounds first (the bash round reuses the first
 // send's session), geometry and theme after, reload recovery last. Tests run
 // sequentially in-file.
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire, SourceMap } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { Browser, Page } from 'playwright'
+import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import WebSocket from 'ws'
@@ -282,33 +276,25 @@ async function screen(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(REPO_ROOT, '.artifacts', `w5-${name}.png`) })
 }
 
+/** The outer grid owns the three tracks and the sidebar drag handle. */
+function appFrame(page: Page): Locator {
+  return page.locator('div:has(> [data-side="sidebar"])')
+}
+
 /** First column track (px string) of the frame grid. */
 async function firstTrack(page: Page): Promise<string> {
-  return (await page.locator('[class*="frame"]').evaluate(
+  return (await appFrame(page).evaluate(
     el => getComputedStyle(el).gridTemplateColumns)).split(' ')[0]!
 }
 
 /** Last column track (details) as a number of pixels. */
 async function detailsTrack(page: Page): Promise<number> {
-  const cols = await page.locator('[class*="frame"]').evaluate(
+  const cols = await appFrame(page).evaluate(
     el => getComputedStyle(el).gridTemplateColumns)
   return Number(cols.split(' ').pop()!.replace('px', ''))
 }
 
-// Readiness gate: `dsh web` serves every production manifest plugin; until every UI
-// plugin's client bundle exists and exports apply, the loader fail-louds and
-// the frame never appears.
-const UI_PLUGIN_DIRS = [
-  'connection', 'ui-theme', 'locale', 'ui-layout', 'ui-renderer', 'ui-session', 'ui-sidebar',
-  'ui-settings', 'ui-settings-general', 'ui-settings-models', 'ui-conversation', 'ui-approval', 'ui-chat',
-  'ui-model-selection', 'ui-user-questions', 'ui-trajectory', '../session-query/session-log-export',
-]
 const ROUND_DONE_MARKER = 'WEB_ROUND_DONE'
-const notReady = UI_PLUGIN_DIRS.filter((dir) => {
-  const bundle = join(REPO_ROOT, 'packages/client', dir, 'lib/client.js')
-  return !existsSync(bundle) || !readFileSync(bundle, 'utf8').includes('exports.apply')
-})
-if (notReady.length > 0) console.warn(`[smoke-real] skipped — client bundles not ready: ${notReady.join(', ')}`)
 
 describe('dsh web keyless CLI smoke', () => {
   it('serves a usable app from three immutable plugin batches', async () => {
@@ -701,7 +687,7 @@ describe('dsh web keyless CLI smoke', () => {
 })
 
 describe.skipIf(
-  !process.env.DEEPSEEK_API_KEY?.trim() || !process.env.DEEPSEEK_BASE_URL?.trim() || notReady.length > 0,
+  !process.env.DEEPSEEK_API_KEY?.trim() || !process.env.DEEPSEEK_BASE_URL?.trim(),
 )('web smoke (real host, real key)', () => {
   let child: ChildProcess
   let sessionsDir: string
@@ -766,12 +752,13 @@ describe.skipIf(
 
   it('cold start: loading page settles into the three-column frame', async () => {
     onTestFailed(() => saveFailureShot(page, 'w5-cold-start'))
-    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+    await appFrame(page).waitFor({ timeout: 30_000 })
     expect(await page.locator('text=Failed to load plugins').count()).toBe(0)
     expect(bootWarnings).toEqual([])
-    const template = await page.locator('[class*="frame"]').evaluate(el => getComputedStyle(el).gridTemplateColumns)
+    const template = await appFrame(page).evaluate(el => getComputedStyle(el).gridTemplateColumns)
     expect(template.split(' ').length).toBe(3)
     await screen(page, '01-cold-start')
+    await page.getByRole('dialog', { name: 'Preview Notice' }).getByRole('button', { name: 'Continue', exact: true }).click()
   })
 
   it('empty-state first send completes a real model round', async () => {
@@ -858,10 +845,10 @@ describe.skipIf(
     await screen(page, '09-details-closed')
   }, 150_000)
 
-  it('sidebar drag widens the column and resets across reload', async () => {
+  it('sidebar drag widens the column and persists across reload', async () => {
     onTestFailed(() => saveFailureShot(page, 'w5-drag'))
     const before = await firstTrack(page)
-    const handle = page.locator('[class*="handle"]').first()
+    const handle = page.locator('[data-side="sidebar"]')
     const box = await handle.boundingBox()
     expect(box).not.toBeNull()
     await page.mouse.move(box!.x + box!.width / 2, box!.y + 300)
@@ -869,11 +856,11 @@ describe.skipIf(
     await page.mouse.move(box!.x + 70, box!.y + 300, { steps: 6 })
     await page.mouse.up()
     const after = await firstTrack(page)
-    expect(after).not.toBe(before)
+    expect(Number.parseFloat(after)).toBeGreaterThan(Number.parseFloat(before))
     await screen(page, '10-sidebar-dragged')
     await page.reload({ waitUntil: 'load' })
-    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-    expect(await firstTrack(page)).toBe(before)
+    await appFrame(page).waitFor({ timeout: 30_000 })
+    await expect.poll(() => firstTrack(page)).toBe(after)
   })
 
   it('dark mode: the body attribute cascades the token sheets', async () => {
@@ -896,7 +883,7 @@ describe.skipIf(
   it('reload recovery: history replays after a fresh boot', async () => {
     onTestFailed(() => saveFailureShot(page, 'w5-reload'))
     await page.reload({ waitUntil: 'load' })
-    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+    await appFrame(page).waitFor({ timeout: 30_000 })
     await page.locator('p').filter({ hasText: ROUND_DONE_MARKER }).waitFor({ timeout: 30_000 })
     await screen(page, '12-reload-recovery')
   })
