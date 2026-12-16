@@ -12,7 +12,7 @@ import * as SkillFileSystem from '../src/index.ts'
 import { scanSkillRoots } from '../src/discover.ts'
 
 // Keep the native operations, with a writable export for the one-shot listing failure.
-vi.mock('node:fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs/promises')>(),
 }))
 
