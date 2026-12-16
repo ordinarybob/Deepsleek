@@ -170,12 +170,18 @@ export function allocOverlapped(): NativePtr {
   return allocBytes(32)
 }
 
+interface TemporarySlots extends Disposable {
+  pointer(): NativePtr
+  uint32(): NativePtr
+  overlapped(): NativePtr
+}
+
 /**
  * Keep the temporary Koffi allocations for one synchronous Win32 operation.
  * Pointers written into the slots retain their own Win32 lifetimes.
  * @returns a scope that releases its storage on return or throw.
  */
-export function temporarySlots() {
+export function temporarySlots(): TemporarySlots {
   const slots: NativePtr[] = []
   function track(slot: NativePtr): NativePtr {
     slots.push(slot)
