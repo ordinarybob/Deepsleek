@@ -32,13 +32,12 @@ const WINDOWS_RENAME_RETRY_LIMIT = 8
 const UV_FS_O_EXLOCK = 0x10000000
 
 /**
- * Exclusive create without sharing for a prepared temp file: a
- * {@link WriteFileAtomicOptions.prepareTemp} label is in place before anyone
- * else can hold the file open. Metadata access, which applying a label
- * needs, is not subject to sharing.
+ * The Worker filesystem accepts Node's string flags. Only Windows needs
+ * numeric flags to deny sharing until {@link WriteFileAtomicOptions.prepareTemp}
+ * has labeled the file. Metadata access for labeling remains available.
  */
 /* v8 ignore next -- platform split: each coverage lane takes exactly one side */
-const EXCLUSIVE_CREATE = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (process.platform === 'win32' ? UV_FS_O_EXLOCK : 0)
+const EXCLUSIVE_CREATE = process.platform === 'win32' ? constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | UV_FS_O_EXLOCK : 'wx'
 
 /** Whether Windows reported temporary interference with an atomic replacement. */
 function isTransientWindowsRenameError(error: unknown): boolean {
