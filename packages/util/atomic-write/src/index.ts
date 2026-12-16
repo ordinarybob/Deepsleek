@@ -12,7 +12,8 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto'
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -21,6 +22,23 @@ const WINDOWS_TRANSIENT_RENAME_ERRORS: ReadonlySet<string> = new Set(['EACCES', 
 const WINDOWS_RENAME_RETRY_INITIAL_MS = 20
 const WINDOWS_RENAME_RETRY_MAX_MS = 200
 const WINDOWS_RENAME_RETRY_LIMIT = 8
+
+/**
+ * libuv's `UV_FS_O_EXLOCK` (uv/win.h; Node does not export it): on Windows
+ * the file opens with no sharing, so until the handle closes no other
+ * process can open it to read or write. Passed on Windows only: elsewhere
+ * libuv hands the flags to open(2) unchanged.
+ */
+const UV_FS_O_EXLOCK = 0x10000000
+
+/**
+ * Exclusive create without sharing for a prepared temp file: a
+ * {@link WriteFileAtomicOptions.prepareTemp} label is in place before anyone
+ * else can hold the file open. Metadata access, which applying a label
+ * needs, is not subject to sharing.
+ */
+/* v8 ignore next -- platform split: each coverage lane takes exactly one side */
+const EXCLUSIVE_CREATE = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (process.platform === 'win32' ? UV_FS_O_EXLOCK : 0)
 
 /** Whether Windows reported temporary interference with an atomic replacement. */
 function isTransientWindowsRenameError(error: unknown): boolean {
@@ -60,6 +78,16 @@ export interface WriteFileAtomicOptions {
    * default — pass `0o700` when the tree holds user-private data.
    */
   dirMode?: number
+  /**
+   * Runs on the still-empty temp file, after its exclusive create and before
+   * any content is written, so security metadata it sets (a Windows
+   * integrity label, for example) guards the content from the first byte and
+   * travels with the file through the rename. On Windows the temp file stays
+   * open without sharing until the content is written, so no other process
+   * can hold it open from before the callback. A throw aborts the write: the
+   * temp file is removed and the target is left untouched.
+   */
+  prepareTemp?: (temp: string) => void | Promise<void>
 }
 
 /**
@@ -87,7 +115,17 @@ export async function writeFileAtomic(filename: string, content: string | Uint8A
   // and parent directory and preserves owner-only permissions on Windows.
   const temp = `${filename}.${randomBytes(6).toString('hex')}.tmp`
   try {
-    await writeFile(temp, content, { mode: options.mode, flag: 'wx' })
+    if (options.prepareTemp === undefined) {
+      await writeFile(temp, content, { mode: options.mode, flag: 'wx' })
+    } else {
+      const handle = await open(temp, EXCLUSIVE_CREATE, options.mode)
+      try {
+        await options.prepareTemp(temp)
+        await handle.writeFile(content)
+      } finally {
+        await handle.close()
+      }
+    }
     await renameAtomicTemp(temp, filename)
   } catch (error) {
     await rm(temp, { force: true })

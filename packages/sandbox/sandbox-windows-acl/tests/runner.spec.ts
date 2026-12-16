@@ -6,7 +6,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +23,18 @@ const runnerEntry = fileURLToPath(new URL('../src/runner.ts', import.meta.url))
 // pwsh invocation's exit status is truth.
 function pwshAvailable(): boolean {
   return spawnSync(resolvePwshPath(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '$true'], { encoding: 'utf8' }).status === 0
+}
+
+/**
+ * Give a temp test file the DACL a second NTFS drive gives new files:
+ * Authenticated Users Modify, nothing inherited. The owner keeps only its
+ * implicit READ_CONTROL and WRITE_DAC, so it lacks WRITE_OWNER and may not
+ * change the file's label; Modify still lets the test delete the file.
+ * @param file - the temp file to restrict.
+ */
+function modifyOnlyAcl(file: string): void {
+  const result = spawnSync('icacls', [file, '/inheritance:r', '/grant:r', '*S-1-5-11:(M)'], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`icacls failed: ${result.stdout}${result.stderr}`)
 }
 
 function runRunner(args: string[], timeoutMs = 30_000) {
@@ -613,6 +625,82 @@ TryOpen 'DIRECTORY' '${child}'
     }
   }, 30_000)
 
+  it('--deny-read: listed files and directory trees are unreadable to the child under BOTH modes, re-labeled after an atomic replace', () => {
+    // WRITE_RESTRICTED leaves reads to the normal access check, so only the
+    // Medium no-read-up label stops the Low child; the user's own process
+    // (this test, Medium) keeps reading. The unlisted secretFile is the control.
+    const deniedRoot = join(scratchRoot, 'deny-read')
+    const deniedFile = join(deniedRoot, '.credentials.yaml')
+    const deniedTree = join(deniedRoot, 'app-secrets')
+    const deniedTreeFile = join(deniedTree, 'tls.key')
+    const missing = join(deniedRoot, 'absent.env')
+    mkdirSync(deniedTree, { recursive: true })
+    writeFileSync(deniedFile, 'credential')
+    writeFileSync(deniedTreeFile, 'key')
+    const readProbe = [
+      'const fs = require("node:fs");',
+      'for (const p of process.argv.slice(1)) {',
+      '  try { fs.readFileSync(p); console.log("READ " + p) } catch (e) { console.log("DENIED " + p + " " + e.code) }',
+      '}',
+    ].join('')
+    for (const mode of ['read-only', 'workspace-write'] as const) {
+      const result = runRunner([
+        '--workspace', writableDir, '--temp', isolatedTemp, '--mode', mode,
+        '--deny-read', deniedFile, '--deny-read', deniedTree, '--deny-read', missing,
+        '--', process.execPath, '-e', readProbe, deniedFile, deniedTreeFile, secretFile,
+      ])
+      expect(result.status, `mode: ${mode}\nstderr: ${result.stderr}`).toBe(0)
+      expect(result.stdout).toContain(`DENIED ${deniedFile} EPERM`)
+      expect(result.stdout).toContain(`DENIED ${deniedTreeFile} EPERM`)
+      expect(result.stdout).toContain(`READ ${secretFile}`)
+    }
+    expect(readFileSync(deniedFile, 'utf8')).toBe('credential')
+    expect(readFileSync(deniedTreeFile, 'utf8')).toBe('key')
+
+    // An atomic writer replaces the file by rename: the new object carries no
+    // label of its own, and the next spawn labels it again.
+    const staged = join(scratchRoot, 'staged-credentials.yaml')
+    writeFileSync(staged, 'rotated')
+    renameSync(staged, deniedFile)
+    const control = runRunner([
+      '--workspace', writableDir, '--temp', isolatedTemp, '--mode', 'read-only',
+      '--', process.execPath, '-e', readProbe, deniedFile,
+    ])
+    expect(control.stdout).toContain(`READ ${deniedFile}`)
+    const relabeled = runRunner([
+      '--workspace', writableDir, '--temp', isolatedTemp, '--mode', 'read-only', '--deny-read', deniedFile,
+      '--', process.execPath, '-e', readProbe, deniedFile,
+    ])
+    expect(relabeled.stdout).toContain(`DENIED ${deniedFile} EPERM`)
+    expect(readFileSync(deniedFile, 'utf8')).toBe('rotated')
+  }, 60_000)
+
+  it('--deny-read: a path the user may not relabel (Modify-only, no WRITE_OWNER) is skipped, and the command still runs', () => {
+    const root = join(scratchRoot, 'deny-read-modify-only')
+    mkdirSync(root)
+    const unlabelable = join(root, '.env')
+    const labelable = join(root, 'tls.key')
+    writeFileSync(unlabelable, 'env')
+    writeFileSync(labelable, 'key')
+    modifyOnlyAcl(unlabelable)
+    const readProbe = [
+      'const fs = require("node:fs");',
+      'for (const p of process.argv.slice(1)) {',
+      '  try { fs.readFileSync(p); console.log("READ " + p) } catch (e) { console.log("DENIED " + p + " " + e.code) }',
+      '}',
+    ].join('')
+    const result = runRunner([
+      '--workspace', writableDir, '--temp', isolatedTemp, '--mode', 'read-only',
+      '--deny-read', unlabelable, '--deny-read', labelable,
+      '--', process.execPath, '-e', readProbe, unlabelable, labelable,
+    ])
+    expect(result.status, `stderr: ${result.stderr}`).toBe(0)
+    expect(result.stderr).not.toContain('windows-acl-run: ')
+    // The unlabelable file stays readable (sandbox-local warns about it); the other entry is still denied.
+    expect(result.stdout).toContain(`READ ${unlabelable}`)
+    expect(result.stdout).toContain(`DENIED ${labelable} EPERM`)
+  }, 30_000)
+
   it('partial boundary: a workspace hard link lets the grant reach an external file object', () => {
     // NTFS ACLs belong to the file object, not one pathname. Propagating the
     // workspace write-SID ACE through an existing hard-link alias therefore
@@ -641,6 +729,17 @@ TryOpen 'DIRECTORY' '${child}'
     expect(result.status).toBe(127)
     expect(result.stderr).toContain('windows-acl-run: ')
   }, 15_000)
+
+  it('runner-side failure: a --deny-read entry equal to or containing the workspace or temp folder never runs the command', () => {
+    for (const [mode, entry] of [['read-only', scratchRoot], ['workspace-write', writableDir], ['read-only', isolatedTemp]] as const) {
+      const result = runRunner([
+        '--workspace', writableDir, '--temp', isolatedTemp, '--mode', mode, '--deny-read', entry,
+        '--', process.execPath, '-e', 'process.exit(99)',
+      ])
+      expect(result.status, `entry: ${entry}\nstderr: ${result.stderr}`).toBe(127)
+      expect(result.stderr).toMatch(/windows-acl-run: readDeniedPaths entry .* equals or contains the (workspace|temp folder)/u)
+    }
+  }, 30_000)
 
   it('runner-side failure: seam-managed SID flags must be paired and match their owning paths', () => {
     const writeSid = workspaceWriteSid(writableDir)

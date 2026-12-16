@@ -14,17 +14,20 @@
  * every later provision O(1) instead of re-propagating the tree per
  * session); the private-temp ACEs are revoked on dispose. The runner
  * receives both SIDs (their presence marks the seam-managed contract) and
- * stops managing DACLs itself. The rung reports partial enforcement because
- * NTFS hard links alias one file object across paths, reads stay unconfined,
- * and a tree another AppContainer tool has ACL'd with a package SID is not
+ * stops managing DACLs itself. Every runner call also names the paths no
+ * confined command may read (`--deny-read`: the Harness home's `.env` plus
+ * `readDeniedPaths`; the credentials document is labeled by its own
+ * provider, `dsh-credentials-local`, at its configured path). The rung reports partial enforcement
+ * because NTFS hard links alias one file object across paths, other reads
+ * stay unconfined, and a tree another AppContainer tool has ACL'd with a package SID is not
  * readable by the Low-integrity child.
  * @module @deepseek-ai/dsh-sandbox-local
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   LAUNCHER_BIN,
@@ -37,7 +40,12 @@ import z from '@deepseek-ai/schemastery'
 import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { AclWriteGrant, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
+import {
+  AclWriteGrant, assertReadDeniedPathsDisjoint, isTempRootInsideWorkspace, denyConfinedReadTree, registerAclDiagnosisSkill,
+  tempWriteSid, workspaceWriteSid,
+} from '@deepseek-ai/dsh-sandbox-windows-acl'
+import type { ReadDenialGaps } from '@deepseek-ai/dsh-sandbox-windows-acl'
+import { expandHomePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
@@ -82,7 +90,27 @@ export interface Config {
   runnerFailureSignatures?: string[]
   /** Positive timeout for each functional probe; zero would mean unbounded to Node. */
   probeTimeoutMs?: number
+  /**
+   * Extra files or directories confined commands must not read; a leading `~`
+   * expands to the OS home. The Harness home's `.env` is always protected in
+   * addition (the credentials document is labeled by `dsh-credentials-local`
+   * itself, at whatever path it is configured with). Enforced by the
+   * windows-acl rung, a directory with its whole tree; the other rungs leave
+   * reads open. An entry equal to or containing the OS home, the Harness
+   * home, the temp folder, or a confined command's workspace is rejected.
+   * Removing an entry does not remove the label it left. A path in a folder
+   * where the user may not change labels (Modify-only access, the default on
+   * a second NTFS drive) is not protected; one warning names it.
+   */
+  readDeniedPaths?: string[]
 }
+
+/**
+ * The Harness home's `.env` layer, resolved like `dsh-app-boot`'s loader
+ * (`resolveDshHome()`). Nothing in the harness writes it, so the runner's
+ * per-spawn relabel is its protection.
+ */
+const HARNESS_ENV_FILE = '.env'
 
 /** Probe whether `bwrap` can create the profile; the provider caches the bounded result. */
 function defaultProbeBwrap(timeoutMs: number): boolean {
@@ -218,6 +246,61 @@ function assertPositiveFinite(name: string, value: number): void {
   }
 }
 
+/** How many unlabeled paths one warning names before it gives only the count of the rest. */
+const UNLABELED_WARNING_NAMES = 5
+
+/**
+ * A read-denied path's identity for the label cache: its file ID and
+ * modification time, so a replaced file or a folder whose entries changed is
+ * labeled and checked again. A folder's time changes only for its own
+ * entries; a file added deeper is still labeled by the runner's own walk.
+ * @param path - the read-denied entry.
+ * @returns the identity string, or `missing`.
+ */
+function readDenialIdentity(path: string): string {
+  const stats = statSync(path, { throwIfNoEntry: false })
+  return stats === undefined ? 'missing' : `${stats.ino}:${stats.mtimeMs}`
+}
+
+/**
+ * Up to {@link UNLABELED_WARNING_NAMES} of `paths`, then the count of the rest.
+ * @param paths - the paths to name (non-empty).
+ * @returns the comma-separated list.
+ */
+function namePaths(paths: readonly string[]): string {
+  const rest = paths.length - UNLABELED_WARNING_NAMES
+  return `${paths.slice(0, UNLABELED_WARNING_NAMES).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`
+}
+
+/**
+ * The warning for what a read denial could not cover, worded per cause: a
+ * path that cannot be labeled is readable; a folder that cannot be listed may
+ * be labeled itself, but the files inside it were not reached, so an
+ * unlabeled one is readable by name.
+ * @param entry - the configured read-denied entry.
+ * @param gaps - the newly found paths left unlabeled and folders left unlisted (at least one).
+ * @returns the log line.
+ */
+function readDenialGapWarning(entry: string, gaps: ReadDenialGaps): string {
+  const { unlabeled, unlisted } = gaps
+  if (unlisted.length === 0 && unlabeled.length === 1 && unlabeled[0] === entry) {
+    return `sandbox-local: ${entry} cannot be labeled (access denied); sandboxed commands can read it`
+  }
+  if (unlabeled.length === 0 && unlisted.length === 1 && unlisted[0] === entry) {
+    return `sandbox-local: ${entry} is labeled but cannot be listed (access denied); files inside it may be unlabeled, ` +
+      'and sandboxed commands can read those by name'
+  }
+  const parts = [
+    ...unlabeled.length > 0
+      ? [`${unlabeled.length} path(s) cannot be labeled (access denied) and sandboxed commands can read them: ${namePaths(unlabeled)}`]
+      : [],
+    ...unlisted.length > 0
+      ? [`${unlisted.length} folder(s) cannot be listed (access denied), so files inside them may be unlabeled and readable by name: ${namePaths(unlisted)}`]
+      : [],
+  ]
+  return `sandbox-local: in ${entry}, ${parts.join('; ')}; the rest stays protected`
+}
+
 /**
  * The denial dialect each runner's kernel speaks — the case-insensitive stderr substrings a
  * denied file effect produces under it, carried on every wrap (the seam's
@@ -274,6 +357,7 @@ export class LocalSandboxProvider extends SandboxProvider {
     runnerCommand: z.array(z.string()).default([]),
     runnerFailureSignatures: z.array(z.string()).default([]),
     probeTimeoutMs: z.natural().default(5_000),
+    readDeniedPaths: z.array(z.string()).default([]),
   })
 
   /** Test hook (mirrors the bash executors' `internals`). */
@@ -282,6 +366,16 @@ export class LocalSandboxProvider extends SandboxProvider {
   private readonly runnerCommand: string[] | undefined
   private readonly configuredRunnerFailureSignatures: string[]
   private readonly probeTimeoutMs: number
+  /** Absolute paths the windows-acl runner makes unreadable to every confined command. */
+  private readonly readDeniedPaths: string[]
+  /**
+   * Each read-denied path's identity (file ID and modification time, or
+   * missing) when this provider last labeled it; it is labeled again only
+   * when that changes. The runner itself still labels every tree per spawn.
+   */
+  private readonly checkedReadDenials = new Map<string, string>()
+  /** Gaps already reported, as `label:<path>` or `list:<folder>`; each is warned about once. */
+  private readonly reportedReadDenialGaps = new Set<string>()
   /** Cached chain verdict; undefined until the first confined wrap needs it. */
   private selectedRunner: SelectedRunner | 'unavailable' | undefined
   /**
@@ -314,6 +408,14 @@ export class LocalSandboxProvider extends SandboxProvider {
     this.configuredRunnerFailureSignatures = runnerFailureSignatures
     this.probeTimeoutMs = config.probeTimeoutMs as number
     assertPositiveFinite('probeTimeoutMs', this.probeTimeoutMs)
+    const harnessHome = resolveDshHome()
+    const configured = (config.readDeniedPaths as string[]).map(path => resolve(expandHomePath(path)))
+    assertReadDeniedPathsDisjoint(configured, [
+      { name: 'home folder', path: homedir() },
+      { name: 'temp folder', path: tmpdir() },
+      { name: 'Harness home', path: harnessHome },
+    ])
+    this.readDeniedPaths = [join(harnessHome, HARNESS_ENV_FILE), ...configured]
     // An operator-supplied runner does not use the ACL backend. The registry
     // remains optional and may be mounted after this provider.
     /* v8 ignore next 3 -- Windows-only registration; the Linux coverage lane cannot take this branch */
@@ -411,6 +513,9 @@ export class LocalSandboxProvider extends SandboxProvider {
    * @returns the runner invocation.
    */
   private windowsAclRunnerArgv(policy: SandboxPolicy): string[] {
+    assertReadDeniedPathsDisjoint(this.readDeniedPaths, [{ name: 'workspace', path: policy.workspaceRoot }])
+    this.reportUnlabeledReadDenials()
+    const denyRead = this.readDeniedPaths.flatMap(path => ['--deny-read', path])
     const sessionId = policy.sessionId
     if (sessionId === undefined || policy.mode === 'read-only') {
       return [
@@ -418,6 +523,7 @@ export class LocalSandboxProvider extends SandboxProvider {
         '--workspace', policy.workspaceRoot,
         '--temp', tmpdir(),
         '--mode', policy.mode,
+        ...denyRead,
       ]
     }
     const temp = this.materializeAclGrant(sessionId, policy.workspaceRoot)
@@ -428,7 +534,42 @@ export class LocalSandboxProvider extends SandboxProvider {
       '--mode', policy.mode,
       '--write-sid', workspaceWriteSid(policy.workspaceRoot),
       '--temp-write-sid', temp.writeSid,
+      ...denyRead,
     ]
+  }
+
+  /**
+   * Label each read-denied path here, the way the runner does, to learn which
+   * paths the user may not relabel (access denied: no `WRITE_OWNER`, as under
+   * Modify-only access, the default on a second NTFS drive) and which folders
+   * the user may not list. The runner skips exactly those, so confined
+   * commands can read the unlabeled paths and, by name, any unlabeled file in
+   * an unlisted folder; one warning names each kind, and each is reported once
+   * per provider. A path is labeled here once, and again only when its file
+   * ID or modification time changes; the runner still labels the whole tree
+   * before every spawn, so a file added later is protected either way. Every
+   * other labeling failure throws, failing the wrap closed (and is retried by
+   * the next wrap).
+   */
+  private reportUnlabeledReadDenials(): void {
+    for (const path of this.readDeniedPaths) {
+      const identity = readDenialIdentity(path)
+      if (this.checkedReadDenials.get(path) === identity) continue
+      // Nothing to label yet: the runner labels it once it exists.
+      if (identity === 'missing') {
+        this.checkedReadDenials.set(path, identity)
+        continue
+      }
+      const found = denyConfinedReadTree(path)
+      this.checkedReadDenials.set(path, identity)
+      // Keyed by cause: a folder reported as unlabelable is still reported once it is also found unlisted.
+      const fresh = (cause: string, paths: readonly string[]): string[] => paths.filter(gap => !this.reportedReadDenialGaps.has(`${cause}:${gap}`))
+      const gaps: ReadDenialGaps = { unlabeled: fresh('label', found.unlabeled), unlisted: fresh('list', found.unlisted) }
+      if (gaps.unlabeled.length === 0 && gaps.unlisted.length === 0) continue
+      for (const gap of gaps.unlabeled) this.reportedReadDenialGaps.add(`label:${gap}`)
+      for (const gap of gaps.unlisted) this.reportedReadDenialGaps.add(`list:${gap}`)
+      this.ctx.logger.warn(readDenialGapWarning(path, gaps))
+    }
   }
 
   /**

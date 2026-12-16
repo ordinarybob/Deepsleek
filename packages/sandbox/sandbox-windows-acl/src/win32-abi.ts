@@ -53,12 +53,27 @@ export const SYSTEM_MANDATORY_LABEL_ACE_TYPE = 0x11
  * the path the write-restricted pass-2 intersection does not reach.
  */
 export const SYSTEM_MANDATORY_LABEL_NO_WRITE_UP = 0x00000001
+/** Mandatory policy denying read-class access to lower-integrity callers. */
+export const SYSTEM_MANDATORY_LABEL_NO_READ_UP = 0x00000002
+/**
+ * Mandatory policy denying execute-class access to lower-integrity callers.
+ * A read denial needs it too: a file opened for FILE_EXECUTE alone can be
+ * mapped as an execute-only section, and the mapped pages read back.
+ */
+export const SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP = 0x00000004
+/** The read-deny label's policy: a lower-integrity caller can neither read, write nor execute the object. */
+export const READ_DENY_LABEL_POLICY = SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP
+  | SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP
 /** TOKEN_INFORMATION_CLASS value for the token's integrity level. */
 export const TokenIntegrityLevel = 25
 /** Group attribute marking the integrity SID of a TOKEN_MANDATORY_LABEL. */
 export const SE_GROUP_INTEGRITY = 0x00000020
 /** WELL_KNOWN_SID_TYPE value for the Low mandatory level (S-1-16-4096). */
 export const WinLowLabelSid = 66
+/** WELL_KNOWN_SID_TYPE value for the Medium mandatory level (S-1-16-8192). */
+export const WinMediumLabelSid = 67
+/** GetVolumeInformationW flag: the volume stores and enforces security descriptors (NTFS, ReFS). */
+export const FILE_PERSISTENT_ACLS = 0x00000008
 /** x64 TOKEN_MANDATORY_LABEL byte size (the SID is referenced, not embedded). */
 export const TOKEN_MANDATORY_LABEL_SIZE = 16
 /** x64 ACL header byte size (AclRevision, Sbz1, AclSize, AceCount, Sbz2). */
@@ -91,6 +106,8 @@ export const CONTAINER_INHERIT_ACE = 0x2
 export const MAX_PATH = 260
 /** Successful Win32 status code. */
 export const ERROR_SUCCESS = 0
+/** Win32 error for a denied access right, e.g. a label change without `WRITE_OWNER`. */
+export const ERROR_ACCESS_DENIED = 5
 /** Win32 error reported when an immediate byte-range lock cannot be obtained. */
 export const ERROR_LOCK_VIOLATION = 33
 /** Generic read access bit. */

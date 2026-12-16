@@ -5,10 +5,10 @@
  * is mocked; native access checks live in sandbox-windows-acl's runner suite.
  */
 
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -24,9 +24,18 @@ const mockState = vi.hoisted(() => ({
   createTempFailure: undefined as Error | undefined,
   createWorkspaceFailure: undefined as Error | undefined,
   disposeFailure: undefined as Error | undefined,
+  /** Per-path failures the in-process read-denial label raises; absent paths label fine. */
+  labelFailures: new Map<string, Error>(),
+  /** Per-path paths the in-process read-denial label reports it may not relabel. */
+  unlabelable: new Map<string, string[]>(),
+  /** Per-path folders the in-process read-denial label reports it may not list. */
+  unlisted: new Map<string, string[]>(),
+  labeled: [] as string[],
 }))
 
-vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', () => {
+vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', async (importOriginal) => {
+  // The pure path check stays real; the Win32 grant surface is mocked.
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-sandbox-windows-acl')>()
   class MockAclWriteGrant {
     readonly writeSid: string
     readonly added: Array<{ path: string; standing: boolean }> = []
@@ -60,6 +69,13 @@ vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', () => {
       const temp = realpathSync.native(tempRoot)
       return temp === workspace || temp.startsWith(`${workspace}${process.platform === 'win32' ? '\\' : '/'}`)
     },
+    assertReadDeniedPathsDisjoint: actual.assertReadDeniedPathsDisjoint,
+    denyConfinedReadTree: (path: string) => {
+      mockState.labeled.push(path)
+      const failure = mockState.labelFailures.get(path)
+      if (failure !== undefined) throw failure
+      return { unlabeled: mockState.unlabelable.get(path) ?? [], unlisted: mockState.unlisted.get(path) ?? [] }
+    },
     workspaceWriteSid: () => 'S-1-4-42-42',
     tempWriteSid: (path: string) => `TEMP:${path}`,
   }
@@ -67,9 +83,13 @@ vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', () => {
 
 const WORKSPACE_SID = 'S-1-4-42-42'
 
-async function setup() {
+/** The Harness home the provider resolves (through `DSH_HOME`) and the `.env` read denial it always passes. */
+const HARNESS_HOME = resolve(tmpdir(), 'dsh-acl-grants-home')
+const HARNESS_DENY_READ = ['--deny-read', join(HARNESS_HOME, '.env')]
+
+async function setup(config: { readDeniedPaths?: string[] } = {}) {
   const ctx = new Context()
-  const fiber = await ctx.plugin(LocalSandboxProvider, {})
+  const fiber = await ctx.plugin(LocalSandboxProvider, config)
   const sandbox = ctx.sandbox as LocalSandboxProvider
   sandbox.internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
   return { ctx, sandbox, fiber }
@@ -88,12 +108,21 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
   const scratch: string[] = []
 
   beforeEach(() => {
+    vi.stubEnv('DSH_HOME', HARNESS_HOME)
     mockState.grants = []
     mockState.addFailure = undefined
     mockState.addFailureStanding = undefined
     mockState.createTempFailure = undefined
     mockState.createWorkspaceFailure = undefined
     mockState.disposeFailure = undefined
+    mockState.labelFailures = new Map()
+    mockState.unlabelable = new Map()
+    mockState.unlisted = new Map()
+    mockState.labeled = []
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   const cleanup = () => {
@@ -139,6 +168,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
         '--mode', 'workspace-write',
         '--write-sid', WORKSPACE_SID,
         '--temp-write-sid', tempSid,
+        ...HARNESS_DENY_READ,
         '--',
         'pwsh', '/Command', 'x',
       ])
@@ -177,6 +207,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
         '--workspace', ws,
         '--temp', tmpdir(),
         '--mode', 'read-only',
+        ...HARNESS_DENY_READ,
         '--',
         'true',
       ])
@@ -387,6 +418,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
         '--workspace', '/ws',
         '--temp', tmpdir(),
         '--mode', 'workspace-write',
+        ...HARNESS_DENY_READ,
         '--',
         'pwsh', '/Command', 'x',
       ])
@@ -395,6 +427,112 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
     } finally {
       cleanup()
     }
+  })
+
+  it('every runner call denies reads of the Harness home secrets plus the configured readDeniedPaths (~ expands to the OS home)', async () => {
+    const extra = resolve(tmpdir(), 'dsh-acl-grants-extra', 'token')
+    const { sandbox, fiber } = await setup({ readDeniedPaths: ['~/.app-secrets', extra] })
+    try {
+      const ws = workspaceRoot()
+      scratch.push(ws)
+      const expected = [...HARNESS_DENY_READ, '--deny-read', join(homedir(), '.app-secrets'), '--deny-read', extra, '--']
+      for (const policy of [
+        { mode: 'read-only', workspaceRoot: ws },
+        { mode: 'workspace-write', workspaceRoot: ws },
+        { mode: 'workspace-write', workspaceRoot: ws, sessionId: brandString<SessionId>('deny-read') },
+      ] satisfies SandboxPolicy[]) {
+        const { argv } = await sandbox.confine(['true'], policy)
+        expect(argv.slice(argv.indexOf('--deny-read'), -1), policy.mode).toEqual(expected)
+      }
+    } finally { await fiber.dispose(); cleanup() }
+  })
+
+  it('the Host names exactly the read-denied files it cannot label, once; labels each path again only when it changes; any other failure fails the wrap', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-acl-grants-denied-'))
+    scratch.push(root)
+    const single = join(root, 'second-drive.token')
+    const tree = join(root, 'keys')
+    const absent = join(root, 'absent.token')
+    writeFileSync(single, 'secret')
+    mkdirSync(tree)
+    const treeFiles = Array.from({ length: 7 }, (_, index) => join(tree, `moved-in-${index}.key`))
+    for (const file of treeFiles) writeFileSync(file, 'secret')
+    const { ctx, sandbox, fiber } = await setup({ readDeniedPaths: [single, tree, absent] })
+    try {
+      const ws = workspaceRoot()
+      scratch.push(ws)
+      // What the label walk reports without WRITE_OWNER (Modify-only access on a second drive).
+      mockState.unlabelable.set(single, [single])
+      mockState.unlabelable.set(tree, treeFiles)
+      const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+      for (let call = 0; call < 3; call++) {
+        const { argv } = await sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: ws })
+        // The runner still gets every entry and labels each tree itself on every spawn.
+        for (const path of [single, tree, absent]) expect(argv).toContain(path)
+      }
+      // Labeled once each in the Host; the missing .env and the missing entry are left to the runner.
+      expect(mockState.labeled).toEqual([single, tree])
+      expect(warn.mock.calls).toEqual([
+        [`sandbox-local: ${single} cannot be labeled (access denied); sandboxed commands can read it`],
+        [`sandbox-local: in ${tree}, 7 path(s) cannot be labeled (access denied) and sandboxed commands can read them: ` +
+          `${treeFiles.slice(0, 5).join(', ')} and 2 more; the rest stays protected`],
+      ])
+
+      // A changed folder is labeled again; files already reported are not warned about twice, new ones are.
+      const added = join(tree, 'added.key')
+      writeFileSync(added, 'secret')
+      // The label cache keys on directory mtime. These writes can share a Windows clock tick.
+      const changedAt = Math.floor(Date.now() / 1_000) - 60
+      utimesSync(tree, changedAt, changedAt)
+      mockState.unlabelable.set(tree, [...treeFiles, added])
+      await sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: ws })
+      expect(mockState.labeled).toEqual([single, tree, tree])
+      expect(warn.mock.calls.slice(2)).toEqual([[`sandbox-local: in ${tree}, 1 path(s) cannot be labeled (access denied) and sandboxed commands can read them: ${added}; the rest stays protected`]])
+      // A folder found unlisted later gets its own warning, worded as a listing gap; known unlabeled files are not repeated.
+      writeFileSync(join(tree, 'second.key'), 'secret')
+      utimesSync(tree, changedAt + 10, changedAt + 10)
+      mockState.unlisted.set(tree, [tree])
+      await sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: ws })
+      expect(warn.mock.calls.slice(3)).toEqual([[`sandbox-local: ${tree} is labeled but cannot be listed (access denied); files inside it may be unlabeled, and sandboxed commands can read those by name`]])
+      // A path created later is labeled once it exists.
+      writeFileSync(absent, 'secret')
+      await sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: ws })
+      expect(mockState.labeled).toEqual([single, tree, tree, tree, absent])
+    } finally { await fiber.dispose(); cleanup() }
+
+    const brokenRoot = mkdtempSync(join(tmpdir(), 'dsh-acl-grants-broken-'))
+    scratch.push(brokenRoot)
+    const broken = join(brokenRoot, 'broken.token')
+    writeFileSync(broken, 'secret')
+    const other = await setup({ readDeniedPaths: [broken] })
+    try {
+      const ws = workspaceRoot()
+      scratch.push(ws)
+      mockState.labelFailures.set(broken, Object.assign(new Error('SetNamedSecurityInfoW failed (Win32 1307)'), { win32Code: 1307 }))
+      // A failure is not cached: the next wrap tries again and fails closed again.
+      for (let call = 0; call < 2; call++) {
+        await expect(other.sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: ws })).rejects.toThrow('Win32 1307')
+      }
+      expect(mockState.labeled.filter(path => path === broken)).toHaveLength(2)
+    } finally { await other.fiber.dispose(); cleanup() }
+  })
+
+  it('distinguishes an unlisted subfolder from an unlabeled file under the same entry', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-acl-grants-unlisted-'))
+    const ws = workspaceRoot()
+    scratch.push(root, ws)
+    const hidden = join(root, 'nested')
+    mkdirSync(hidden)
+    const { ctx, sandbox, fiber } = await setup({ readDeniedPaths: [root] })
+    try {
+      mockState.unlisted.set(root, [hidden])
+      const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+      await sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: ws })
+      expect(warn.mock.calls).toEqual([
+        ['sandbox-local: in ' + root + ', 1 folder(s) cannot be listed (access denied), ' +
+          'so files inside them may be unlabeled and readable by name: ' + hidden + '; the rest stays protected'],
+      ])
+    } finally { await fiber.dispose(); cleanup() }
   })
 
   it('provider teardown reports grant and directory cleanup failures without aborting teardown', async () => {

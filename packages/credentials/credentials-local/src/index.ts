@@ -32,6 +32,15 @@
  * as the user's environment layer; a store that doubled as the environment
  * layer would shadow non-secret entries behind its precedence, making them
  * silently unreachable.
+ *
+ * On Windows the document is also unreadable to DSH's confined commands: it
+ * carries `dsh-sandbox-windows-acl`'s Medium no-read-up label, which the
+ * sandbox's Low-integrity child cannot pass. Every replacement is labeled
+ * while still empty, before its content is written (`writeFileAtomic`'s
+ * `prepareTemp`), and keeps the label through the rename, so neither a
+ * rewrite nor a first create is ever readable to a child that is already
+ * running; the existing file is relabeled at boot and on every reload, which
+ * covers a hand edit from the next watcher event on.
  * @module @deepseek-ai/dsh-credentials-local
  */
 
@@ -92,6 +101,34 @@ export function resolveSpec(config: Config): ResolvedSpec {
     debounceMs: config.debounceMs ?? 100,
   }
 }
+
+/**
+ * The labeler that keeps the credentials document unreadable to confined
+ * commands. Windows only: elsewhere no confined child runs below the user's
+ * integrity level, and the sandboxes there do not read-confine. A Windows
+ * volume that keeps no security descriptors (FAT32, exFAT, a share without
+ * ACLs) cannot store the label, so there the provider warns once and works
+ * unlabeled, as it did before labels; on a volume that keeps them every
+ * labeling failure stays fatal.
+ * @param filename - the document path, whose volume decides.
+ * @param warn - reports the unlabeled volume once.
+ * @returns the labeling function (a no-op off Windows or on such a volume).
+ */
+async function confinedReadDenial(filename: string, warn: (message: string) => void): Promise<(path: string) => void> {
+  /* v8 ignore start -- platform split: each coverage lane takes exactly one side */
+  if (process.platform !== 'win32') return () => {}
+  const { denyConfinedRead, volumeKeepsLabels } = await import('@deepseek-ai/dsh-sandbox-windows-acl')
+  if (!volumeKeepsLabels(filename)) {
+    warn(`credentials-local: ${filename} is on a volume that stores no security descriptors (FAT, exFAT or a share without ACLs); `
+      + 'sandboxed commands are not kept from reading it')
+    return () => {}
+  }
+  return (path) => { denyConfinedRead(path) }
+  /* v8 ignore stop */
+}
+
+/** Win32 `ERROR_ACCESS_DENIED`. */
+const ACCESS_DENIED = 5
 
 /** Permission bits outside the owner; a credentials document must have none of them. */
 const GROUP_OTHER_BITS = 0o077
@@ -555,6 +592,32 @@ export class LocalCredentialProvider extends CredentialProvider {
   private operations: Promise<void> = Promise.resolve()
   /** Set at dispose: refuse new writes and let in-flight work no-op. */
   private closed = false
+  /** Labels the document (and each replacement) unreadable to confined commands; set at init, before the first load or write. */
+  private denyConfinedRead!: (path: string) => void
+
+  /** Whether the access-denied labeling warning was already logged. */
+  private labelDeniedWarned = false
+
+  /**
+   * Label `path` (the document before a read, or a write's empty temp file
+   * before its content lands). A user who may not change the label (no
+   * `WRITE_OWNER`: Modify-only access, the default on a second NTFS drive, or
+   * an admin-provided read-only file) still reads and writes the document,
+   * unlabeled, with one warning that confined commands can read it; the code
+   * before labels worked the same way. Every other failure stays fatal.
+   * @param path - the document or a temp file beside it.
+   */
+  private labelOrWarn(path: string): void {
+    try {
+      this.denyConfinedRead(path)
+    } catch (error) {
+      if (!(error instanceof Error && 'win32Code' in error && error.win32Code === ACCESS_DENIED)) throw error
+      if (this.labelDeniedWarned) return
+      this.labelDeniedWarned = true
+      this.ctx.logger.warn(`credentials-local: ${this.spec.filename} cannot be labeled (access denied); `
+        + 'sandboxed commands are not kept from reading it')
+    }
+  }
 
   /** Opaque read of {@link closed}: control flow cannot narrow it across awaits. */
   private isClosed(): boolean {
@@ -591,6 +654,7 @@ export class LocalCredentialProvider extends CredentialProvider {
       this.closed = true
       await this.operations
     }
+    this.denyConfinedRead = await confinedReadDenial(this.spec.filename, (message) => { this.ctx.logger.warn(message) })
     await this.loadInitial()
     if (!this.spec.watch) return
     const watcher = chokidarWatch(await canonicalizeWatchPath(this.spec.filename), {
@@ -714,7 +778,7 @@ export class LocalCredentialProvider extends CredentialProvider {
         else assertStorableApiKey(key, next)
         const nextText = renderRecord(this.text, key, next)
         // 0600: a document holding secrets is never world-readable.
-        await writeFileAtomic(this.spec.filename, nextText, { mode: 0o600, dirMode: 0o700 })
+        await this.writeDocument(nextText)
         this.text = nextText
         this.records.set(key, next)
         // After the commit, on the same terms as a reference write.
@@ -735,12 +799,21 @@ export class LocalCredentialProvider extends CredentialProvider {
         await this.reconcileFromDisk()
         if (!this.records.has(key)) return
         const nextText = renderRecord(this.text, key, undefined)
-        await writeFileAtomic(this.spec.filename, nextText, { mode: 0o600, dirMode: 0o700 })
+        await this.writeDocument(nextText)
         this.text = nextText
         this.records.delete(key)
         this.notifyRecordUpdated(key)
       }, { waitMs: DOCUMENT_LOCK_WAIT_MS })
     })
+  }
+
+  /**
+   * Atomically replace the document: 0600, because a document holding
+   * secrets is never world-readable, and labeled unreadable to confined
+   * commands before any content lands.
+   */
+  private async writeDocument(text: string): Promise<void> {
+    await writeFileAtomic(this.spec.filename, text, { mode: 0o600, dirMode: 0o700, prepareTemp: (temp) => { this.labelOrWarn(temp) } })
   }
 
   /** Queue one exclusive document operation behind every earlier one. */
@@ -778,7 +851,7 @@ export class LocalCredentialProvider extends CredentialProvider {
         if (value === undefined && existing === undefined) return
         const nextText = renderRef(this.text, ref, value)
         // 0600: a document holding secrets is never world-readable.
-        await writeFileAtomic(this.spec.filename, nextText, { mode: 0o600, dirMode: 0o700 })
+        await this.writeDocument(nextText)
         this.text = nextText
         if (value === undefined) this.values.delete(ref)
         else this.values.set(ref, value)
@@ -799,6 +872,7 @@ export class LocalCredentialProvider extends CredentialProvider {
    */
   private async loadInitial(): Promise<void> {
     await assertOwnerOnly(this.spec.filename)
+    this.labelOrWarn(this.spec.filename)
     let text: string
     try {
       text = await readFile(this.spec.filename, 'utf8')
@@ -835,7 +909,7 @@ export class LocalCredentialProvider extends CredentialProvider {
          decision itself is the recognizer's covered versioned-document decline. */
       if (migrated === undefined) return current
       // 0600: a document holding secrets is never world-readable.
-      await writeFileAtomic(this.spec.filename, migrated, { mode: 0o600, dirMode: 0o700 })
+      await this.writeDocument(migrated)
       this.ctx.logger.info(
         'credentials-local: migrated %s to the version %d layout; values are unchanged',
         this.spec.filename,
@@ -870,8 +944,10 @@ export class LocalCredentialProvider extends CredentialProvider {
    */
   private async reconcileFromDisk(): Promise<void> {
     // Re-checked on every reload and before every write: an external editor or
-    // a restored backup can loosen the mode after boot.
+    // a restored backup can loosen the mode after boot. Likewise the label: an
+    // editor's save replaces the file without it.
     await assertOwnerOnly(this.spec.filename)
+    this.labelOrWarn(this.spec.filename)
     let text: string | undefined
     try {
       text = await readFile(this.spec.filename, 'utf8')

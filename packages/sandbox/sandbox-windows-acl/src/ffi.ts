@@ -82,6 +82,17 @@ export interface Win32Bindings extends Win32ProcessBindings {
     descriptor: NativePtr,
   ): number
   getTempPathW(length: number, buffer: Buffer): number
+  getVolumePathNameW(fileName: string, volumePathName: Buffer, length: number): number
+  getVolumeInformationW(
+    rootPathName: string,
+    volumeName: null,
+    volumeNameSize: number,
+    serialNumber: null,
+    maximumComponentLength: null,
+    fileSystemFlags: Buffer,
+    fileSystemName: null,
+    fileSystemNameSize: number,
+  ): number
   setEnvironmentVariableW(name: string, value: string): number
   setConsoleCtrlHandler(handler: null, add: number): number
   createFileW(
@@ -263,6 +274,10 @@ function bindings(): Win32Bindings {
       'str16', 'int', 'uint32', PPVOID, PPVOID, PPVOID, PPVOID, PPVOID,
     ]),
     getTempPathW: bind(kernel32, 'GetTempPathW', 'uint32', ['uint32', PVOID]),
+    getVolumePathNameW: bind(kernel32, 'GetVolumePathNameW', 'int', ['str16', PVOID, 'uint32']),
+    getVolumeInformationW: bind(kernel32, 'GetVolumeInformationW', 'int', [
+      'str16', PVOID, 'uint32', PVOID, PVOID, PVOID, PVOID, 'uint32',
+    ]),
     setEnvironmentVariableW: bind(kernel32, 'SetEnvironmentVariableW', 'int', ['str16', 'str16']),
     setConsoleCtrlHandler: bind(kernel32, 'SetConsoleCtrlHandler', 'int', [PVOID, 'int']),
     createFileW: bind(kernel32, 'CreateFileW', PVOID, [
