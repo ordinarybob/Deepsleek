@@ -129,7 +129,12 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
   }
 }
 
-/** The page owns its conventional route name and any replacement it allocated for that route. */
+/**
+ * Check whether a credential uses a name managed by the Models page.
+ * @param provider - Provider route that owns the credential.
+ * @param ref - Credential reference stored on the profile.
+ * @returns Whether the name is conventional for this route or a replacement allocated for it.
+ */
 export function managedCredential(provider: string, ref: string): boolean {
   const derived = deriveKeyRef(provider)
   const prefix = `DSH_${derived}_`

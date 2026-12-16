@@ -174,6 +174,8 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       'credentials/describe': structuredClone(fixture.credentialsDescribe),
       'models/catalog': structuredClone(fixture.modelCatalog),
       'agentPresets/list': structuredClone(fixture.agentPresets),
+      // The captured Sessions have neither a logged preset nor a composed override.
+      'agentPresets/composed': ok(null),
       'commands/list': structuredClone(fixture.commands),
       'settings/openSettingsDocument': ok({ opened: true }),
       'terminal/list': ok([]),

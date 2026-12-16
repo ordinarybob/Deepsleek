@@ -615,7 +615,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                 { entryKey: row.adapterNs },
               )}
               {open
-                ? renderProviderEditor({
+                && renderProviderEditor({
                   target,
                   row,
                   reservedRefs,
@@ -631,8 +631,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   hideTitle: true,
                   readOnly: !state.writable,
                   onClose: (changed) => { closeEditor(changed, target) },
-                })
-                : null}
+                })}
             </li>
           )
         })}

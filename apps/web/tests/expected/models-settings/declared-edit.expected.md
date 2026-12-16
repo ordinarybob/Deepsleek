@@ -81,7 +81,7 @@
           - text: Acme Gateway
         - text: API 地址
         - textbox "API 地址":
-          - /placeholder: https://gateway.acme.example/v1
+          - /placeholder: 没有默认地址
           - text: https://gateway.acme.example/v1
         - text: API 协议
         - combobox "API 协议":
