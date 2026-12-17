@@ -4,6 +4,7 @@ import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
@@ -382,6 +383,22 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
+  it('keeps dictionary requests local for the first session and later browser partitions', async () => {
+    const resourcesPath = join(harness.app.getPath('userData'), 'App resources')
+    vi.stubGlobal('process', { ...process, resourcesPath })
+    const initial = { setSpellCheckerDictionaryDownloadURL: vi.fn() }
+    const guest = { setSpellCheckerDictionaryDownloadURL: vi.fn() }
+    vi.spyOn(harness.app, 'whenReady').mockImplementationOnce(async () => {
+      harness.app.emit('session-created', initial)
+    })
+    await readyForNavigation()
+    harness.app.emit('session-created', guest)
+
+    const expected = pathToFileURL(join(resourcesPath, 'dictionaries')).href + '/'
+    expect(initial.setSpellCheckerDictionaryDownloadURL).toHaveBeenCalledExactlyOnceWith(expected)
+    expect(guest.setSpellCheckerDictionaryDownloadURL).toHaveBeenCalledExactlyOnceWith(expected)
+  })
+
   it('starts the packaged Linux Host with Electron Node mode and the archived dsh directory', async () => {
     vi.stubGlobal('process', { ...process, platform: 'linux' })
     harness.app.isPackaged = true

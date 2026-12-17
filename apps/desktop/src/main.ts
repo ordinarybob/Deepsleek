@@ -3,8 +3,8 @@
 import { installFileActions } from './file-actions.ts'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -71,6 +71,12 @@ const rendererConsole = new RendererConsoleTail()
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
 app.setAppLogsPath()
+
+// Electron starts looking for dictionaries before the first window opens.
+// Keep installed dictionaries and language choices, and allow only local fallback files.
+app.on('session-created', (created) => {
+  created.setSpellCheckerDictionaryDownloadURL(pathToFileURL(join(process.resourcesPath, 'dictionaries') + sep).href)
+})
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
   return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
