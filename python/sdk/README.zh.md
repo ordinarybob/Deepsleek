@@ -4,6 +4,8 @@
 
 用于通过 stdio 上按行分隔的 JSON-RPC 驱动 Deepsleek 的 Python 子进程 SDK。Deepsleek 不发布 PyPI 包：请在仓库源码中为当前平台构建运行时，再安装 `deepseek-harness-sdk` 及与之匹配的 `deepseek-harness-runtime-bin`。其他目标平台与 wheel 构建见 [Python 贡献者工作流](../development.zh.md)。
 
+在 Linux 上从源码构建需要 C/C++ 工具链、执行构建的 Node.js 所附的开发头文件，以及 `musl-gcc`（在 Debian 和 Ubuntu 上由 `musl-tools` 提供）。
+
 ```sh
 git clone https://github.com/ordinarybob/Deepsleek.git
 cd Deepsleek

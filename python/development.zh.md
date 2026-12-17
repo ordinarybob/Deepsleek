@@ -6,6 +6,8 @@
 
 ## 构建运行时产物
 
+在 Linux 上，请安装 C/C++ 工具链、执行构建的 Node.js 所附的开发头文件，以及 `musl-gcc`（在 Debian 和 Ubuntu 上由 `musl-tools` 提供）。SDK 构建脚本会编译完整的[原生系统包](../native/system/README.zh.md)，包括静态链接的 Landlock 启动器。
+
 各平台可执行文件是构建产物，不检入 git。请在仓库根目录运行构建：
 
 ```sh
@@ -13,7 +15,9 @@ pnpm install
 pnpm exec tsx scripts/build-exe-for-python-sdk.ts
 ```
 
-所需 `lib/` 产物已存在时使用 `--skip-build`；如需选择平台，请使用 `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64`。每个目标都应在其原生架构上构建。产物写入 `dist-exe/`，脚本会将所选载体同步到 `python/sdk-runtime/`。Windows 会生成 `.exe` 与 `-rg.exe`；macOS 构建还会同步 `node-pty` 所需的配套 spawn 辅助程序。
+使用 `--skip-build` 可复用已有的 `lib/` 文件。在 Linux 上，SDK 构建脚本仍会在部署前准备原生资源。仓库根目录的 `pnpm run build:native-system` 只构建当前主机的扩展。构建 SDK 无需单独执行原生构建步骤。
+
+如需选择平台，请使用 `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64`。每个目标都应在其原生架构上构建。产物写入 `dist-exe/`，脚本会将所选载体同步到 `python/sdk-runtime/`。Windows 会生成 `.exe` 与 `-rg.exe`。macOS 构建还会同步 `node-pty` 所需的配套 spawn 辅助程序。
 
 通过 `--serial-build` 让工作区构建每次只执行一项检查或编译任务。CI 在 Linux 的完整构建中使用此选项来控制内存峰值。
 

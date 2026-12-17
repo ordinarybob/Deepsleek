@@ -9,7 +9,8 @@ Build the Deepsleek Python SDK and matching runtime from source, run the standal
 - Python 3.10 or newer
 - Git
 - Node.js 24.22.3 or a later 24.x release, or Node.js 26.13.1 or newer, and pnpm 11.28.5 for the build
-- Linux x64, Linux arm64, macOS 14 or newer on arm64, or Windows x64
+- Linux with glibc 2.28 or newer on x64 or arm64, macOS 14 or newer on x64 or arm64, or Windows x64
+- For Linux source builds, a C/C++ toolchain, the development headers for the Node.js installation running the build and `musl-gcc` (provided by `musl-tools` on Debian and Ubuntu)
 - An Anthropic Messages-compatible endpoint that serves your chosen model and a key for that endpoint
 - An isolated workspace and an isolated Harness home
 

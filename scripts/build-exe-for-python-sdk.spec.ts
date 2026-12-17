@@ -48,6 +48,26 @@ describe('Python runtime executable builder CLI', () => {
     expect(commands[2]).toContain(' --filter dsh-python-runtime-closure deploy ')
   })
 
+  it.skipIf(process.platform !== 'linux').each(['--serial-build', '--build-artifacts', '--skip-build'])(
+    'builds the Linux native payload before deploying with %s',
+    (flag) => {
+      const result = run(
+        { npm_execpath: 'C:\\tools\\pnpm.cjs' },
+        '--dry-run',
+        '--targets=node24-linux-' + process.arch,
+        flag,
+      )
+
+      expect(result.status, result.stderr).toBe(0)
+      const commands = result.stdout.split('\n').filter(line => line.includes('C:\\tools\\pnpm.cjs '))
+      const native = commands.findIndex(line => line.endsWith(' --dir native/system run build:native'))
+      const deploy = commands.findIndex(line => line.includes(' --filter dsh-python-runtime-closure deploy '))
+      expect(native).toBeGreaterThan(0)
+      expect(deploy).toBeGreaterThan(native)
+      if (flag === '--skip-build') expect(commands.some(line => / run build(?::artifacts)?(?: |$)/.test(line))).toBe(false)
+    },
+  )
+
   it.each(['--build-artifacts', '--serial-build'])('rejects --skip-build with %s before invoking pnpm', (flag) => {
     const setup = mkdtempSync(join(tmpdir(), 'dsh-python-build-mode-'))
     temporaryDirectories.push(setup)

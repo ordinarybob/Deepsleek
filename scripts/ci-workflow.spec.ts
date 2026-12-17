@@ -343,7 +343,12 @@ describe('CI workflow', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/build-exe-for-python-sdk.yml'), 'build')
     if (!Array.isArray(job.steps)) throw new TypeError('Python runtime builder must define steps')
     const steps = job.steps.filter(isRecord)
-    const execute = steps.find(step => step.name === 'Build single-exe')
+    const buildIndex = steps.findIndex(step => step.name === 'Build single-exe')
+    const execute = steps[buildIndex]
+    const compiler = steps.findIndex(step => typeof step.run === 'string' && step.run.includes('musl-tools'))
+    expect(compiler).toBeGreaterThanOrEqual(0)
+    expect(steps[compiler]).toMatchObject({ if: "runner.os == 'Linux'" })
+    expect(buildIndex).toBeGreaterThan(compiler)
     expect(steps.some(step => step.run === 'pnpm run build:artifacts')).toBe(false)
     expect(execute).toMatchObject({
       env: { DSH_BUILD_CLIENT_PROFILE: 'official' },

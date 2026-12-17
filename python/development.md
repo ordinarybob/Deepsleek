@@ -6,6 +6,8 @@ Follow the workflow for the contributor outcome you need: build runtime artifact
 
 ## Build runtime artifacts
 
+On Linux, install a C/C++ toolchain, the development headers for the Node.js installation running the build and `musl-gcc` (provided by `musl-tools` on Debian and Ubuntu). The SDK builder compiles the full [native system package](../native/system/README.md), including the static Landlock launcher.
+
 Platform executables are build artifacts and are not checked into git. Run the build from the repository root:
 
 ```sh
@@ -13,7 +15,9 @@ pnpm install
 pnpm exec tsx scripts/build-exe-for-python-sdk.ts
 ```
 
-Use `--skip-build` when the required `lib/` artifacts already exist, or `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64` to select platforms. Build each target on its native architecture. Products land in `dist-exe/` and the script syncs the selected carriers into `python/sdk-runtime/`. Windows emits `.exe` and `-rg.exe`; macOS also syncs the matching spawn helper required by `node-pty`.
+Use `--skip-build` to reuse existing `lib/` files. On Linux the SDK builder still prepares the native resources before deployment. The root `pnpm run build:native-system` builds only the host addon. No separate native build step is required for the SDK.
+
+Use `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64` to select platforms. Build each target on its native architecture. Products land in `dist-exe/` and the script syncs the selected carriers into `python/sdk-runtime/`. Windows emits `.exe` and `-rg.exe`. macOS also syncs the matching spawn helper required by `node-pty`.
 
 Pass `--serial-build` to run one workspace build check or compilation at a time. CI uses it for full Linux builds to limit peak memory.
 

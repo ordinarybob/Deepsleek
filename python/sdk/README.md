@@ -4,6 +4,8 @@ English | [中文](README.zh.md)
 
 Python subprocess SDK for driving Deepsleek over newline-delimited JSON-RPC on stdio. Deepsleek publishes no PyPI packages: build the runtime for the current platform from a repository checkout, then install `deepseek-harness-sdk` with its matching `deepseek-harness-runtime-bin`. The [Python contributor workflows](../development.md) cover other targets and wheel builds.
 
+Linux source builds require a C/C++ toolchain, the development headers for the Node.js installation running the build and `musl-gcc` (provided by `musl-tools` on Debian and Ubuntu).
+
 ```sh
 git clone https://github.com/ordinarybob/Deepsleek.git
 cd Deepsleek

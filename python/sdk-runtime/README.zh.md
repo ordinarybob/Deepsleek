@@ -64,6 +64,8 @@ Python 与打包的 bootstrap 共享资源布局：`<cache>/<identity>/office/`�
 
 ## 构建与分发
 
+在 Linux 上从源码构建需要 C/C++ 工具链、执行构建的 Node.js 所附的开发头文件，以及 `musl-gcc`（在 Debian 和 Ubuntu 上由 `musl-tools` 提供）。即使使用 `--skip-build`，SDK 构建脚本仍会在部署前准备 Linux 所需的 Landlock 启动器和 glibc 文件锁扩展。
+
 生产部署按工作区锁文件安装固定的依赖图，不重新解析版本。部署允许工作区中不属于运行时闭包的补丁保持未使用；闭包内包的补丁仍必须成功应用。此例外仅用于部署命令，仓库安装仍拒绝未使用的补丁。
 
 在仓库根目录运行 `pnpm exec tsx scripts/build-exe-for-python-sdk.ts`，会校验闭包、构建包、部署无符号链接的文件树、打包所选目标，并把可执行程序及伴随文件同步到本模块。可执行文件使用 Brotli 压缩存储内嵌文件。打包时只保留目标平台的 PTY 预构建文件，并排除运行时资源目录之外的包内 README、CHANGELOG、HISTORY Markdown 文档、source map 和 TypeScript 声明。部署会关闭工作区提升，打包时还会排除部署目录之外的检出依赖和工作区源码树，防止依赖扫描把开发包加入载荷。暂存步骤让使用相同 pnpm 依赖标识的嵌套消费者共享根目录的工作区包，保留服务单例，同时保留不同的对等依赖解析。`scripts/build-python-release.py` 按仓库根版本暂存发布形态的 wheel 包，并将 `deepseek-harness-sdk` 固定到完全相同的运行时版本。

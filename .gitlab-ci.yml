@@ -34,6 +34,11 @@ sdk-wheel:
   extends: .python-tools
   stage: build
   script:
+    - |
+      if [ "${PLATFORM#linux-}" != "$PLATFORM" ] && ! command -v musl-gcc >/dev/null; then
+        echo "Linux runtime runners need musl-gcc (musl-tools) for the Landlock launcher." >&2
+        exit 1
+      fi
     - corepack enable
     - pnpm install --frozen-lockfile
     - pnpm run verify-runtime-closure

@@ -9,7 +9,8 @@
 - Python 3.10 或更高版本
 - Git
 - 构建所需的 Node.js 24.22.3 或更高的 24.x 版本，或 Node.js 26.13.1 及以上版本，以及 pnpm 11.28.5
-- Linux x64、Linux arm64、arm64 上的 macOS 14 或更高版本，或 Windows x64
+- x64 或 arm64 上使用 glibc 2.28 或更高版本的 Linux、x64 或 arm64 上的 macOS 14 或更高版本，或 Windows x64
+- 在 Linux 上从源码构建还需要 C/C++ 工具链、执行构建的 Node.js 所附的开发头文件，以及 `musl-gcc`（在 Debian 和 Ubuntu 上由 `musl-tools` 提供）
 - 提供所选模型且兼容 Anthropic Messages 的 API 端点及其密钥
 - 隔离的 workspace 与隔离的 Harness home
 

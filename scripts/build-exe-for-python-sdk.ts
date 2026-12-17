@@ -288,7 +288,7 @@ class BuildCli {
       '',
       '  --targets=<t1,t2,...>  pkg targets, e.g. node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64.',
       `                         Default: the host platform only. Every executable embeds Node ${NODE_VERSION}.`,
-      '  --skip-build           skip `pnpm run build` (lib/ artifacts must already exist).',
+      '  --skip-build           reuse workspace lib/ artifacts. Linux still builds the native sandbox and lock helpers.',
       '  --build-artifacts      run `pnpm run build:artifacts` instead, omitting the aggregate test and script typechecks.',
       '  --serial-build         pass --serial to the workspace build.',
       '  --compress=<type>      pkg archive compression: None | GZip | Brotli | Zstd. Default: Brotli (smallest, slowest).',
@@ -344,6 +344,11 @@ class SingleExeBuild {
   async deployStaging(): Promise<void> {
     if (this.staging === root || root.startsWith(this.staging + sep)) {
       throw new Error(`build-exe-for-python-sdk: refusing to clear staging dir ${this.staging}: it contains the repo root.`)
+    }
+    // The workspace build emits only the host addon. pnpm deploy copies the
+    // platform package, so its Landlock launcher must exist before deployment.
+    if (process.platform === 'linux' && this.cli.targets.some(target => target.platform === 'linux' && target.arch === process.arch)) {
+      await this.runPnpm('Linux native resources', ['--dir', 'native/system', 'run', 'build:native'])
     }
     if (this.cli.dryRun) console.log(`build-exe-for-python-sdk: [dry-run] rm -rf ${this.staging}`)
     else await rm(this.staging, { recursive: true, force: true })
