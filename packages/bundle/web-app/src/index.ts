@@ -15,7 +15,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { auditStartupEntries } from '@deepseek-ai/dsh-app-boot'
@@ -83,8 +82,6 @@ export const Config: z<Config> = z.object({
 /** Environment variable naming the advertised URL of this Web GUI. */
 const DSH_WEB_URL = 'DSH_WEB_URL' as const
 
-const BROWSER_OPENER = fileURLToPath(import.meta.resolve('../browser-opener.mjs'))
-
 /**
  * Dist location is workspace knowledge of this bundle: anchored on the
  * frontend package manifest, not configured. Existence is a request-time
@@ -104,7 +101,9 @@ function resolveDistIndex(): string {
 
 /** Start the maintained platform opener without forwarding Harness credentials. */
 function spawnBrowserLauncher(url: string): ChildProcess {
-  return spawn(process.execPath, [BROWSER_OPENER, url], {
+  // The Worker preview always uses --no-open. Only a native launch needs this child entry.
+  const opener = createRequire(import.meta.url).resolve('../browser-opener.mjs')
+  return spawn(process.execPath, [opener, url], {
     env: scrubbedParentEnv(),
     stdio: ['ignore', 'inherit', 'pipe'],
   })
