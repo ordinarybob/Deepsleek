@@ -167,7 +167,6 @@ describe('liveshare owner Relay checks', () => {
 
   it('reports an address that does not answer with its transport cause and the relay prefix', async () => {
     const unreachable = 'http://relay.unreachable.example.test'
-    const { host } = await ownerHost(unreachable, ownerStateFile())
     // The transport rejection a refused connection raises, substituted at the network boundary: this
     // environment reaches every address through a proxy, which answers for the far side instead.
     const refused = Object.assign(new TypeError('fetch failed'), {
@@ -175,6 +174,7 @@ describe('liveshare owner Relay checks', () => {
     })
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(refused)))
     try {
+      const { host } = await ownerHost(unreachable, ownerStateFile())
       const answer = await testRelay(host)
       expect(answer.ok).toBe(false)
       expect(answer.httpReachable).toBe(false)
@@ -273,10 +273,10 @@ describe('liveshare owner Relay checks', () => {
     const relay = 'https://relay.example.test'
     const file = ownerStateFile()
     writeOwnerCredential(file, relay)
-    const { host } = await ownerHost(relay, file)
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 307 }))
     vi.stubGlobal('fetch', fetch)
     try {
+      const { host } = await ownerHost(relay, file)
       await expect(testPublish(host)).resolves.toEqual({
         ok: false, blocking: false, error: `${relay}: relay answered registration-check status=307`,
       })

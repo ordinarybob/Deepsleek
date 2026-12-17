@@ -14,6 +14,7 @@ import { authReply, authRequest, testIdentity } from './fixtures/auth.ts'
 import { shipped } from './fixtures/definitions.ts'
 import { frame } from './fixtures/frames.ts'
 import { exists } from './fixtures/processes.ts'
+import { bwrapDeniedPath } from './fixtures/sandbox.ts'
 
 const node = process.execPath
 const protocol = EXEC_HOST_PROTOCOL_VERSION
@@ -781,18 +782,17 @@ describe('execution host sandbox', () => {
     })).resolves.toEqual([directory])
   })
 
-  it.skipIf(!bwrapUsable)('runs a confined command wrapped, reporting its denial and its enforcement', async () => {
+  it.skipIf(!bwrapUsable)('runs a confined command wrapped, reporting its denial and its enforcement', async ({ onTestFinished }) => {
     directory = await mkdtemp(join(tmpdir(), 'dsh-exec-host-sandbox-'))
     // `writableRoots` grants `/tmp` by name and the platform temp dir from `os.tmpdir()`; a runner whose `TMPDIR` points
     // elsewhere still grants `/tmp`, so the area the guard must allow is named here rather than inferred.
     const outside = await mkdtemp(join('/tmp', 'dsh-exec-host-outside-'))
+    onTestFinished(() => rm(outside, { recursive: true, force: true }))
     const opened = connection(undefined, bounds, { sandbox: confining })
     await opened.peer.request('auth', authRequest(opened.limits))
     const { peer } = opened
-    // Inside the workspace a command writes. A command is refused a file next to it, which exists under the read-only
-    // bind and so reports the denial the profile's mounts produce. The temp area is where the two layers differ: the
-    // guard allows it, because `workspace-write` grants the same temp roots the local fence does, while the runner mounts
-    // an empty `tmpfs` there, so a command does not reach the host's file at all.
+    // Commands see a writable workspace and a read-only host. The file guard
+    // grants the host temp area, while each command gets its own empty /tmp.
     const source = async (paths: { denied: string; allowed: string; temp: string }, env: ExecHostContext) => {
       const allowed = await env.exec(['sh', '-c', 'echo confined > "$0"', paths.allowed])
       const refused = await env.exec(['sh', '-c', 'echo x > "$0"', paths.denied])
@@ -806,8 +806,7 @@ describe('execution host sandbox', () => {
       }
     }
     const allowed = join(directory, 'inside.txt')
-    // The workspace's parent exists inside the profile and stays read-only, so writing there is a policy denial.
-    const readOnly = join(directory, '..', 'dsh-exec-host-denied.txt')
+    const readOnly = await bwrapDeniedPath()
     await expect(peer.request('run', {
       run: 7, ...shipped(source.toString(), []), args: { denied: readOnly, allowed, temp: join(outside, 'outside.txt') },
       sandbox: { mode: 'workspace-write', workspaceRoot: directory },
@@ -818,7 +817,7 @@ describe('execution host sandbox', () => {
       guarded: 'allowed',
     })
     expect(await readFile(allowed, 'utf8')).toBe('confined\n')
-    await rm(outside, { recursive: true, force: true })
+    await expect(access(readOnly)).rejects.toThrow('ENOENT')
   })
 
   it.skipIf(bwrapUsable)('never runs a confined command unconfined when the runner cannot start', async () => {

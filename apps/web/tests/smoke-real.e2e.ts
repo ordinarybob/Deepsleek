@@ -21,7 +21,7 @@ import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import WebSocket from 'ws'
-import { REPO_ROOT, connectFreshWorkspace, newEnglishPage, probeFreePort, requireDist, saveFailureShot } from './support.ts'
+import { REPO_ROOT, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, probeFreePort, requireDist, saveFailureShot } from './support.ts'
 
 const WEB_SURFACE_PROMPT = fileURLToPath(new URL('./expected/web-runtime-context/web-surface-prompt.expected.md', import.meta.url))
 /** Framed user text that marks the auxiliary title request's own messages. */
@@ -836,12 +836,16 @@ describe.skipIf(
     // exact row: other clickable variants (for example Think disclosure)
     // may precede the tool call in document order.
     const toolRow = page.locator('[data-sample="bash"]')
-    await toolRow.waitFor({ timeout: 120_000 })
+    await page.locator('[data-turn-process="2"][aria-expanded="false"]').waitFor({ timeout: 120_000 })
+    await toolRow.waitFor({ state: 'hidden', timeout: 10_000 })
+    await expandOwningTurnProcess(page, toolRow)
+    await toolRow.waitFor({ timeout: 10_000 })
     await screen(page, '08-bash-round')
     expect(await detailsTrack(page)).toBe(0)
     await toolRow.locator('[data-disclosure-row]').click()
     // Tool rows do not drive layout.openDetails; the default column stays closed.
     expect(await detailsTrack(page)).toBe(0)
+    await toolRow.locator('[data-terminal-output]').getByText('w5marker', { exact: true }).waitFor({ timeout: 10_000 })
     await screen(page, '09-details-closed')
   }, 150_000)
 
