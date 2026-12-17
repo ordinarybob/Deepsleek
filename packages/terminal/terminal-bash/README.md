@@ -31,7 +31,7 @@ Mount this backend when a composition needs persistent shell sessions — state 
 
 ### When to choose it
 
-Choose this backend when work needs an interactive shell or REPL whose state persists: stepping a debugger, exploring in a Python or Node REPL, or returning to a shell after interrupting a foreground command. Choose the one-shot bash tool for bounded commands that should start and end in one call. The bash dialect targets POSIX; the pwsh dialect targets Windows hosts where `dsh-pwsh-local` can resolve a pwsh executable.
+Choose this backend when work needs an interactive shell or REPL whose state persists: stepping a debugger, exploring in a Python or Node REPL, or returning to a shell after interrupting a foreground command. Choose the one-shot bash tool for bounded commands that should start and end in one call. The usual choices are bash on POSIX and pwsh on Windows. On Linux you can also select `shellDialect: pwsh` if `pwsh` is available on `PATH` or configured through `shellPath`.
 
 ### Composition
 
@@ -85,7 +85,7 @@ This section explains the design behind the backend and points at the code that 
 
 ### Design concept
 
-One backend serves both dialects: bash and pwsh share the same session machinery — sanitizer, bounded buffers, readiness polling, cancellation, and teardown — and differ only in argv, environment, and prompt installation. Bash receives a private marker through `PS1` plus `PROMPT_COMMAND`, and a null `HISTFILE` keeps it from loading or rewriting the user's `~/.bash_history`. Pwsh receives its bootstrap through `-NoExit -EncodedCommand`, so nothing is typed or echoed: the bootstrap pins UTF-8 console encoding, installs the prompt function, and detaches PSReadLine from the user's history before the first prompt (`SaveNothing`, a fresh per-session history path, no predictions, and a first prompt that clears the recorded bootstrap). Startup publishes only after the backend reports `stdin_read`. A zero-scrollback `@xterm/headless` instance consumes raw PTY data and returns terminal-protocol replies through the same handle, while the line sanitizer remains the only output projection.
+Bash and pwsh share one backend for sanitization, bounded buffers, readiness polling, cancellation and teardown. Bash receives a private marker through `PS1` plus `PROMPT_COMMAND`, and a null `HISTFILE` keeps it from loading or rewriting the user's `~/.bash_history`. Pwsh receives its bootstrap through `-NoExit -EncodedCommand`, so nothing is typed or echoed: the bootstrap pins UTF-8 console encoding, installs the prompt function, and detaches PSReadLine from the user's history before the first prompt (`SaveNothing`, a fresh per-session history path, no predictions, and a first prompt that clears the recorded bootstrap). Startup publishes only after the backend reports `stdin_read`. A zero-scrollback `@xterm/headless` instance consumes raw PTY data and returns terminal-protocol replies through the same handle, while the line sanitizer remains the only output projection.
 
 Scrollback and unread send output retain independently owned strings with incremental byte and newline counts, so sanitized slices cannot retain discarded control sequences. Appending and evicting text takes amortized time proportional to incoming text; reads assemble the retained chunks. Retention preserves code-point boundaries and counts the empty line after a trailing newline.
 
@@ -100,7 +100,9 @@ Scrollback and unread send output retain independently owned strings with increm
 
 ### Readiness model
 
-Three bounded tiers settle a send: exact stdin-wait evidence from the subprocess provider (Linux only), the verified private prompt marker with an exact printable tail, and output silence (`inferred_idle`); an absolute timeout always bounds the wait. Pwsh startup uses one deadline across its complete setup loop, so an `inferred_idle` follow-up does not restart the bound. Evidence collected before the provider write is discarded at the write boundary, a stdin wait that predates the write is not post-write readiness, and unknown foreground state is never a positive exact-idle signal.
+A private prompt marker with an exact printable tail can settle a send before `exactProbeAfterMs` once the shell owns the foreground and output has been quiet for one `pollIntervalMs`. A wait that predates the write cannot establish readiness for that write. An unknown foreground state gives no evidence of an input wait.
+
+On Linux, pwsh can read cursor position replies from stdin. The backend ignores stdin waits until the first controlled prompt identifies the shell’s process group. It then requires two consecutive polls to find that group waiting on stdin with no intervening PTY output. A foreground child in a separate group can still settle the send on direct evidence of an input wait. One deadline covers pwsh startup, including retries after `inferred_idle`.
 
 ### Send cancellation and teardown
 

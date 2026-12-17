@@ -31,7 +31,7 @@ kind: "package-reference"
 
 ### 何时选择
 
-当工作需要状态持续存在的交互式 shell 或 REPL 时选择此后端：在调试器中单步执行、在 Python 或 Node REPL 中探索，或中断前台命令后回到 shell。对于应当一次调用即开始并结束的有界命令，请选择单次 bash 工具。bash 方言面向 POSIX；pwsh 方言面向 `dsh-pwsh-local` 能解析出 pwsh 可执行文件的 Windows 主机。
+当工作需要状态持续存在的交互式 shell 或 REPL 时选择此后端：在调试器中单步执行、在 Python 或 Node REPL 中探索，或中断前台命令后回到 shell。对于应当一次调用即开始并结束的有界命令，请选择单次 bash 工具。POSIX 通常使用 bash，Windows 通常使用 pwsh。在 Linux 上，若 `PATH` 中有 `pwsh` 或已通过 `shellPath` 指定其路径，也可选择 `shellDialect: pwsh`。
 
 ### 组合方式
 
@@ -85,7 +85,7 @@ shell 在整个生命周期内运行在有效的沙箱边界之下。当所有�
 
 ### 设计理念
 
-一个后端服务两种方言：bash 与 pwsh 共享同一套会话机制——清理器、有界缓冲区、就绪轮询、取消与关闭——只在 argv、环境与提示符安装方式上不同。bash 通过 `PS1` 加 `PROMPT_COMMAND` 接收私有标记，空的 `HISTFILE` 使其既不加载也不改写用户的 `~/.bash_history`。pwsh 通过 `-NoExit -EncodedCommand` 接收引导脚本，因此不会键入或回显任何内容：引导脚本固定 UTF-8 控制台编码、安装提示符函数，并在第一个提示符之前让 PSReadLine 脱离用户历史（`SaveNothing`、每个会话独立的新历史路径、关闭预测，以及清除已记录引导命令的首个提示符）。启动只在后端报告 `stdin_read` 后发布。一个不保留 scrollback 的 `@xterm/headless` 实例会消费原始 PTY 数据，并通过同一句柄返回终端协议响应；逐行 sanitizer 仍是唯一输出投影。
+bash 与 pwsh 共用一个后端，负责输出清理、有界缓冲、就绪轮询、取消与关闭。bash 通过 `PS1` 加 `PROMPT_COMMAND` 接收私有标记，空的 `HISTFILE` 使其既不加载也不改写用户的 `~/.bash_history`。pwsh 通过 `-NoExit -EncodedCommand` 接收引导脚本，因此不会键入或回显任何内容：引导脚本固定 UTF-8 控制台编码、安装提示符函数，并在第一个提示符之前让 PSReadLine 脱离用户历史（`SaveNothing`、每个会话独立的新历史路径、关闭预测，以及清除已记录引导命令的首个提示符）。启动只在后端报告 `stdin_read` 后发布。一个不保留 scrollback 的 `@xterm/headless` 实例会消费原始 PTY 数据，并通过同一句柄返回终端协议响应；逐行 sanitizer 仍是唯一输出投影。
 
 Scrollback 和尚未读取的发送输出保留独立拥有的字符串，并增量维护字节数与换行符数，因此清理后的切片不会保留已丢弃的控制序列。追加与淘汰文本的摊还耗时与输入文本量成正比；读取时才拼接保留的分片。保留策略维持码点边界，并将末尾换行符之后的空行计入行数。
 
@@ -100,7 +100,9 @@ Scrollback 和尚未读取的发送输出保留独立拥有的字符串，并增
 
 ### 就绪模型
 
-三个有界档位结算一次发送：来自子进程提供方的精确 stdin 等待证据（仅 Linux）、带精确可打印尾部的受控私有提示符标记，以及输出静默（`inferred_idle`）；绝对超时始终限制等待。pwsh 启动的完整设置循环共用同一个截止时间，因此 `inferred_idle` 后续发送不会重新计时。提供方写入前收集的证据会在写入边界丢弃，早于写入的 stdin 等待不算写入后就绪，未知的前台状态绝不是精确空闲的正向信号。
+当 shell 占据前台且输出已静默一个 `pollIntervalMs` 时，可打印尾部完全匹配的私有提示符标记可在 `exactProbeAfterMs` 之前结束此次发送。写入前已存在的等待不能证明此次写入后已就绪。前台状态未知时也不能判定进程正在等待输入。
+
+在 Linux 上，pwsh 可能从 stdin 读取光标位置查询的响应。后端在首个受控提示符标明 shell 所在的进程组之前忽略 stdin 等待。此后，后端需要连续两次轮询都发现该进程组在等待 stdin，且期间没有新的 PTY 输出。若前台子进程位于独立的进程组，后端仍可直接根据该组等待输入的证据结束此次发送。pwsh 的整个启动过程共用一个截止时间，包括 `inferred_idle` 后的重试。
 
 ### 发送取消与关闭
 

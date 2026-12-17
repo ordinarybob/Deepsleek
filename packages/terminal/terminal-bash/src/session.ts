@@ -22,7 +22,7 @@ import type {
   TerminalSignalResult,
   TerminalWaitReason,
 } from '@deepseek-ai/dsh-terminal'
-import type { ResolvedConfig } from './config.ts'
+import type { ResolvedConfig, ShellDialect } from './config.ts'
 import { CONTROLLED_PROMPT, TerminalSanitizer } from './sanitize.ts'
 
 const requireHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
@@ -162,6 +162,7 @@ class LocalSendOperation implements TerminalSendOperation {
   private cancellationRequested = false
   private initialForegroundLeftWait: boolean
   private initialForegroundPgid: number | undefined
+  private pwshWaitOutput: Promise<void> | undefined
 
   constructor(
     maxBytes: number,
@@ -216,13 +217,32 @@ class LocalSendOperation implements TerminalSendOperation {
     this.initialForegroundLeftWait = foreground?.inputWaiting !== true
   }
 
-  acceptsStdinWait(pgid: number, waiting: boolean): boolean {
+  acceptsStdinWait(
+    foreground: SubprocessTerminalForeground | undefined,
+    dialect: ShellDialect,
+    shellPgid: number | undefined,
+    emulatorWrites: Promise<void>,
+  ): boolean {
+    const priorWait = this.pwshWaitOutput
+    this.pwshWaitOutput = undefined
+    if (foreground === undefined) return false
+    const { processGroupId, inputWaiting } = foreground
     // The same group may still expose the wait that existed before terminal.write.
     // Observe every poll so a departure before the exact-settlement threshold
     // still makes a later return to that wait post-write evidence.
-    if (pgid !== this.initialForegroundPgid) return waiting
-    if (!waiting) this.initialForegroundLeftWait = true
-    return waiting && this.initialForegroundLeftWait
+    if (processGroupId === this.initialForegroundPgid) {
+      if (!inputWaiting) this.initialForegroundLeftWait = true
+      if (!this.initialForegroundLeftWait) return false
+    }
+    if (!inputWaiting) return false
+    if (dialect !== 'pwsh') return true
+    // PSReadLine reads cursor reports before the first controlled prompt.
+    if (shellPgid === undefined) return false
+    if (processGroupId !== shellPgid) return true
+    // The shell can start its next read while its output is still in flight.
+    // Confirm the wait across two inspections with no intervening PTY data.
+    this.pwshWaitOutput = emulatorWrites
+    return priorWait === emulatorWrites
   }
 
   cancel(): boolean {
@@ -578,8 +598,9 @@ export class LocalPtySession implements TerminalBackendSession {
       }
       const elapsed = Date.now() - operation.startedAt
       const startupHasOutput = !this.initializing || !this.scrollback.isEmpty
-      const acceptsStdinWait = startupHasOutput && foreground !== undefined
-        && operation.acceptsStdinWait(foreground.processGroupId, foreground.inputWaiting)
+      const acceptsStdinWait = startupHasOutput && operation.acceptsStdinWait(
+        foreground, this.config.shellDialect, this.shellPgid, this.emulatorWrites,
+      )
       if (elapsed >= this.config.exactProbeAfterMs && acceptsStdinWait) {
         this.settleActive('stdin_read')
         return
