@@ -23,7 +23,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-base bundle 挂载 `@deepseek-ai/dsh-otel`。独立组合必须在注入 `otel` 的调用方之前挂载它。普通埋点调用 `ctx.otel.createEventReporter(options)`，完整 Session 事件调用 `ctx.otel.createSessionLogReporter(options)`。选项显式提供 endpoint、scope、resource attributes、队列设置和诊断回调；创建通道本身没有部署默认值或自动采集策略。
+随附组合不挂载 `@deepseek-ai/dsh-otel`。使用它的组合必须在注入 `otel` 的调用方之前挂载它。普通埋点调用 `ctx.otel.createEventReporter(options)`，完整 Session 事件调用 `ctx.otel.createSessionLogReporter(options)`。选项显式提供 endpoint、scope、resource attributes、队列设置和诊断回调；创建通道本身没有部署默认值或自动采集策略。
 
 `snapshotExecutionEnvironment(session?)` 不等待地返回当前已就绪的 shell 实现、版本及 Session 沙箱事实。缓存未命中时会在后台启动有界可执行文件探测，并向沙箱提供方读取已选后端；服务缺失或尚未就绪的事实会被省略。`settleExecutionEnvironment(session?, signal?)` 启动同样的工作，并最多等待当前在途探测（包括沙箱描述）`probeTimeoutMs`；中止 `signal` 会释放等待并返回当时已就绪的事实。探测启动使用 shell 执行器声明的程序和已挂载的 subprocess 提供方；可执行文件查找或启动失败会在 `probeRetryIntervalMs` 后重试。
 
@@ -44,7 +44,7 @@ base bundle 挂载 `@deepseek-ai/dsh-otel`。独立组合必须在注入 `otel` 
 
 完整配置字段见生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-otel)。
 
-返回的通道由调用方持有。普通事件 `shutdown(signal)` 在传入信号中止时取消请求和重试等待，并在传输清理完成后返回。将关闭注册到调用方的 Cordis fiber，并用配置的期限约束完整清空过程。注入机制使服务替换时卸载依赖方。调用方卸载后不得继续保留通道。产品和 Session 适配器为 UI 和反馈调用方实现这些职责。
+返回的通道由调用方持有。普通事件 `shutdown(signal)` 在传入信号中止时取消请求和重试等待，并在传输清理完成后返回。将关闭注册到调用方的 Cordis fiber，并用配置的期限约束完整清空过程。注入机制使服务替换时卸载依赖方。调用方卸载后不得继续保留通道。
 
 普通通道使用 SDK 按条数聚合。Session 通道保证未压缩请求不超过 4,000,000 字节，并接受调用方的两种记录格式。`reportSessionLog` 每条完整事件一个记录，包含 `eventName: "session-log"`、`sessionId` 和 JSON 字符串 `content`。`reportSessionLogBatch` 每次连续的单 Session 投递批次一个记录：attributes 携带 `session.id`、`session.format_version`、会话 header 存在时的 `session.cwd` / `session.parent_id` / `session.seed_length`，以及 `delivery.*` 游标区间（`batch_id`、`after_seq`、`through_seq`、`event_count`、`purpose`），body 为 JSON 字符串 `{"events":[...]}`，其中每个事件与 DeepSeek 会话日志线上事件一致：`seq`、`time`、`type`、`data`，以及可选的 `surfaceOp` / `sourceEventSeqs`。`serializeSessionLogEvent` 产出一个事件的规范线上文本，调用方也用它计量批次字节。Session 通道不会与普通事件共享请求或队列。
 
@@ -57,9 +57,9 @@ Header 显式提供。服务不会附加 channel header，也不继承环境中�
 
 shell 实现与版本来自对执行器实际启动的可执行文件进行的有界版本调用。沙箱描述只报告提供方已选择的后端或单候选平台后端；多候选提供方在实际执行选定后端前保持未描述。OTel 服务持有两份缓存，并在卸载时中止并等待其后台工作。
 
-本服务及其两个适配器的 OpenTelemetry SDK 依赖使用同一配套版本系列的精确版本。
+本服务的 OpenTelemetry SDK 依赖使用同一配套版本系列的精确版本。
 
-组合测试覆盖独立通道和服务移除；适配器测试覆盖依赖 fiber 清理与反馈授权。
+组合测试覆盖独立通道和服务移除。
 
 <a id="further-exploration"></a>
 ## 进一步探索

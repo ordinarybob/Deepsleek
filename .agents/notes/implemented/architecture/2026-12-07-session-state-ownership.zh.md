@@ -82,7 +82,7 @@ session-projection-cache  → session-data, storage-domain, session   static inj
 
 **读模式数据在首次 `getState` 时懒恢复。** 不采用：这让数据对象在读路径上反查缓存，并要求 `getState` 区分“从未读过”与“没有记录”；在 `open` 恢复只发生一次、不回写、同步可见。
 
-**保留 `coldSnapshot`，为导入把缓存的写入口放宽到 data。** 不采用：缓存只写 live Session。导入经 `sessionData.create` 与一个短暂的 Agent 创建数据，其 `session/created` 写出行（[对话导入](https://github.com/deepseek-ai/deepseek-harness/blob/181d6850adc0aee018af2e4d66def7f42f23e3be/packages/account/deepseek-chat-import/README.md)）。
+**保留 `coldSnapshot`，为导入把缓存的写入口放宽到 data。** 不采用：缓存只写 live Session。导入经 `sessionData.create` 与一个短暂的 Agent 创建数据，其 `session/created` 写出行（[对话导入](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/account/deepseek-chat-import/README.md)）。
 
 **删除 predecessor title 回退。** 不采用：Host 重启后 fork 的 Session 的标题来自更早格式代的记录。`acceptLowerFormatVersion: true` 选项保留它，由调用方指明 `['title']`。
 

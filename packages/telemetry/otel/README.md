@@ -23,7 +23,7 @@ Mount one `otel` service to create ordinary-event and Session-log reporting chan
 <a id="use-this-package"></a>
 ## Use this package
 
-The base bundle mounts `@deepseek-ai/dsh-otel`. Independent compositions must mount it before consumers that inject `otel`. Call `ctx.otel.createEventReporter(options)` for ordinary analytics or `ctx.otel.createSessionLogReporter(options)` for complete Session events. Options explicitly supply endpoint, scope, resource attributes, queue settings, and a diagnostic callback; channel creation itself has no deployment defaults or automatic collection policy.
+The shipped composition does not mount `@deepseek-ai/dsh-otel`. A composition that uses it must mount it before consumers that inject `otel`. Call `ctx.otel.createEventReporter(options)` for ordinary analytics or `ctx.otel.createSessionLogReporter(options)` for complete Session events. Options explicitly supply endpoint, scope, resource attributes, queue settings, and a diagnostic callback; channel creation itself has no deployment defaults or automatic collection policy.
 
 `snapshotExecutionEnvironment(session?)` returns currently settled shell implementation, version, and Session sandbox facts without waiting. A cache miss starts the bounded executable probe and asks the sandbox provider for its selected backend; missing services or unsettled facts stay omitted. `settleExecutionEnvironment(session?, signal?)` starts the same work and waits for the currently pending probes, including the sandbox description, for up to `probeTimeoutMs`; aborting `signal` releases the waiter and returns the facts settled at that point. Probe launches use the shell executor's declared program and the mounted subprocess provider; failed executable lookups or spawns retry after `probeRetryIntervalMs`.
 
@@ -44,7 +44,7 @@ Mount the row without configuration to accept all defaults:
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-otel) is the exhaustive source for every accepted field.
 
-The returned channel belongs to the consumer. Ordinary-event `shutdown(signal)` cancels requests and retry waits when the supplied signal aborts, and resolves after transport cleanup. Register shutdown with the consumer's Cordis fiber and bound the complete drain with its configured deadline. Injection makes service replacement unload dependent consumers. Do not retain a channel after its consumer unloads. The product and Session adapters implement this ownership for UI and feedback callers.
+The returned channel belongs to the consumer. Ordinary-event `shutdown(signal)` cancels requests and retry waits when the supplied signal aborts, and resolves after transport cleanup. Register shutdown with the consumer's Cordis fiber and bound the complete drain with its configured deadline. Injection makes service replacement unload dependent consumers. Do not retain a channel after its consumer unloads.
 
 Ordinary channels use SDK count-based batching. Session channels enforce at most 4,000,000 uncompressed request bytes and accept two record formats from their consumer. `reportSessionLog` keeps one complete event per record with `eventName: "session-log"`, `sessionId`, and a JSON string `content`. `reportSessionLogBatch` emits one record per contiguous per-Session delivery batch: its attributes carry `session.id`, `session.format_version`, the Session header's `session.cwd` / `session.parent_id` / `session.seed_length` when present, and the `delivery.*` cursor range (`batch_id`, `after_seq`, `through_seq`, `event_count`, `purpose`), and its body is a JSON string `{"events":[...]}` whose entries match the DeepSeek session-log wire event: `seq`, `time`, `type`, `data`, and the optional `surfaceOp` / `sourceEventSeqs`. `serializeSessionLogEvent` produces one event's canonical wire text, which consumers also use to measure batch bytes. A Session channel never shares a request or queue with ordinary events.
 
@@ -57,9 +57,9 @@ Headers are explicit. The service does not add a channel header or inherit ambie
 
 Shell implementation and version come from a bounded version invocation of the executable the executor actually spawns. The sandbox description reports only a backend the provider selected or a sole platform candidate; multi-rung providers stay undescribed until an execution selects a rung. The OTel service owns both caches and aborts and joins their background work when it unloads.
 
-OpenTelemetry SDK dependencies use exact versions from one coordinated release across this service and its two adapters.
+OpenTelemetry SDK dependencies use exact versions from one coordinated release across this service.
 
-Composition tests exercise independent channels and service removal; adapter tests cover dependent-fiber cleanup and feedback authorization.
+Composition tests exercise independent channels and service removal.
 
 <a id="further-exploration"></a>
 ## Further Exploration

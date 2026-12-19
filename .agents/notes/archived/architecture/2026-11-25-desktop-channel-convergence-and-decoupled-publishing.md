@@ -1,6 +1,7 @@
 # Agent Note: Converge Desktop update channels on stable and decouple target publication
 
 Status: implemented
+Archived: 2026-12-19
 
 English | [中文](2026-11-25-desktop-channel-convergence-and-decoupled-publishing.zh.md)
 

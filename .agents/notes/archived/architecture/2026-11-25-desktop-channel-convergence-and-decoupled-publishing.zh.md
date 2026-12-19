@@ -1,6 +1,7 @@
 # Agent Note: Desktop 更新渠道向 stable 收敛并与发布目标解耦
 
 Status: implemented
+Archived: 2026-12-19
 
 [English](2026-11-25-desktop-channel-convergence-and-decoupled-publishing.md) | 中文
 
