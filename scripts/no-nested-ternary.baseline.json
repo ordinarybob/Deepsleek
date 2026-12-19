@@ -88,9 +88,6 @@
   "apps/desktop/tests/macos-runtime.spec.ts": {
     "62e81db8353c79b6e6e7bae9f7298b89968621becf863db13bd36959a915db82": 1
   },
-  "apps/desktop/tests/pack-local-packages.spec.ts": {
-    "c7228bca7c0be246b97a6b68366039ebeae2ab5419818bc5d5d0fe74c57e2e64": 1
-  },
   "apps/desktop/tests/preload-windows.client.spec.ts": {
     "8aec98d514c1d559d0db801f9c632969d462cbde360231239b45bbbffd1909eb": 1
   },
