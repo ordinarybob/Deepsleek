@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Traduction automatique du raisonnement",
-    "description": "Traduit les lignes « Pensez » développées dans la langue de votre choix pendant que l'agent les écrit, et « Voir l'original » permet de revenir au texte d'origine.",
+    "description": "Traduit les lignes « Pensez » développées dans la langue choisie pendant la rédaction, et « Voir l’original » revient au texte d’origine. Envoie le texte à Microsoft Bing par défaut, ou à Google si choisi dans les paramètres.",
     "detail": "docs/DETAIL.md"
   }
 }

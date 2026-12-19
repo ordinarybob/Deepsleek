@@ -6,10 +6,11 @@
 - text: v{{version}} 实验性
 - paragraph:
   - code: "@deepseek-ai/dsh-experimental-cot-translation-bundle"
-- paragraph: 智能体输出时，把展开的“思考”行翻译成你选择的语言，点击“查看原文”可切换回原文。
+- paragraph: 智能体输出时，把展开的“思考”行翻译成你选择的语言，点击“查看原文”可切换回原文。默认会将展开的思考文本发送到 Microsoft Bing 翻译（可在设置中切换为 Google）。
 - region "详细介绍":
   - paragraph:
     - img "展开的思考行从英文翻译成中文，并显示“查看原文”按钮"
+  - paragraph: 默认会将展开的思考文本发送到 Microsoft Bing 翻译；可在设置中切换为 Google。
 - paragraph: 展开的思考内容会发送给所选翻译服务，可能包含私有代码或对话细节。
 - paragraph: Bing 和 Google 翻译无需额外登录或 API key，但匿名接口可能拒绝或限制请求
 - text: 翻译服务

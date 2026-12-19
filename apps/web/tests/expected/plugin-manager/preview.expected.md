@@ -5,7 +5,7 @@
 - text: v{{version}} 实验性
 - paragraph:
   - code: "@deepseek-ai/dsh-experimental-badge-skill-bundle"
-- paragraph: 让 Agent 为文档、PR 等产出添加「powered by dsh」徽章。
+- paragraph: 让 Agent 为文档、PR 等产出添加「powered by Deepsleek」徽章。
 - region "详细介绍":
   - paragraph:
     - img "DSH 徽章技能功能预览"
@@ -13,7 +13,7 @@
 - text: 共 1 个 · 1 已停用
 - list:
   - listitem:
-    - text: DSH 提供官方 powered-by-DSH 徽章技能。
+    - text: DSH 提供 powered-by-Deepsleek 徽章技能。
     - code: skill-badge
     - code: "@deepseek-ai/dsh-skill-badge"
     - text: 已关闭

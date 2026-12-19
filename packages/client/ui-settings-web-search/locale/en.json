@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-settings-web-search"
+    "title": "Web search and fetch settings",
+    "description": "Choose providers for web search and web fetch."
   }
 }
