@@ -82,22 +82,32 @@ if (office !== undefined) {
   })
 }
 
+function tryResolveHelper(resolve) {
+  try { return resolve() }
+  catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND' || error?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return undefined
+    throw error
+  }
+}
+
 /**
  * A packaged child started with process.execPath re-enters this dispatcher.
  * Only import known helper URLs, never a script or expression supplied by argv.
  */
 function bundledHelper(entry) {
   if (!entry || !isAbsolute(entry)) return
-  const urls = [new URL('./browser-opener.mjs', import.meta.resolve('@deepseek-ai/dsh-web-app/package.json')).href]
-  if (process.platform === 'win32') urls.push(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
+  const urls = []
+  const push = (url) => { if (url !== undefined) urls.push(url) }
+  push(tryResolveHelper(() => new URL('./browser-opener.mjs', import.meta.resolve('@deepseek-ai/dsh-web-app/package.json')).href))
+  if (process.platform === 'win32') push(tryResolveHelper(() => import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner')))
   if (process.send && process.env.DSH_DIALOG_TITLE) {
-    urls.push(import.meta.resolve('@deepseek-ai/dsh-host-directory-picker-native/worker'))
+    push(tryResolveHelper(() => import.meta.resolve('@deepseek-ai/dsh-host-directory-picker-native/worker')))
   }
   if (process.send && process.env.LIVESHARE_TUNNEL_MODE === 'gateway') {
-    urls.push(new URL('./owner-gateway/cli.js', import.meta.resolve('@deepseek-ai/dsh-experimental-liveshare')).href)
+    push(tryResolveHelper(() => new URL('./owner-gateway/cli.js', import.meta.resolve('@deepseek-ai/dsh-experimental-liveshare')).href))
   }
   if (process.env.DSH_SPEECH_TOKEN) {
-    urls.push(import.meta.resolve('@deepseek-ai/dsh-experimental-speech-to-text-sensevoice/worker'))
+    push(tryResolveHelper(() => import.meta.resolve('@deepseek-ai/dsh-experimental-speech-to-text-sensevoice/worker')))
   }
   return urls.find(url => fileURLToPath(url) === entry)
 }

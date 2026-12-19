@@ -878,7 +878,7 @@ describe('CI workflow', () => {
     })
   })
 
-  it('gates standalone keyless blacksmith jobs and benchmark tiers on the failover variables', () => {
+  it('gates standalone keyless blacksmith jobs on the failover variables', () => {
     const expectedFilenames = workflowJob(loadWorkflow('.github/workflows/expected-filenames.yml'), 'expected-filenames')
     const sandbox = workflowJob(loadWorkflow('.github/workflows/sandbox.yml'), 'sandbox-e2e')
     expect(expectedFilenames['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
@@ -888,21 +888,6 @@ describe('CI workflow', () => {
     expect(sandbox['runs-on']).toContain("matrix.runner == 'bwrap'")
     expect(sandbox['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
     expect(sandbox['runs-on']).toContain('blacksmith-4vcpu-ubuntu-2404')
-    for (const name of ['larger-runner-benchmark', 'consolidated-runner-benchmark'] as const) {
-      const benchmark = workflowJob(loadWorkflow('.github/workflows/ci-master.yml'), name)
-      if (!isRecord(benchmark.strategy) || !isRecord(benchmark.strategy.matrix) || !Array.isArray(benchmark.strategy.matrix.include)) {
-        throw new TypeError(`${name} must define a matrix include list`)
-      }
-      expect(benchmark['runs-on']).toContain('matrix.blacksmith')
-      expect(benchmark['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
-      expect(benchmark['runs-on']).toContain('DSH_CI_FAILOVER_WINDOWS')
-      expect(benchmark.strategy.matrix.include).toHaveLength(2)
-      for (const row of benchmark.strategy.matrix.include as Array<Record<string, string>>) {
-        expect(typeof row.blacksmith, `${name} ${row.cores}-core row must declare a blacksmith label`).toBe('string')
-        expect(row.runner).toBe(row.platform === 'linux' ? 'ubuntu-24.04' : 'windows-2025')
-        expect(row.blacksmith).toContain(`blacksmith-${row.cores}vcpu`)
-      }
-    }
   })
 
   it('runs required benchmarks on a four-vCPU Blacksmith runner and falls back to hosted Linux', () => {
@@ -1054,7 +1039,7 @@ describe('CI workflow', () => {
       || !isRecord(master.on.workflow_dispatch.inputs) || !isRecord(master.on.workflow_dispatch.inputs.suite)
       || !isRecord(master.jobs)) throw new TypeError('CI master must define manual suites and jobs')
     expect(master.on.workflow_dispatch.inputs.suite.options).toEqual([
-      'larger-runner-benchmark', 'consolidated-runner-benchmark', 'ssh-helper', 'wine', 'serial-macos',
+      'ssh-helper', 'wine', 'serial-macos',
     ])
     const wine = workflowJob(master, 'windows')
     if (typeof wine.if !== 'string') throw new TypeError('Wine must define a trigger condition')
@@ -1065,8 +1050,7 @@ describe('CI workflow', () => {
       ['workflow_dispatch', 'refs/heads/topic', 'wine', true],
       ['workflow_dispatch', 'refs/tags/dsh-v0.2.2-alpha.2', 'wine', true],
       ['workflow_dispatch', 'refs/heads/topic', 'ssh-helper', false],
-      ['workflow_dispatch', 'refs/heads/topic', 'larger-runner-benchmark', false],
-      ['workflow_dispatch', 'refs/heads/topic', 'consolidated-runner-benchmark', false],
+      ['workflow_dispatch', 'refs/heads/topic', 'serial-macos', false],
     ] as const) {
       expect(runInNewContext(wine.if, { github: { event_name: event, ref }, inputs: { suite } }, { timeout: 1000 })).toBe(expected)
     }
@@ -1128,8 +1112,6 @@ describe('CI workflow', () => {
 
     // Pin the post-merge runtime, Wine, and standby inventory.
     const NOT_PUSH_REACHABLE = new Set([
-      "github.event_name == 'workflow_dispatch' && inputs.suite == 'larger-runner-benchmark'",
-      "github.event_name == 'workflow_dispatch' && inputs.suite == 'consolidated-runner-benchmark'",
       "github.event_name == 'workflow_dispatch' && inputs.suite == 'ssh-helper'",
       "github.event_name == 'workflow_dispatch' && inputs.suite == 'serial-macos'",
     ])
@@ -1145,15 +1127,8 @@ describe('CI workflow', () => {
       .sort()
     expect(pushReachable).toEqual(['python-runtime', 'serial-linux-selfhosted', 'serial-windows', 'windows'])
 
-    // Manual benchmarks retain their bounded fan-out.
-    for (const name of ['larger-runner-benchmark', 'consolidated-runner-benchmark']) {
-      const job = workflow.jobs[name]
-      if (!isRecord(job) || !isRecord(job.strategy)) {
-        throw new TypeError(`${name} must define a matrix strategy`)
-      }
-      expect(job.strategy['max-parallel']).toBe(2)
-      expect(job['timeout-minutes']).toBe(15)
-    }
+    expect(workflow.jobs['larger-runner-benchmark']).toBeUndefined()
+    expect(workflow.jobs['consolidated-runner-benchmark']).toBeUndefined()
   })
 
   it('redirects the Node compile cache to the data-volume runner temp before the first pnpm call', () => {
@@ -1230,7 +1205,7 @@ describe('CI workflow', () => {
     if (typeof master.if !== 'string') throw new Error('SSH manual caller must define its trigger condition')
     for (const [event, suite, expected] of [
       ['push', 'ssh-helper', false], ['pull_request', 'ssh-helper', false],
-      ['workflow_dispatch', 'larger-runner-benchmark', false], ['workflow_dispatch', 'ssh-helper', true],
+      ['workflow_dispatch', 'wine', false], ['workflow_dispatch', 'ssh-helper', true],
     ] as const) {
       expect(runInNewContext(master.if, { github: { event_name: event, ref: 'refs/heads/main' }, inputs: { suite } }, { timeout: 1000 })).toBe(expected)
     }

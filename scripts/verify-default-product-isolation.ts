@@ -30,7 +30,7 @@ const PRESET_PATTERN = 'packages/bundle/web-app/presets/*.patch.yml'
 const RUNTIME_SECTIONS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const
 
 // Explicit model endpoints and protocol identity checks are covered by the adapter tests.
-const SERVICE_ENDPOINT = /\bhttps?:\/\/(?:(?:harness|download|platform)\.deepseek\.com|[\w.-]+\.deepseeksvc\.com)(?=[:/?#]|$)/iu
+const SERVICE_ENDPOINT = /\bhttps?:\/\/(?:(?:harness|download|platform|chat|cdn)\.deepseek\.com|[\w.-]+\.deepseeksvc\.com)(?=[:/?#]|$)/iu
 
 interface Manifest {
   name: string
@@ -346,8 +346,145 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
       if (statSync(sourcePath).isFile()) scanSource(sourcePath)
     }
   }
+  scanOptionalBundles({
+    root, packages, directories, optionalBundles, defaultVisited: visited,
+    ownerOf, display, failures,
+  })
   return { failures: [...new Set(failures)], packageCount: visited.size,
     sourceCount: sources.size, configCount: configs.size, webPluginCount }
+}
+
+/**
+ * Scan shipped optional bundles and their transitive runtime closure for unmounted services,
+ * built-in service endpoints, registry probes, and pre-supplied DeepSeek endpoints without
+ * expanding the default product's package, source, or config counts.
+ */
+function scanOptionalBundles(args: {
+  root: string
+  packages: ReadonlyMap<string, Package>
+  directories: ReadonlyMap<string, Package>
+  optionalBundles: ReadonlySet<string>
+  defaultVisited: ReadonlySet<string>
+  ownerOf: (path: string) => Package | undefined
+  display: (path: string) => string
+  failures: string[]
+}): void {
+  const { root, packages, directories, optionalBundles, defaultVisited, ownerOf, display, failures } = args
+  const optionalQueue: Package[] = []
+  const optionalVisited = new Set<string>()
+  const optionalSources = new Set<string>()
+  const optionalConfigs = new Set<string>()
+
+  const addOptional = (pkg: Package, origin: string): void => {
+    if (UNMOUNTED_SERVICES.has(pkg.manifest.name)) {
+      failures.push(`${origin} -> ${pkg.manifest.name}: service must stay outside shipped profiles`)
+    } else if (!defaultVisited.has(pkg.directory) && !optionalVisited.has(pkg.directory)) {
+      optionalVisited.add(pkg.directory)
+      optionalQueue.push(pkg)
+    }
+  }
+  const refOptional = (name: string, origin: string, owner?: Package): void => {
+    if (name.startsWith('.') || name.startsWith('/') || /^(?:file|link):/.test(name)) {
+      const target = name.startsWith('file://') ? fileURLToPath(name)
+        : resolve(owner?.directory ?? root, name.replace(/^(?:file|link):/, ''))
+      const pkg = directories.get(target) ?? ownerOf(target)
+      if (pkg !== undefined) addOptional(pkg, origin)
+      return
+    }
+    const packageName = barePackageName(name)
+    if (UNMOUNTED_SERVICES.has(packageName)) {
+      failures.push(`${origin} -> ${name}: service must stay outside shipped profiles`)
+      return
+    }
+    const pkg = packages.get(packageName)
+    if (pkg !== undefined) addOptional(pkg, origin)
+  }
+  const depOptional = (name: string, range: string, owner: Package, origin: string): void => {
+    refOptional(name, origin, owner)
+    if (/^(?:file:|link:|workspace:\.)/.test(range)) {
+      refOptional(range.replace(/^workspace:/, ''), origin, owner)
+    } else if (/^(?:npm:|workspace:)(?:@|[a-zA-Z])/.test(range)) {
+      refOptional(range.replace(/^(?:npm:|workspace:)/, ''), origin, owner)
+    }
+  }
+  const scanOptionalSource = (path: string): void => {
+    if (optionalSources.has(path)) return
+    optionalSources.add(path)
+    const source = readFileSync(path, 'utf8')
+    const owner = ownerOf(path)
+    for (const specifier of collectRuntimeSourceSpecifiers(path, source)) {
+      if (owner === undefined) continue
+      refOptional(specifier, display(path), owner)
+      const name = barePackageName(specifier)
+      const range = [...RUNTIME_SECTIONS, 'devDependencies' as const]
+        .map(section => owner.manifest[section]?.[name]).find(value => value !== undefined)
+      if (range !== undefined) depOptional(name, range, owner, display(path))
+    }
+    const { hasServiceEndpoint } = runtimeSourceInputs(path, source)
+    if (hasServiceEndpoint) failures.push(`${display(path)}: built-in service endpoint in shipped source`)
+  }
+  const scanOptionalEntries = (document: unknown[], path: string): void => {
+    const visit = (entry: unknown): void => {
+      if (!isRecord(entry)) return
+      if (isRecord(entry.config)) {
+        const { registryProbeEnabled, fallbackRegistries } = entry.config
+        if (registryProbeEnabled === true || (Array.isArray(fallbackRegistries) && fallbackRegistries.length > 0)) {
+          failures.push(`${display(path)}: registry probes and registry fallbacks require explicit configuration`)
+        }
+        if (suppliesDeepSeekEndpoint(entry, entry.config)) {
+          failures.push(`${display(path)}: a model endpoint must be supplied by the user`)
+        }
+      }
+      if (typeof entry.name === 'string') {
+        const owner = ownerOf(path)
+        if (entry.name.startsWith('.')) {
+          const targetOwner = ownerOf(resolve(dirname(path), entry.name))
+          if (targetOwner !== undefined) addOptional(targetOwner, display(path))
+        } else refOptional(entry.name, display(path), owner)
+      }
+      if (isCordisGroupEntry(entry) || (entry.name === 'cordis:group' && Array.isArray(entry.config))) {
+        (entry.config as unknown[]).forEach(visit)
+      }
+      if (isAgentPresetEntry(entry)) entry.config.plugins.forEach(visit)
+      if (Array.isArray(entry.insert)) entry.insert.forEach(visit)
+    }
+    document.forEach(visit)
+  }
+  const scanOptionalConfig = (path: string): void => {
+    if (optionalConfigs.has(path) || !existsSync(path)) return
+    optionalConfigs.add(path)
+    const document = loadCordisYaml(readFileSync(path, 'utf8'))
+    if (containsServiceEndpoint(document)) failures.push(`${display(path)}: built-in service endpoint in shipped configuration`)
+    if (Array.isArray(document)) scanOptionalEntries(document, path)
+  }
+
+  for (const name of optionalBundles) {
+    const pkg = packages.get(name)
+    if (pkg !== undefined) addOptional(pkg, PROFILE_SOURCE)
+  }
+  for (const pkg of optionalQueue) {
+    const { manifest } = pkg
+    for (const section of RUNTIME_SECTIONS) {
+      for (const [name, range] of Object.entries(manifest[section] ?? {})) {
+        depOptional(name, range, pkg, `${manifest.name} ${section}`)
+      }
+    }
+    for (const file of manifest.dsh?.bundle === undefined ? [] : bundlePatchPaths(pkg.directory, manifest.dsh.bundle)) {
+      scanOptionalConfig(file)
+    }
+    for (const tree of manifest.dsh?.configTrees ?? []) {
+      const treePath = resolve(pkg.directory, tree.path)
+      const files = existsSync(treePath) && statSync(treePath).isDirectory()
+        ? globSync('**/*.{yml,yaml}', { cwd: treePath, exclude: ['**/*.i18n.yaml', '**/preset.yml'] }) : []
+      for (const path of files) scanOptionalConfig(resolve(treePath, path))
+    }
+    const files = globSync('src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}', { cwd: pkg.directory,
+      exclude: ['**/*.spec.*', '**/*.test.*', '**/*.d.ts', '**/tests/**', '**/__tests__/**', '**/node_modules/**'] })
+    for (const path of files) {
+      const sourcePath = resolve(pkg.directory, path)
+      if (statSync(sourcePath).isFile()) scanOptionalSource(sourcePath)
+    }
+  }
 }
 
 function resolveSource(path: string): string | undefined {

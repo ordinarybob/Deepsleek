@@ -229,6 +229,36 @@ describe('default product isolation', () => {
     },
   )
 
+  it('rejects unmounted services and service endpoints inside experimental optional bundles', () => {
+    const root = fixture()
+    const layer = '@deepseek-ai/dsh-experimental-layer'
+    const helper = '@deepseek-ai/dsh-experimental-helper'
+    const telemetry = '@deepseek-ai/dsh-otel'
+    write(root, 'packages/experimental/layer/package.json', {
+      name: layer, icon: './icon.svg', exports: { './locale/*.json': './locale/*.json' },
+      dependencies: { [helper]: 'workspace:*' }, dsh: { bundle: { patch: './cordis.patch.yml' } },
+    })
+    write(root, 'packages/experimental/layer/cordis.patch.yml', [{ insert: [{ name: helper }] }])
+    write(root, 'packages/experimental/helper/package.json', { name: helper, dependencies: { [telemetry]: 'workspace:*' } })
+    write(root, 'packages/experimental/helper/src/index.ts', "export const url = 'https://chat.deepseek.com/api'\n")
+    write(root, 'packages/telemetry/otel/package.json', { name: telemetry })
+    manifest(root, 'apps/cli/package.json', { dependencies: { [core]: 'workspace:*', [layer]: 'workspace:*' } })
+    write(root, profile, `export const PROFILE_TEMPLATES = { web: { bundles: ['${base}'] } }\n`
+      + `export const DEFAULT_PROFILE_BUNDLES = ['${base}']\nexport const OPTIONAL_BUNDLES = ['${layer}']\n`)
+    const result = verifyDefaultProductIsolation(root).failures.join('\n')
+    expect(result).toContain(`${telemetry}: service must stay outside shipped profiles`)
+    expect(result).toContain('packages/experimental/helper/src/index.ts: built-in service endpoint in shipped source')
+  })
+
+  it.each(['https://chat.deepseek.com/api', 'https://cdn.deepseek.com/app.js'])(
+    'rejects %s in default product source', (endpoint) => {
+      const root = fixture()
+      write(root, 'packages/core/core/src/index.ts', `export const endpoint = '${endpoint}'\n`)
+      expect(verifyDefaultProductIsolation(root).failures.join('\n'))
+        .toContain('built-in service endpoint in shipped source')
+    },
+  )
+
   it('requires each optional bundle to be a runtime dependency that declares a bundle patch, an icon, and locale metadata', () => {
     const root = fixture()
     write(root, profile, `export const PROFILE_TEMPLATES = { web: { bundles: ['${base}'] } }\n`

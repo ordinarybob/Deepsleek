@@ -129,6 +129,18 @@ it('dispatches only packaged helpers with their original argv and required launc
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
+it('forwards unrelated absolute arguments when optional helper packages are absent', async () => {
+  const { root, run, file } = await fixture()
+  try {
+    const unrelated = join(root, 'input.txt')
+    await file(unrelated, 'ok')
+    const args = [unrelated, 'value']
+    const result = await run(undefined, { DSH_DIALOG_TITLE: 'Pick', LIVESHARE_TUNNEL_MODE: 'gateway', DSH_SPEECH_TOKEN: 'test' }, args, true).done
+    expect(result.code, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual({ argv: args })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
 it('supplies downloaded Node and pnpm to profile and CLI package operations without changing the host PATH', async () => {
   const { root, cache, run, file } = await fixture()
   try {
