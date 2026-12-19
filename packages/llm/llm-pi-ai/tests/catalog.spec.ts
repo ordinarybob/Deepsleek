@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LlmRuntime, { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 const configurations = new WeakMap<Context, Awaited<ReturnType<typeof liveConfig>>>()
@@ -170,7 +171,7 @@ describe('hand-declared providers', () => {
       resolved.get(route)?.piProvider?.getModels() ?? []
 
     expect(modelsOf('acme-gateway')).toMatchObject([
-      { id: 'bare', contextWindow: 262_144, maxTokens: 32_768 },
+      { id: 'bare', contextWindow: 1_000_000, maxTokens: 128_000 },
       { id: 'sized', contextWindow: 8192, maxTokens: 512 },
     ])
     // The fallback is a guess, so a deployment whose gateway serves smaller
@@ -453,35 +454,54 @@ describe('catalog routes with per-model configuration', () => {
     expect(catalogProvider('azure-openai-responses')).toBeUndefined()
   })
 
-  it('requires a protocol for an uncataloged model on the mixed Azure route', () => {
+  it('refuses an uncataloged model on the mixed Azure route and names a custom model API', () => {
     expect(() => resolveProfiles({ azure: { models: [{ id: 'private-deployment' }] } }))
-      .toThrow(/needs an api/)
+      .toThrow('llm-pi-ai: provider "azure" cannot serve model "private-deployment"; the installed catalog does not '
+        + 'list it, and this provider\'s models use more than one API protocol, so its protocol cannot be inferred; '
+        + 'add the model through a custom model API instead')
   })
 
-  it.each(['azure-openai-responses', 'openai-completions'])(
-    'sends Azure %s requests with the configured deployment name',
-    async (api) => {
+  it.each([
+    ['azure-openai-responses', true],
+    ['azure-openai-responses', false],
+    ['openai-completions', true],
+    ['openai-completions', false],
+  ] as const)(
+    'sends Azure %s to the configured deployment with explicit profile endpoint=%s',
+    async (api, explicit) => {
+      const item = { type: 'message', id: 'msg_azure', role: 'assistant', content: [{ type: 'output_text', text: 'hello', annotations: [] }] }
       const events = api === 'openai-completions' ? textEvents : [
         '{"type":"response.created","response":{"id":"resp_azure"}}',
-        '{"type":"response.completed","response":{"id":"resp_azure","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4}}}',
+        JSON.stringify({ type: 'response.output_item.added', output_index: 0, item }),
+        JSON.stringify({ type: 'response.output_item.done', output_index: 0, item }),
+        JSON.stringify({ type: 'response.completed', response: {
+          id: 'resp_azure', status: 'completed', output: [item], usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 },
+        } }),
       ]
-      const server = await mockServer([{ events }])
+      const ambient = await mockServer([{ events }])
+      const configured = await mockServer([{ events }])
       const provider = resolveProfiles({ azure: {} }).get('azure')!.piProvider!
       const model = provider.getModels().find(model => model.api === api)!
-      const stream = provider.streamSimple(model, normalizeContext({ messages: [] }), {
-        apiKey: 'test-key',
-        env: {
-          AZURE_OPENAI_BASE_URL: server.url,
-          AZURE_OPENAI_API_VERSION: 'v1',
-          AZURE_OPENAI_DEPLOYMENT_NAME_MAP: `${model.id}=private-deployment`,
-        },
-      })
-
-      expect(await stream.result()).toMatchObject({ provider: 'azure', stopReason: 'stop' })
+      vi.stubEnv('AZURE_OPENAI_BASE_URL', ambient.url)
+      vi.stubEnv('AZURE_OPENAI_API_VERSION', 'v1')
+      vi.stubEnv('AZURE_OPENAI_DEPLOYMENT_NAME_MAP', `${model.id}=private-deployment`)
+      const ctx = await harness({ providers: { azure: {
+        apiKeyEnv: KEY_ENV, headers: { 'X-Deployment-Key': 'fixture-deployment' },
+        ...explicit ? { baseURL: configured.url } : {},
+      } } })
+      const result = await assemble(ctx, { provider: 'azure', model: model.id, messages: [] })
+      expect(result.finish).toEqual({ kind: 'stop' })
+      const server = explicit ? configured : ambient
+      expect((explicit ? ambient : configured).requests).toHaveLength(0)
+      expect(server.headers[0]?.['x-deployment-key']).toBe('fixture-deployment')
       expect(server.requests).toEqual([expect.objectContaining({ model: 'private-deployment' })])
       expect(server.paths).toEqual([api === 'openai-completions' ? '/chat/completions' : '/responses?api-version=v1'])
     },
   )
+
+  it('rejects a blank Azure endpoint before it can fall back to ambient configuration', () => {
+    expect(() => resolveProfiles({ azure: { baseURL: '   ' } })).toThrow('empty baseURL')
+  })
 
   it('serves the installed catalog untouched when the profile lists no models', async () => {
     const server = await mockServer([])
@@ -694,7 +714,7 @@ describe('per-model reasoning efforts', () => {
     // defaulting, which is asymmetric: an absent key means "supported" for the
     // five base levels but "unsupported" for xhigh/max. A profile author
     // should not need to know that. Declared `off` with no value stays absent
-    // from the map — supported, send nothing.
+    // from the map — supported, dispatched the protocol's own way.
     expect(model.thinkingLevelMap).toEqual({
       minimal: null,
       medium: null,
@@ -809,7 +829,7 @@ describe('modelOverrides', () => {
 
   it('refuses every override that lands nowhere instead of skipping it', () => {
     expect(() => resolveProfiles({
-      deepseek: { modelOverrides: { 'no-such-model': { name: 'ghost' } } },
+      deepseek: { baseURL: 'https://catalog.test', modelOverrides: { 'no-such-model': { name: 'ghost' } } },
     })).toThrow(/which the installed catalog does not describe/)
     expect(() => resolveProfiles({
       'acme-gateway': {
@@ -822,12 +842,13 @@ describe('modelOverrides', () => {
     const declaredOnly = deepseekModel()
     expect(() => resolveProfiles({
       deepseek: {
+        baseURL: 'https://catalog.test',
         models: [{ id: declaredOnly.id }],
         modelOverrides: { [declaredOnly.id]: { name: 'renamed' } },
       },
     })).toThrow(/models already replaces the served catalog/)
     expect(() => resolveProfiles({
-      deepseek: { modelOverrides: { '': { name: 'nameless' } } },
+      deepseek: { baseURL: 'https://catalog.test', modelOverrides: { '': { name: 'nameless' } } },
     })).toThrow(/empty model id/)
     // The dict key is the id; a value smuggling its own would quietly rename
     // the model it meant to customize. The schema passes unknown keys
@@ -835,7 +856,7 @@ describe('modelOverrides', () => {
     // indirection mirrors that boundary by sidestepping the literal check.
     const smuggled = { name: 'x', id: 'other' }
     expect(() => resolveProfiles({
-      deepseek: { modelOverrides: { [deepseekModel().id]: smuggled } },
+      deepseek: { baseURL: 'https://catalog.test', modelOverrides: { [deepseekModel().id]: smuggled } },
     })).toThrow(/sets "id", which is the dict key/)
   })
 })
@@ -899,7 +920,7 @@ describe('compat switches', () => {
   it('rejects a model-level switch on a protocol that has no such field, naming what it offers', () => {
     expect(() => resolveProfiles({
       anthropic: {
-        models: [{ id: 'claude-sonnet-4-5', compat: { thinkingFormat: 'openai' } }],
+        models: [{ id: 'claude-sonnet-4-6', compat: { thinkingFormat: 'openai' } }],
       },
     })).toThrow(/its api is "anthropic-messages", which does not take it.*exists on openai-completions/s)
   })
@@ -1076,7 +1097,7 @@ describe('compat switches', () => {
     await assemble(ctx, {
       provider: 'acme-gateway',
       model: 'acme-think',
-      reasoningEffort: ReasoningEffortId('high'),
+      reasoningEffort: brandString<ReasoningEffortId>('high'),
       system: 'you are a harness',
       messages: [],
     })
@@ -1115,6 +1136,7 @@ describe('compat switches', () => {
   it('refuses a valueless compat key on a model entry too', () => {
     expect(() => resolveProfiles({
       deepseek: {
+        baseURL: 'https://catalog.test',
         modelOverrides: { 'deepseek-flash': { compat: { requiresReasoningContentOnAssistantMessages: null } } as never },
       },
     })).toThrow(/model "deepseek-flash" sets compat "requiresReasoningContentOnAssistantMessages" with no value/)

@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Voice input",
-    "description": "Transcribe recordings locally with SenseVoice; first use requires installing dependencies"
+    "description": "Dictate with local SenseVoice recognition or configure another speech provider.",
+    "detail": "docs/DETAIL.md"
   }
 }

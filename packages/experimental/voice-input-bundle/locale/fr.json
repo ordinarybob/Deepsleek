@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Saisie vocale",
+    "description": "Dictez avec SenseVoice en local ou configurez un autre fournisseur de reconnaissance vocale.",
+    "detail": "docs/DETAIL.md"
+  }
+}

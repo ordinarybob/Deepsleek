@@ -1,0 +1,8 @@
+# The test registers a local synthesizer and exercises playback through the shipped registry.
+- id: text-to-speech
+  config:
+    defaultProvider: fixture-speech
+- id: read-aloud
+  config:
+    segmentSeconds: 5
+    dispatchBelowSeconds: 3

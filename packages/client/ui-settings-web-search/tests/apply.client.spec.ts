@@ -2,7 +2,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -26,15 +26,13 @@ async function bench(served?: string[]) {
   const describeSettings = vi.fn(() => Promise.resolve(served === undefined
     ? { ok: false, error: new RemoteError('gateway/internal', 'no provider', {}) }
     : { ok: true, value: { writable: true, hasDocument: true, namespaces: served.map(ns => view(ns)) } }))
-  const providers = vi.fn(() => Promise.resolve({
-    ok: true, value: { search: [{ id: 'exa', available: true }], fetch: [{ id: 'http', available: true }] },
-  }))
-  new TestRemote(ctx, {
+  const listProviders = vi.fn(() => Promise.resolve({ ok: true, value: { search: [], fetch: [] } }))
+  const remote = new TestRemote(ctx, {
     settings: { describe: describeSettings },
-    web: { providers },
+    web: { listProviders },
   })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, describeSettings, providers }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, describeSettings, listProviders, remote }
 }
 
 /** The Plugins page's item slot, as its owner declares it. */
@@ -54,7 +52,7 @@ describe('ui-settings-web-search apply', () => {
     expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.web', 'configForms'])
   })
 
-  it('registers the page while the Host serves web, titled in the active locale', async () => {
+  it('registers the page while the Host serves the web namespace, titled in the active locale', async () => {
     const { ctx, slots } = await bench(['web'])
     declareRoot(slots)
 
@@ -63,26 +61,38 @@ describe('ui-settings-web-search apply', () => {
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     const entry = slots.entries('plugins.item')[0]!
     expect(entry.options).toMatchObject({ id: 'web-search', order: 20 })
-    expect(resolveSlotLabel(entry.options.label)).toBe('网页搜索')
+    expect(resolveSlotLabel(entry.options.label)).toBe('网页搜索与获取')
     expect(entry.locale).toBe(NS)
     const face = (entry.inject as () => Pick<WebSearchCardFace, 'hooks'>)()
     expect(Object.keys(face.hooks)).toEqual(['webSearchCard'])
   })
 
-  it('reads the registered providers from the web namespace', async () => {
-    const { ctx, slots, providers } = await bench(['web'])
-    declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
-    await vi.waitFor(() => { expect(providers).toHaveBeenCalled() })
-  })
-
-  it('registers nothing while web is not served', async () => {
+  it('registers nothing while the web namespace is not served', async () => {
     const { ctx, slots, describeSettings } = await bench(['shell'])
     declareRoot(slots)
     await ctx.plugin({ inject: [...inject], apply }).await()
     await vi.waitFor(() => { expect(describeSettings).toHaveBeenCalled() })
 
     expect(slots.entries('plugins.item')).toHaveLength(0)
+  })
+
+  it('re-reads the providers when the Host reports a registration change or the connection resets', async () => {
+    const { ctx, slots, listProviders, remote } = await bench()
+    declareRoot(slots)
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    await vi.waitFor(() => { expect(listProviders).toHaveBeenCalledTimes(1) })
+
+    remote.emit('web/providers-changed', [])
+    await vi.waitFor(() => { expect(listProviders).toHaveBeenCalledTimes(2) })
+    ctx.emit('connection/reset')
+    await vi.waitFor(() => { expect(listProviders).toHaveBeenCalledTimes(3) })
+
+    await fiber.dispose()
+    remote.emit('web/providers-changed', [])
+    ctx.emit('connection/reset')
+    await Promise.resolve()
+    expect(listProviders).toHaveBeenCalledTimes(3)
   })
 
   it('collapses the page on teardown', async () => {

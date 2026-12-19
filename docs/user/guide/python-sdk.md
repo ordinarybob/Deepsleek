@@ -2,15 +2,16 @@
 
 English | [中文](python-sdk.zh.md)
 
-This tutorial builds the Python SDK from source, runs the shipped standalone minimal profile, and shows how to customize the same `dsh` profile from your own program.
+Build the Deepsleek Python SDK and matching runtime from source, run the standalone minimal profile and customize it in your own program.
 
 ## Prerequisites
 
 - Python 3.10 or newer
 - Git
-- Node.js 22 (22.19 or newer) or Node.js 24 or newer, and pnpm, to build the runtime
-- Linux x64, Linux arm64, macOS 14 or newer on arm64, or Windows x64
-- A DeepSeek-compatible API endpoint and credential
+- Node.js 24.22.3 or a later 24.x release, or Node.js 26.13.1 or newer, and pnpm 11.28.5 for the build
+- Linux with glibc 2.28 or newer on x64 or arm64, macOS 14 or newer on x64 or arm64, or Windows x64
+- For Linux source builds, a C/C++ toolchain, the development headers for the Node.js installation running the build and `musl-gcc` (provided by `musl-tools` on Debian and Ubuntu)
+- An Anthropic Messages-compatible endpoint that serves your chosen model and a key for that endpoint
 - An isolated workspace and an isolated Harness home
 
 ## Install the SDK
@@ -44,11 +45,11 @@ python -m pip install -e python/sdk-runtime -e python/sdk
 
 :::
 
-The installation includes the matching native runtime and the `dsh` command. Normal SDK execution needs no system Node.js. Repository contributors who build the artifacts should use the [Python contributor workflow](../../../python/development.md).
+The installation includes the matching runtime and the `dsh` command. After the build the SDK can run without system Node.js. See the [Python contributor workflow](../../../python/development.md) for runtime build targets.
 
 ## Run the checked-in example
 
-Export the credential and, when needed, a compatible proxy endpoint:
+Set both variables for the Messages-compatible service you intend to use. Replace the loopback example with your own service's base URL.
 
 <div>
 <a id="linux-and-macos-1"></a>
@@ -59,12 +60,12 @@ Export the credential and, when needed, a compatible proxy endpoint:
 
 ```sh [Linux/macOS]
 export DEEPSEEK_API_KEY=sk-your-key-here
-# export DEEPSEEK_BASE_URL=http://127.0.0.1:8000/v1
+export DEEPSEEK_BASE_URL=http://127.0.0.1:8000/v1
 ```
 
 ```powershell [Windows PowerShell]
 $env:DEEPSEEK_API_KEY = "sk-your-key-here"
-# $env:DEEPSEEK_BASE_URL = "http://127.0.0.1:8000/v1"
+$env:DEEPSEEK_BASE_URL = "http://127.0.0.1:8000/v1"
 ```
 
 :::
@@ -96,7 +97,7 @@ python python/sdk/examples/minimal.py `
 
 :::
 
-The script prints the final assistant response. The selected home receives the generated `sdk-minimal` profile, installed plugins, and uncompressed JSONL session logs under `sessions/`. The example and SDK never silently read `~/.dsh`.
+The script prints the final assistant response or the command result supplied by the selected profile. The selected home receives the generated `sdk-minimal` profile, installed plugins, and uncompressed JSONL session logs under `sessions/`. The example and SDK never silently read `~/.dsh`.
 
 ## Use the SDK in your program
 
@@ -167,23 +168,38 @@ The bundled runtime includes `str_replace_editor`, but `sdk-minimal` omits it fr
 
 Pass `patches=("/absolute/path/to/editor.patch.yml",)` when constructing `DeepSeekHarness(profile="sdk-minimal", ...)`, or put the patch in `$DSH_HOME/profiles/sdk-minimal/cordis.patch.yml` for persistent configuration. On the next runtime launch, model requests include `str_replace_editor` beside the default tools. The local filesystem provider uses the runtime working directory for relative paths; like the minimal shell, it does not confine access to that directory. The same patch works with the standard `sdk` profile.
 
+<a id="enable-team-mode"></a>
+### Enable Team mode
+
+Use the standard `sdk` profile for Agent Teams; `sdk-minimal` does not include subagents or Team services. Save the [Team patch](../../../apps/cli/config/examples/team-mode.yml) as `team-mode.yml`:
+
+```yaml
+- id: agent-team
+  config:
+    defaultEnabled: true
+```
+
+Pass its absolute path in the SDK's `patches` option with `profile="sdk"`. Python uses `patches=("/absolute/path/to/team-mode.yml",)`; TypeScript uses `patches: ["/absolute/path/to/team-mode.yml"]`. The patch replaces the `agent-team` row's whole configuration, so include any custom `maxTasks` limit in the same mapping.
+
+Create a new root Session and ask it to create and list a shared task. Its first model request includes the Team tools and collaboration guidance. The root saves its mode, and subagents share it. Resuming an existing Session preserves its mode, even if it was explicitly turned off or never enabled; changing or removing this patch does not override saved selections. See the [Team service reference](../../../packages/team/agent-team/README.md#use-this-package) for mode and task semantics.
+
 ## Understand the minimal profile
 
 | Property | Value |
 |---|---|
 | System prompt | `DSH_SYSTEM_PROMPT`, falling back to `You are a helpful software engineer assistant.` |
 | Model in `minimal.py` | `--model`, then `DSH_MODEL`, then `deepseek-v4-flash` |
-| Model-facing tools | Persistent `bash` on Linux/macOS or `pwsh` on Windows, `read_image`, and `working_directory` |
+| Model-facing tools | Persistent `bash` on Linux/macOS or `pwsh` on Windows, and `read_image` |
 | Shell timeout | 300 seconds |
 | Optional runtime context | Absent |
 | Context compaction | Automatic; summarizes older history through an additional model request |
 | Session persistence | Uncompressed JSONL under `<dsh_home>/sessions` |
 
-The profile's sole bundle inserts the complete tree over an empty root and does not include `dsh-base`; later base-profile tools therefore cannot appear implicitly. It contains the SDK protocol, one environment-configured DeepSeek adapter, local execution, and persistence, while text file tools, settings, managed credentials, OTel telemetry, Web tools, subagents, and local instruction discovery are absent. It pins `danger-full-access`, so the platform-selected persistent shell can modify any path visible to the runtime; use a disposable checkout or container.
+The `sdk-minimal` profile contains the SDK protocol, one environment-configured DeepSeek adapter, local execution and persistence. Its standalone bundle omits `dsh-base`, the text file tools, settings, managed credentials, Web tools, subagents and local instruction discovery. The persistent shell uses `danger-full-access` and can modify any path the runtime can access. Use a disposable checkout or container.
 
-Image reading requires an image-capable route. Automatic compaction preserves the complete Session log; see the [bundle reference](../../../packages/bundle/sdk-minimal/README.md) for model and storage effects. SDK prompt text does not execute `/compact` or other slash commands.
+Image reading requires an image-capable route. Automatic compaction preserves the complete Session log; see the [bundle reference](../../../packages/bundle/sdk-minimal/README.md) for model and storage effects. In this `sdk-minimal` composition, unsupported slash input remains ordinary prompt text.
 
-The installed wheel still packages the full `web` profile and frontend assets. Run `dsh web` against an explicit `DSH_HOME` when a Python SDK deployment also needs the browser application; `web` is a separate CLI application and cannot serve a Python SDK client.
+The runtime also includes the `web` profile and frontend assets. Start `dsh web` with an explicit `DSH_HOME` for browser use. The `web` CLI application cannot serve a Python SDK client.
 
 Use a fresh home when profiles, plugins, credentials, settings, and sessions must be isolated. Use a fresh session id for independent work; reuse a harness, home, and id only to continue the same durable conversation and session-owned resources.
 

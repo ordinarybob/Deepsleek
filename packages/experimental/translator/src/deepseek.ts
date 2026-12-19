@@ -3,7 +3,8 @@ import { FiberState, type Context, type Fiber } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { BlockAssembler, ReasoningEffortId, type LlmRuntime, type GenerateOptions, type RequestUserInput, type FinishReason, type TextBlock } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { BlockAssembler, type ReasoningEffortId, type LlmRuntime, type GenerateOptions, type RequestUserInput, type FinishReason, type TextBlock } from '@deepseek-ai/dsh-llm'
 import type { Config as OfficialNativeConfig } from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
@@ -62,10 +63,11 @@ function nativeOwner(ctx: Context, provider: PaidTranslationProvider): NativeOwn
   const llm = ctx.get('llm'), loader = ctx.get('loader')
   if (llm === undefined || loader === undefined || !llm.listProviders().some(row => row.id === provider)) return undefined
   const directory = llm.listConfigurableProviders().find(row => row.provider === provider)
-  if (directory === undefined || directory.settingsPath.length !== 0) return undefined
+  // The native route reports a missing endpoint here even when its local catalog is visible.
+  if (directory === undefined || directory.settingsPath.length !== 0 || directory.error !== undefined) return undefined
   const entry = [...loader.entries()].find(row => row.options.id === directory.settingsNs && row.options.name === OWNER_PACKAGE)
   if (entry?.fiber?.state !== FiberState.ACTIVE) return undefined
-  return { llm, fiber: entry.fiber, provider, config: entry.fiber.config as OfficialNativeConfig }
+  return { llm, fiber: entry.fiber.ctx.fiber, provider, config: entry.fiber.effectiveConfig as OfficialNativeConfig }
 }
 
 function unchanged(ctx: Context, provider: PaidTranslationProvider, previous: EligibleOwner): NativeOwner | undefined {
@@ -153,7 +155,7 @@ export async function translateWithDeepSeek(ctx: Context, spec: PaidTranslationS
       }
     }, { global: true })
     const prepared = await awaitMetadata(() => owner.llm.prepareCall({ provider: spec.provider, model: MODEL,
-      reasoningEffort: ReasoningEffortId('off'), maxTokens: config.deepseekMaxOutputTokens }, timeout.signal), timeout.signal, track)
+      reasoningEffort: brandString<ReasoningEffortId>('off'), maxTokens: config.deepseekMaxOutputTokens }, timeout.signal), timeout.signal, track)
     timeout.signal.throwIfAborted()
     if (await eligible(ctx, spec.provider, timeout.signal, track) === undefined || unchanged(ctx, spec.provider, accepted) === undefined) {
       throw new TranslationError('TRANSLATION_UNAVAILABLE', 'Native Flash translation provider changed before dispatch')

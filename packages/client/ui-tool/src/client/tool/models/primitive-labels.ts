@@ -7,8 +7,8 @@ import type {
   ReadBlockLabels,
   SearchBlockLabels,
   WebBlockLabels,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 type T = TranslateNS<'conversation'>
 
@@ -30,10 +30,6 @@ export function markdownLabels(t: T): MarkdownLabels {
   return {
     code: { copyLabel: t('copy'), copiedLabel: t('copied'), toolbarLabels: codeToolbarLabels(t) },
     footnotes: t('markdown.footnotes'),
-    links: {
-      open: t('markdown.openLink'), openInBrowser: t('markdown.openLinkInBrowser'), copyAddress: t('markdown.copyLinkAddress'),
-      openFile: t('markdown.openFile'), copyPath: t('markdown.copyPath'), copy: t('copy'),
-    },
   }
 }
 

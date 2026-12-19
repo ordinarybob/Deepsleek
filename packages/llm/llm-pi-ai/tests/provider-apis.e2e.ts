@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { AttachmentId, AttachmentStore, ImageVariantId } from '@deepseek-ai/dsh-attachment'
+import { AttachmentStore } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment/types'
 import type {
   ImageAttachmentLimits,
   ImageAttachmentRef,
@@ -10,7 +11,8 @@ import type {
   SaveImageAttachment,
   StoredImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
-import LlmRuntime, { createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LlmRuntime, { createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import type { PiAiReplayResponse } from '../src/replay.ts'
@@ -25,12 +27,11 @@ interface ProviderCase {
   headers?: Record<string, string>
 }
 
-const openAIBaseURL = process.env.DSH_PI_AI_OPENAI_BASE_URL
-const azureOpenAIKey = process.env.AZURE_OPENAI_API_KEY
-// Strictly ANTHROPIC_*: the DeepSeek endpoint does not serve the anthropic-messages
-// protocol, so falling back to DEEPSEEK_API_KEY turns the keyless skip into a 404.
-const anthropicApiKey = process.env.ANTHROPIC_API_KEY
-const anthropicBaseURL = process.env.DSH_PI_AI_ANTHROPIC_BASE_URL
+const openAIBaseURL = process.env.DSH_PI_AI_OPENAI_BASE_URL?.trim()
+const azureOpenAIKey = process.env.AZURE_OPENAI_API_KEY?.trim()
+// Keep each provider's credential paired with its own configured endpoint.
+const anthropicApiKey = process.env.ANTHROPIC_API_KEY?.trim()
+const anthropicBaseURL = process.env.DSH_PI_AI_ANTHROPIC_BASE_URL?.trim()
 
 const providerCases: ProviderCase[] = [
   {
@@ -96,7 +97,7 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
           return Promise.reject(new Error('unknown e2e attachment fixture'))
         }
         return Promise.resolve({
-          variantId: ImageVariantId(`sha256:${'f'.repeat(64)}`),
+          variantId: brandString<ImageVariantId>(`sha256:${'f'.repeat(64)}`),
           attachment: fixture.ref,
           data: fixture.data,
           mediaType: fixture.ref.mediaType,
@@ -166,7 +167,7 @@ const lookupTool: ToolSchema = {
 }
 
 for (const profile of providerCases) {
-  describe.skipIf(profile.apiKey === undefined)(
+  describe.skipIf(!profile.apiKey || !profile.baseURL)(
     `llm-pi-ai ${profile.provider} e2e (${profile.api})`,
     () => {
       it('streams text with usage and native replay metadata', async () => {
@@ -210,7 +211,7 @@ for (const profile of providerCases) {
             ...prompt,
             first.message,
             createToolResultMessage({
-              callId: ToolCallId(call!.id),
+              callId: brandString<ToolCallId>(call!.id),
               content: [{ type: 'text', text: 'The code blue means ocean.' }],
               isError: false,
             }),
@@ -230,7 +231,7 @@ for (const profile of providerCases) {
             new URL('./fixtures/qr-code.png', import.meta.url),
           ))
           const ref: ImageAttachmentRef = {
-            attachmentId: AttachmentId(`sha256:${'a'.repeat(64)}`),
+            attachmentId: brandString<AttachmentId>(`sha256:${'a'.repeat(64)}`),
             mediaType: 'image/png',
             bytes: data.byteLength,
             width: 256,

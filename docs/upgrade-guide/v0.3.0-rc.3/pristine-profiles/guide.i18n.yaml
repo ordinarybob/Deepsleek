@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.3/pristine-profiles/guide.md
+/:
+  en: 28f2aab0177d6bed
+  zh: be5727c26419fbac
+/moving-a-profile-to-deepsleek:
+  en: 6bca5f34c835796e
+  zh: b89af9e9256a0830
+/moving-a-profile-to-deepsleek/change:
+  en: 68de2b263afa1c47
+  zh: ee24e7e2a423218c
+/moving-a-profile-to-deepsleek/migration:
+  en: 239d24f15ee5d380
+  zh: d6d5f20350a2ac62

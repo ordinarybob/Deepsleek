@@ -1,0 +1,5 @@
+- button "Copy"
+- button "Stop reading"
+- tooltip "Stop reading"
+- button "Branch into a new conversation"
+- text: {{clock}}

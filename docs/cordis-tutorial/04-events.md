@@ -137,7 +137,7 @@ In the second call, listener 1 runs first. It calls `next()`, and `next()` runs 
 
 This repository has a standing rule: **a waterfall listener that only observes or annotates must call `next()`** ([waterfall semantics](../cordis-primer.md#cordis-waterfall-semantics)). Returning without calling `next()` always stops the chain, so do it only on purpose. If a logging listener forgets to call `next()`, the listeners after it and the default callback never run, and nothing reports it.
 
-The harness uses waterfalls for decisions that cooperating plugins may wrap or answer: [`agent/request`](../subsystems/core.md#agentrequest--waterfall) lets a plugin replace the model-call config, and [`approval/request`](../subsystems/approval.md#approvalrequest--waterfall) lets a policy answer instead of the user.
+The harness uses waterfalls for decisions that cooperating plugins may wrap or answer: [`agent/pre-step`](../subsystems/core.md#agentpre-step--waterfall) lets a plugin reject a proposed step or replace its input, and [`approval/request`](../subsystems/approval.md#approvalrequest--waterfall) lets a policy answer instead of the user.
 
 Next: [Configuration](05-config.md) — plugin options from `cordis.yml`.
 

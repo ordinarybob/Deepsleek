@@ -1,7 +1,6 @@
 import { defineConfig } from 'tsdown'
-import { fileURLToPath } from 'node:url'
+import { copyFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
-import { repositoryClientBuildEnvironment, resolveClientBuildEnvironment } from '../../scripts/client-build-environment.ts'
 import { packagedImportsPlugin } from './scripts/desktop-bundle-imports.mjs'
 
 // This config runs after the workspace tsdown pass, not inside it: the main bundle inlines
@@ -18,19 +17,13 @@ const mainProcessImports = { packages: new Set(['electron', ...Object.keys(manif
  */
 const preloadImports = { packages: new Set(['electron', 'events', 'timers', 'url']), nodeBuiltins: false }
 
-const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url))
-
-/** Use the client environment this build already received, otherwise the repository's own version and commit. */
-const clientEnvironment = resolveClientBuildEnvironment(process.env.DSH_CLIENT_VERSION === undefined
-  ? repositoryClientBuildEnvironment(REPOSITORY_ROOT, process.env)
-  : process.env)
-const clientVersion = clientEnvironment.DSH_CLIENT_VERSION
-if (clientVersion === undefined) throw new Error('desktop build: the client environment carries no DSH_CLIENT_VERSION')
-
-/** Inline the one public build value the Node entry reads; every other variable stays a runtime lookup. */
-const clientVersionDefine = { 'process.env.DSH_CLIENT_VERSION': JSON.stringify(clientVersion) }
-
 export default defineConfig([
+  {
+    entry: ['lib/types/operation-report-worker.js'],
+    plugins: [packagedImportsPlugin({ packages: new Set(), nodeBuiltins: true })],
+    outDir: 'lib', format: ['esm'], platform: 'node', target: 'es2024',
+    fixedExtension: false, dts: false, clean: false, outputOptions: { codeSplitting: false },
+  },
   {
     entry: ['lib/types/command-manager-entry.js'],
     plugins: [packagedImportsPlugin({ packages: new Set(), nodeBuiltins: true })],
@@ -41,13 +34,17 @@ export default defineConfig([
     fixedExtension: false,
     dts: false,
     clean: false,
-    codeSplitting: false,
-    deps: { alwaysBundle: ['@deepseek-ai/dsh-atomic-write'] },
+    outputOptions: { codeSplitting: false },
+    // The standalone worker has no node_modules; inline even production dependencies.
+    deps: { alwaysBundle: ['@deepseek-ai/dsh-atomic-write', '@deepseek-ai/dsh-error'] },
   },
   {
     entry: ['lib/types/main.js'],
     plugins: [packagedImportsPlugin(mainProcessImports)],
-    define: clientVersionDefine,
+    onSuccess: () => copyFile(
+      new URL('../../packages/client/ui-theme/src/styles/design-platform.css', import.meta.url),
+      new URL('./lib/design-platform.css', import.meta.url),
+    ),
     outDir: 'lib',
     format: ['esm'],
     platform: 'node',
@@ -63,7 +60,7 @@ export default defineConfig([
     plugins: [packagedImportsPlugin(preloadImports)],
     outDir: 'lib',
     format: 'cjs' as const,
-    codeSplitting: false,
+    outputOptions: { codeSplitting: false },
     platform: 'node' as const,
     target: 'es2024',
     fixedExtension: false,

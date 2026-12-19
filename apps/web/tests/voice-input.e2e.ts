@@ -28,6 +28,7 @@ it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from stan
     }
   })
   const overlay = join(scratch, 'voice.patch.yml')
+  // Replace the bundled local recognizer with the recorded recognizer below.
   await writeFile(overlay, '- id: speech-to-text-sensevoice\n  disabled: true\n')
   const prompt = fixtureUserPrompts(await readFile(fixture, 'utf8'))[0]!
   const prefix = 'Use the bash tool to '

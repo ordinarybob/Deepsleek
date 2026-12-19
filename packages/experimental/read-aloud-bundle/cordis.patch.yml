@@ -1,0 +1,7 @@
+- insert:
+    - id: text-to-speech
+      name: '@deepseek-ai/dsh-text-to-speech'
+    - id: read-aloud
+      name: '@deepseek-ai/dsh-read-aloud'
+    - id: ui-read-aloud
+      name: '@deepseek-ai/dsh-client-ui-read-aloud'

@@ -1,4 +1,4 @@
-/** Empty local caches guide explicit enablement to plugin setup without starting installation. */
+/** Enabling voice input with empty caches offers local setup without starting a download. */
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
@@ -8,7 +8,7 @@ import { newEnglishPage } from './support.ts'
 const bundle = fileURLToPath(new URL('../../../packages/experimental/voice-input-bundle', import.meta.url))
 const expected = fileURLToPath(new URL('./expected/voice-setup.expected.md', import.meta.url))
 
-it('guides a newly enabled voice plugin to installation and lets the user postpone it', async () => {
+it('offers local setup when enabling voice input and lets the user postpone it', async () => {
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
     try { await resources.browser?.close() } finally { await resources.scaffold?.close() }
@@ -27,12 +27,13 @@ it('guides a newly enabled voice plugin to installation and lets the user postpo
   expect(await dialog.count()).toBe(0)
   await toggle.click()
   await dialog.waitFor()
+  expect(await dialog.getByRole('button', { name: /Sign in/i }).count()).toBe(0)
   await compareOrRefreshGolden(expected, await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
   await dialog.getByRole('button', { name: 'Later', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })
   expect(await toggle.getAttribute('aria-checked')).toBe('true')
   const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-voice-input-bundle"]')
-  expect(await card.getByRole('status').count()).toBe(0)
+  expect(await card.getByRole('status').textContent()).toBe('')
   await toggle.click()
   await page.getByRole('switch', { name: 'Enable Voice input', exact: true, checked: false }).click()
   await dialog.getByRole('button', { name: 'Go to setup', exact: true }).click()
@@ -44,9 +45,9 @@ it('guides a newly enabled voice plugin to installation and lets the user postpo
   expect(await source.inputValue()).toBe('')
   expect(await source.getByRole('option').allTextContents()).toEqual(['Automatic (recommended)', 'Hugging Face', 'HF-Mirror (China mirror)'])
   await compareOrRefreshGolden(fileURLToPath(new URL('./expected/voice-source-auto.expected.md', import.meta.url)),
-    await captureStableAria(page, '[data-speech-provider]', scaffold.workspaceCwd), webSnapshotMode())
+    await captureStableAria(page, '[data-speech-provider="sensevoice-local"]', scaffold.workspaceCwd), webSnapshotMode())
   await source.selectOption('https://hf-mirror.com')
   await compareOrRefreshGolden(fileURLToPath(new URL('./expected/voice-source-manual.expected.md', import.meta.url)),
-    await captureStableAria(page, '[data-speech-provider]', scaffold.workspaceCwd), webSnapshotMode())
+    await captureStableAria(page, '[data-speech-provider="sensevoice-local"]', scaffold.workspaceCwd), webSnapshotMode())
   expect(tripwire.pageErrors).toEqual([])
 })

@@ -61,7 +61,7 @@ async function timed(label: string, action: () => Promise<void>, secrets: readon
  * @param build - Runs electron-builder with publishing disabled; resolves only after its DMG
  * notarization and verification hook succeeds, and rejects on build or hook failure.
  * @param apple - Apple signing, copying, and notarization operations.
- * @returns Resolves after both qualified payloads, the ZIP blockmap, and the stapled App are in the final directory.
+ * @returns Resolves after both qualified payloads and the stapled App are in the final directory.
  */
 export async function packageMacOSArtifacts(
   request: MacOSArtifactRequest,
@@ -103,7 +103,6 @@ export async function packageMacOSArtifacts(
     const artifacts = [
       [dmgOutput, `${base}.dmg`],
       [zipOutput, `${base}.zip`],
-      [zipOutput, `${base}.zip.blockmap`],
     ] as const
     for (const [output, filename] of artifacts) {
       const file = join(output, filename)

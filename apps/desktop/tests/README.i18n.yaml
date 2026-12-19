@@ -2,15 +2,18 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/tests/README.md
-/desktop-native-overlay-verification:
-  en: db0019ba98a9f453
-  zh: b685c443e483eb50
-/desktop-native-overlay-verification/summary:
-  en: 701354cc003c827b
-  zh: bcf5c4f77237a08a
-/desktop-native-overlay-verification/table-of-contents:
-  en: b1cfe4a57c5779e5
-  zh: e6ab168e1597bcc7
-/desktop-native-overlay-verification/native-overlay-visibility:
-  en: 1e9507e856eaa709
-  zh: ae2dedfabd1cc747
+/desktop-local-verification:
+  en: 5056a9b4d24c1880
+  zh: 4d0c9d8e5f69d153
+/desktop-local-verification/summary:
+  en: f88252251557d880
+  zh: 9f0d635ff09fe81a
+/desktop-local-verification/table-of-contents:
+  en: a8bfa4e3e5af3dcf
+  zh: f5d72cc1b5d086ae
+/desktop-local-verification/fault-report-verification:
+  en: c7628d30cbeaa5b3
+  zh: 9ccef1219747bd3f
+/desktop-local-verification/native-overlay-visibility:
+  en: 07ad0814d3b7fd2d
+  zh: 1850777b77c11358

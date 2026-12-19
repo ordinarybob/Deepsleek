@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Lecture à voix haute",
+    "description": "Écoutez les réponses de l’assistant avec un fournisseur de synthèse vocale que vous installez et configurez.",
+    "detail": "docs/DETAIL.md"
+  }
+}

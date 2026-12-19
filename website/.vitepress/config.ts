@@ -1,6 +1,7 @@
 /** VitePress configuration for the locally projected documentation site. */
 
 import { readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import type { DefaultTheme, PageData, SiteConfig } from 'vitepress'
 import type { ViteDevServer } from 'vite'
@@ -11,6 +12,8 @@ import { docsSourceFiles, emitRawMarkdownPages, llmsTxt, projectDocs } from '../
 import { rawMarkdownMiddleware } from '../raw-markdown.ts'
 
 projectDocs()
+
+const websiteRequire = createRequire(import.meta.url)
 
 function sidebar(locale: DocsLocale, collection: NonNullable<DocsPage['sidebar']>): DefaultTheme.SidebarItem[] {
   // `orderedPages` already sorts by section placement, so insertion order
@@ -177,7 +180,7 @@ const base = process.env.DOCS_BASE ?? '/'
 /** Site identity shared by the VitePress configuration and the llms.txt index. */
 const siteIdentity = {
   title: 'Deepsleek',
-  description: '用于构建 Agent Harness 的插件化 SDK',
+  description: 'Deepsleek 是基于 Cordis 的开源智能体框架。随附的配置不发送遥测数据。',
 }
 
 /**
@@ -312,6 +315,7 @@ export default withMermaid({
     en: {
       label: 'English',
       lang: 'en-US',
+      description: 'Deepsleek is an open-source agent harness built on Cordis. Its shipped profiles send no telemetry.',
       link: '/en/',
       themeConfig: {
         siteTitle: siteTitle('Preview'),
@@ -342,6 +346,14 @@ export default withMermaid({
     // `srcDir` puts the Vite root inside the disposable generated tree, whose
     // own `public/` no tracked asset can live in.
     publicDir: resolve(import.meta.dirname, '../public'),
+    // `withMermaid` injects `vitepress-plugin-mermaid/Mermaid.vue` into the VitePress client, which
+    // resolves it from the `vitepress` package, and the component imports `vue` without declaring it.
+    // Both resolve from the website's declared dependencies, so the build does not rely on the
+    // installer hoisting undeclared dependencies, which pnpm's global virtual store never does.
+    resolve: {
+      alias: { 'vitepress-plugin-mermaid/Mermaid.vue': websiteRequire.resolve('vitepress-plugin-mermaid/Mermaid.vue') },
+      dedupe: ['vue'],
+    },
     plugins: [
       {
         name: 'deepseek-harness-doc-projector',

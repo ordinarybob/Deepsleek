@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Read aloud",
+    "description": "Read assistant replies aloud with a speech synthesis provider you install and configure.",
+    "detail": "docs/DETAIL.md"
+  }
+}

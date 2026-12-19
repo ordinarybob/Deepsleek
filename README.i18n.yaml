@@ -6,8 +6,8 @@
   en: 2cb5ce25cd16523c
   zh: 2cb5ce25cd16523c
 /deepsleek:
-  en: 6ac8a75d243d2a33
-  zh: ba48b6c36e1345e0
+  en: 236cacd3c61a20fc
+  zh: f71eb4ce052b2823
 /deepsleek/developer-preview:
   en: 338700d31a75f338
   zh: d9b5f7a52e687047
@@ -15,8 +15,11 @@
   en: 4e0248e4c6474fc6
   zh: 5491f0aa70750247
 /deepsleek/run/run-from-source:
-  en: 0982905908edbf19
-  zh: 66c4081fd4e1e05b
+  en: d25dec5450b73340
+  zh: 42f235f3db7c8b15
+/deepsleek/run/choose-a-model:
+  en: cc6e2346e65770bb
+  zh: 987b57ec2b31122c
 /deepsleek/community-and-support:
   en: ad4793858c481a9c
   zh: 88c9d3a0b575fc6e

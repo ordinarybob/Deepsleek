@@ -9,17 +9,19 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
-import { ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES } from '@deepseek-ai/dsh-app-boot'
-import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
+import type {} from '@deepseek-ai/dsh-web'
+import { DESKTOP_ONLY_BUNDLES, HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { join } from 'node:path'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
+import { PLUGIN_TOGGLE_SETTLE_MS, ZH_BROWSER_LOCALE, openSettings, saveFailureShot } from './support.ts'
 
+const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-config', import.meta.url))
-const OFFICIAL_EXPECTED = join(SNAPSHOT_DIR, 'official.expected.md')
+const OFFICIAL_EXPECTED = join(SNAPSHOT_DIR, cuaSupported ? 'official-with-cua.expected.md' : 'official.expected.md')
 const ROW_EXPECTED = join(SNAPSHOT_DIR, 'row.expected.md')
 const BUNDLE_EXPECTED = join(SNAPSHOT_DIR, 'bundle.expected.md')
 const FIXTURE_PLUGINS = fileURLToPath(new URL('./fixtures/plugins', import.meta.url))
@@ -88,13 +90,13 @@ describe('web e2e: plugin configuration pages', () => {
     const panel = await openPlugins()
 
     // Every page the shipped web composition exposes: the shell executor, the
-    // agent loop, subagent selection, and the web search providers.
-    await panel.getByRole('button', { name: '查看 网页搜索', exact: true }).waitFor({ timeout: 20_000 })
+    // agent loop, subagent selection, and the web provider menus.
+    await panel.getByRole('button', { name: '查看 网页搜索与获取', exact: true }).waitFor({ timeout: 20_000 })
     const basic = panel.locator('[data-plugin-group="basic"]')
-    expect(await basic.locator('[data-plugin-item]').count()).toBe(4)
-    expect(await basic.locator(':scope > ul > li').evaluateAll(cards => cards.map(card => card.getAttribute('data-plugin-item'))))
-      .toEqual(['subagent', 'web-search', 'agent-loop', 'shell'])
-    for (const title of ['子智能体', '网页搜索', 'Agent 循环', '终端']) {
+    expect(await basic.locator('[data-plugin-item]').count()).toBe(cuaSupported ? 5 : 4)
+    expect(await basic.locator('[data-plugin-item]').evaluateAll(cards => cards.map(card => card.getAttribute('data-plugin-item'))))
+      .toEqual(['subagent', 'web-search', 'agent-loop', 'shell', ...cuaSupported ? ['ui-cua'] : []])
+    for (const title of ['子智能体', '网页搜索与获取', 'Agent 循环', '终端']) {
       expect(await basic.getByRole('button', { name: `查看 ${title}`, exact: true }).count()).toBe(1)
     }
     // A card carries the one-liner; the fields wait for the page.
@@ -110,12 +112,18 @@ describe('web e2e: plugin configuration pages', () => {
     await more.focus()
     await page.keyboard.press('Enter')
     await panel.getByRole('heading', { name: '实验性插件', exact: true, level: 1 }).waitFor()
+    // The More list omits desktop-only bundles in Web and shipped bundles whose own rows do not run (the
+    // visibility rule lives in ui-plugin-manager), so it holds fewer cards than the installed optional-bundle list.
+    const bundles = await scaffold.ctx.pluginManager.listBundles()
     expect(await panel.locator('[data-plugin-group="more"] [data-plugin-package]').count())
-      .toBe(OPTIONAL_BUNDLES.length + ON_DEMAND_BUNDLES.length)
+      .toBe(bundles.filter(bundle => !HIDDEN_BUNDLES.has(bundle.name)
+        && !DESKTOP_ONLY_BUNDLES.has(bundle.name)
+        && bundle.name !== '@deepseek-ai/dsh-experimental-liveshare'
+        && bundle.official && (bundle.listedByDefault !== false || bundle.enabled || bundle.installed)).length)
     expect(await basic.count()).toBe(0)
     expect(await extensions.count()).toBe(0)
     expect(await panel.locator('[data-plugin-group="bundles"]').count()).toBe(0)
-    await panel.getByRole('button', { name: '查看 Git 工作树', exact: true }).click()
+    await panel.getByRole('button', { name: '查看 开发者工具', exact: true }).click()
     await panel.locator('[data-plugin-detail]').waitFor()
     await panel.getByRole('button', { name: '返回 实验性插件', exact: true }).click()
     await panel.getByRole('heading', { name: '实验性插件', exact: true, level: 1 }).waitFor()
@@ -133,6 +141,95 @@ describe('web e2e: plugin configuration pages', () => {
     await compareOrRefreshGolden(OFFICIAL_EXPECTED, snapshot, MODE)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
+
+  it('lists registered search and fetch providers and persists their selections independently', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-web-provider-settings'))
+    const panel = await openPlugins()
+    await openPage(panel, '网页搜索与获取')
+    // A menu's accessible name is its label followed by the selected entry, so the menus are found by id.
+    const searchMenu = panel.locator('#plugin-config-web-search-provider')
+    const fetchMenu = panel.locator('#plugin-config-web-fetch-provider')
+    const searchSection = panel.getByRole('region', { name: '网页搜索提供方', exact: true })
+    const fetchSection = panel.getByRole('region', { name: '网页获取提供方', exact: true })
+    const save = panel.getByRole('button', { name: '保存', exact: true })
+    /** Pick one entry from a menu. */
+    async function choose(menu: Locator, label: string): Promise<void> {
+      await menu.click()
+      await page.getByRole('menuitem', { name: label, exact: true }).click()
+    }
+    /** Open a menu and read its entries in order, then close it. */
+    async function entries(menu: Locator): Promise<string[]> {
+      await menu.click()
+      const items = await page.getByRole('menuitem').allTextContents()
+      await page.keyboard.press('Escape')
+      await expect.poll(() => page.getByRole('menuitem').count()).toBe(0)
+      return items
+    }
+    // The shipped composition selects no search provider and local fetch, and the page writes nothing on mount.
+    expect(await searchMenu.textContent()).toBe('自动选择')
+    expect(await fetchMenu.textContent()).toBe('本机直接获取')
+    expect(await panel.getByRole('button', { name: '网页搜索提供方 自动选择', exact: true }).count()).toBe(1)
+    expect(await panel.getByRole('button', { name: '网页获取提供方 本机直接获取', exact: true }).count()).toBe(1)
+    await searchSection.getByText('没有为此功能注册提供方。', { exact: true }).waitFor()
+    expect(await searchMenu.isDisabled()).toBe(true)
+    expect(await fetchMenu.isDisabled()).toBe(true)
+    expect(await settingsDocument()).not.toContain('searchProvider:')
+    expect(await panel.getByRole('textbox').count()).toBe(0)
+    expect(await panel.getByRole('link').count()).toBe(0)
+
+    // Register while the page is open to exercise the provider-change event over Remote.
+    onTestFinished(scaffold.ctx.web.registerSearchProvider({
+      id: 'fixture-search', title: 'Fixture Search',
+      description: { en: 'Search test sources.', zh: '搜索测试来源。' },
+      available: () => true,
+      async search() { throw new Error('Selecting a search provider must not issue a search') },
+    }))
+    onTestFinished(scaffold.ctx.web.registerFetchProvider({
+      id: 'fixture-fetch', title: 'Fixture Fetch',
+      description: { en: 'Fetch test pages.', zh: '获取测试页面。' },
+      available: () => true,
+      async fetch() { throw new Error('Selecting a fetch provider must not fetch a page') },
+    }))
+    await expect.poll(() => searchMenu.isDisabled()).toBe(false)
+    await expect.poll(() => fetchMenu.isDisabled()).toBe(false)
+    expect(await entries(searchMenu)).toEqual(['自动选择', 'Fixture Search'])
+    expect(await entries(fetchMenu)).toEqual(['本机直接获取', 'Fixture Fetch'])
+
+    await choose(searchMenu, 'Fixture Search')
+    await searchSection.getByText('搜索测试来源。', { exact: true }).waitFor()
+    await save.click()
+    await expect.poll(() => save.isDisabled()).toBe(true)
+    await expect.poll(settingsDocument).toContain('searchProvider: fixture-search')
+    // A Cordis patch replaces the complete row, so a search edit retains local fetch explicitly.
+    expect(await settingsDocument()).toContain('fetchProvider: http')
+    await choose(fetchMenu, 'Fixture Fetch')
+    await fetchSection.getByText('获取测试页面。', { exact: true }).waitFor()
+    await save.click()
+    await expect.poll(() => save.isDisabled()).toBe(true)
+    await expect.poll(settingsDocument).toContain('fetchProvider: fixture-fetch')
+
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+    await openPlugins()
+    await openPage(panel, '网页搜索与获取')
+    await expect.poll(() => searchMenu.textContent()).toBe('Fixture Search')
+    await expect.poll(() => fetchMenu.textContent()).toBe('Fixture Fetch')
+    const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'web-search.expected.md'), snapshot, MODE)
+
+    await choose(fetchMenu, '本机直接获取')
+    await save.click()
+    await expect.poll(() => save.isDisabled()).toBe(true)
+    await expect.poll(settingsDocument).toContain('fetchProvider: http')
+    expect(await settingsDocument()).toContain('searchProvider: fixture-search')
+    await choose(searchMenu, '自动选择')
+    await save.click()
+    await expect.poll(() => save.isDisabled()).toBe(true)
+    await expect.poll(settingsDocument).not.toContain('searchProvider:')
+    expect(await searchMenu.textContent()).toBe('自动选择')
+    expect(await settingsDocument()).not.toMatch(/ApiKeyEnv:|searchBaseURL:|fetchBaseURL:|[Bb]illing:/)
+    expect(tripwire.pageErrors).toEqual([])
+  })
 
   it('saves subagent limits and resets them to the deployment defaults', async () => {
     const panel = await openPlugins()
@@ -200,6 +297,8 @@ describe('web e2e: plugin configuration pages', () => {
     const toggle = panel.getByRole('switch', { name: '允许 Agent 为子智能体选择模型' })
 
     await panel.getByLabel('最大递归深度', { exact: true }).fill('2')
+    await panel.getByRole('button', { name: '子智能体默认模型 与父 Agent 相同' }).click()
+    await page.getByRole('menuitem', { name: 'DeepSeek-V4-Flash · DeepSeek', exact: true }).click()
     await toggle.click()
     const models = panel.getByRole('group', { name: 'Agent 可选择的模型' })
     await models.waitFor({ timeout: 10_000 })
@@ -214,6 +313,7 @@ describe('web e2e: plugin configuration pages', () => {
     expect(saved).toContain('id: subagent-model-selection-settings')
     expect(saved).toContain('maxDepth: 2')
     expect(saved).toContain('enabled: true')
+    expect(saved).toContain('defaultModel:')
     expect(saved).toContain('allowedModels:')
     expect(saved).toContain('provider:')
     expect(saved).toContain('model:')
@@ -224,6 +324,9 @@ describe('web e2e: plugin configuration pages', () => {
     await expect.poll(async () => (await settingsDocument()).includes('enabled: false'), { timeout: 10_000 })
       .toBe(true)
     await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: 5_000 }).toBe('false')
+    await openPlugins()
+    await openPage(panel, '子智能体')
+    await panel.getByRole('button', { name: /^子智能体默认模型 DeepSeek-V4-Flash · / }).waitFor()
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
@@ -335,13 +438,15 @@ describe('web e2e: plugin configuration pages', () => {
     // reload; its registration puts the configure control on the row, and
     // its detail contributions on the bundle's page: the action before the
     // page's own switch, the badge beside the title, the section after the rows.
-    await panel.getByRole('switch', { name: '启用 @fixture/live-client' }).click()
+    const toggle = panel.getByRole('switch', { name: '启用 @fixture/live-client' })
+    await toggle.click()
     const configure = panel.getByRole('button', { name: '配置 @fixture/live-client' })
     await configure.waitFor({ timeout: 30_000 })
     await bundlePage.locator('[data-live-section="bundle"]').waitFor({ timeout: 10_000 })
     // The page's own view of the row follows the Host's change event, which
     // can land after the browser half mounted; the golden holds the settled page.
     await row.getByText('运行中', { exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
     expect(await bundlePage.getByRole('button', { name: '夹具操作' }).count()).toBe(1)
     expect(await bundlePage.locator('[data-live-badge="bundle"]').textContent()).toBe('夹具标签')
     expect(await bundlePage.getByRole('region', { name: '夹具区块' }).getByText('来自夹具的区块内容').count()).toBe(1)
@@ -379,8 +484,50 @@ describe('web e2e: plugin configuration pages', () => {
 
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     expect(tripwire.warnings).toEqual([])
-    await assertFixtureInventory(SNAPSHOT_DIR, ['bundle.expected.md', 'official.expected.md', 'row.expected.md', 'subagent.expected.md'])
+    await assertFixtureInventory(SNAPSHOT_DIR, [
+      'bundle.expected.md', 'official.expected.md', 'official-with-cua.expected.md', 'row.expected.md', 'subagent.expected.md', 'web-search.expected.md',
+    ])
   })
+})
 
+describe('web e2e: a community plugin settings page', () => {
+  it('shows a settings.section entry in Settings and on its bundle row', async () => {
+    const scaffold = await launchWebScaffold({
+      profile: { packages: [{ dir: join(FIXTURE_PLUGINS, 'fixture-settings-section') }] },
+    })
+    onTestFinished(() => scaffold.close())
+    const browser = await chromium.launch()
+    onTestFinished(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    const console = watchConsole(page)
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-settings-section'))
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+    const panel = page.locator('[data-plugin-panel]')
+    await panel.getByRole('button', { name: '查看 @fixture/settings-section', exact: true }).click({ timeout: 20_000 })
+    const row = panel.locator('[data-plugin-row]', { hasText: 'fixture-settings-section' })
+    await row.waitFor({ timeout: 10_000 })
+    const configure = panel.getByRole('button', { name: '配置 @fixture/settings-section' })
+    expect(await configure.count()).toBe(0)
 
+    // Switched on, the browser half mounts and its settings page claims the row.
+    await panel.getByRole('switch', { name: '启用 @fixture/settings-section' }).click()
+    await configure.waitFor({ timeout: 30_000 })
+    await configure.click()
+    const rowPage = panel.locator('[data-plugin-row-detail="@fixture/settings-section#fixture-settings-section"]')
+    await rowPage.waitFor({ timeout: 10_000 })
+    await rowPage.getByRole('region', { name: 'Fixture settings', exact: true })
+      .getByText('Settings content from the fixture', { exact: true }).waitFor({ timeout: 10_000 })
+
+    // Settings keeps the same page in its navigation.
+    await openSettings(page, 'zh')
+    const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+    await dialog.getByRole('navigation').getByRole('button', { name: 'Fixture settings', exact: true }).click()
+    await dialog.getByRole('region', { name: 'Fixture settings', exact: true })
+      .getByText('Settings content from the fixture', { exact: true }).waitFor({ timeout: 10_000 })
+    await page.keyboard.press('Escape')
+    await expect.poll(() => dialog.count(), { timeout: 5_000 }).toBe(0)
+    expect(console.pageErrors).toEqual([])
+    expect(console.warnings).toEqual([])
+  }, 90_000)
 })

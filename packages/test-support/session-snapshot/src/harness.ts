@@ -48,6 +48,12 @@ const DEFAULT_WAIT_TIMEOUT_MS = 10_000
 const WAIT_POLL_INTERVAL_MS = 10
 
 /**
+ * Keep replay model discovery independent of any real API key in the runner's
+ * environment. Replay overlays select recorded responses without a live endpoint.
+ */
+export const REPLAY_CREDENTIAL_ENV: Readonly<Record<string, string>> = { DEEPSEEK_API_KEY: 'snapshot-replay-key' }
+
+/**
  * One step of a scenario's deterministic input script (`input.json`). The
  * harness interprets these in order. `newSession` captures the server-issued
  * (random) session id into a `{{sessionId}}` variable that later steps
@@ -131,7 +137,7 @@ export interface HarvestedLog {
   id: string
   /** Session creation time (header `createdAt`) — the child-ordering key. */
   createdAt: number
-  /** The parent session id, if this log is a subagent child (header `parentSession`). */
+  /** The creating session id, if this log is a subagent child or side conversation (header `parentSession`). */
   parentSession?: string
   /** The full `.jsonl` file content. */
   content: string
@@ -156,7 +162,7 @@ export interface RunResult {
   /**
    * Every persisted session log harvested after the run, ordered primary-first:
    * the top-level (parent) session — the one with no `parentSession` — then each
-   * subagent child by ascending `createdAt`. A single-session scenario harvests
+   * subagent child or side conversation by ascending `createdAt`. A single-session scenario harvests
    * exactly one; a nested-agent scenario harvests the parent plus one per child.
    */
   sessionLogs: HarvestedLog[]
@@ -261,6 +267,7 @@ export async function runScenario(input: InputScript, opts: RunOptions): Promise
       ignoredRootEntries: ['.agents', '.dsh', '.dsh-profile-patches', '.dsh-snapshot-stream-ready'],
     })
     const env: NodeJS.ProcessEnv = {
+      ...opts.mode === 'replay' ? REPLAY_CREDENTIAL_ENV : {},
       ...opts.env,
       // A replay must not depend on the machine's network policy, the same reason it pins its home
       // and sessions root. The harness honors the proxy environment, so a runner that exports one

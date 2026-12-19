@@ -50,9 +50,6 @@ async function fixture(arch: 'arm64' | 'x64' = 'arm64') {
       appTicket: existsSync(join(artifact.appPath, 'ticket')),
     })
     await writeFile(join(artifact.output, `${base}.${artifact.format}`), contents)
-    if (artifact.format === 'zip') {
-      await writeFile(join(artifact.output, `${base}.zip.blockmap`), 'blockmap')
-    }
   }
   return { root, appPath, request, apple, build, base }
 }
@@ -100,6 +97,7 @@ describe('parallel macOS artifacts', () => {
       expect(JSON.parse(await readFile(join(f.request.artifactsRoot, `${f.base}.dmg`), 'utf8')))
         .toEqual({ payload: 'signed content', appTicket: false })
       expect(await readFile(join(f.appPath, 'ticket'), 'utf8')).toBe('accepted')
+      expect(existsSync(join(f.appPath, 'Contents', 'Resources', 'app-update.yml'))).toBe(false)
       expect((await readdir(f.root)).sort()).toEqual(['artifacts'])
       expect(f.apple.verifySignature).toHaveBeenCalledTimes(4)
       expect(f.apple.verifyNotarization).toHaveBeenCalledTimes(1)
@@ -153,7 +151,7 @@ describe('parallel macOS artifacts', () => {
     }
   })
 
-  it.each(['copy', 'signature', 'post-signature', 'ticket', 'blockmap'] as const)('rejects incomplete %s qualification without promoting artifacts', async (failure) => {
+  it.each(['copy', 'signature', 'post-signature', 'ticket', 'empty-zip', 'empty-dmg'] as const)('rejects incomplete %s qualification without promoting artifacts', async (failure) => {
     const f = await fixture()
     try {
       let signatureChecks = 0
@@ -170,8 +168,8 @@ describe('parallel macOS artifacts', () => {
       }
       await expect(packageMacOSArtifacts(f.request, async (artifact) => {
         await f.build(artifact)
-        if (failure === 'blockmap' && artifact.format === 'zip') {
-          await writeFile(join(artifact.output, `${f.base}.zip.blockmap`), '')
+        if (failure === `empty-${artifact.format}`) {
+          await writeFile(join(artifact.output, `${f.base}.${artifact.format}`), '')
         }
       }, apple)).rejects.toThrow()
       expect(await readdir(f.root)).toEqual(['artifacts'])

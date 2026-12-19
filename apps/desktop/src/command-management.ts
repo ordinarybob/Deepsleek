@@ -119,7 +119,7 @@ async function shellCommand(): Promise<{ activeCommand?: string; selectionUnknow
   return isAbsolute(value) && !/[\r\n]/u.test(value) ? { activeCommand: value } : { selectionUnknown: true }
 }
 
-/** One visible operation; updater preparation waits for its started worker to finish. */
+/** Concurrent requests join the current command-management operation. */
 export class DesktopCommandManager {
   private operation: Promise<void> | undefined
 
@@ -130,9 +130,6 @@ export class DesktopCommandManager {
   show(): Promise<void> {
     return this.operation ??= this.run().finally(() => { this.operation = undefined })
   }
-
-  /** Wait for a command operation already started by the user. */
-  async idle(): Promise<void> { await this.operation }
 
   private async worker(operation: string, expected?: string, elevated = false): Promise<CommandState> {
     const node = join(this.options.resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node')

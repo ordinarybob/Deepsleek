@@ -1,5 +1,5 @@
 /**
- * Zero-dependency atomic file replacement and writer coordination.
+ * Atomic file replacement and writer coordination.
  * `writeFileAtomic` writes a random-suffix sibling with exclusive create and
  * the caller's permission bits, then renames it over the target, so readers
  * observe either the old or the new complete content and a replaced file ends
@@ -16,6 +16,7 @@ import { constants } from 'node:fs'
 import { lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 const WINDOWS_TRANSIENT_RENAME_ERRORS: ReadonlySet<string> = new Set(['EACCES', 'EBUSY', 'EPERM'])
 const WINDOWS_RENAME_RETRY_INITIAL_MS = 20
@@ -31,13 +32,12 @@ const WINDOWS_RENAME_RETRY_LIMIT = 8
 const UV_FS_O_EXLOCK = 0x10000000
 
 /**
- * Exclusive create without sharing for a prepared temp file: a
- * {@link WriteFileAtomicOptions.prepareTemp} label is in place before anyone
- * else can hold the file open. Metadata access, which applying a label
- * needs, is not subject to sharing.
+ * The Worker filesystem accepts Node's string flags. Only Windows needs
+ * numeric flags to deny sharing until {@link WriteFileAtomicOptions.prepareTemp}
+ * has labeled the file. Metadata access for labeling remains available.
  */
 /* v8 ignore next -- platform split: each coverage lane takes exactly one side */
-const EXCLUSIVE_CREATE = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (process.platform === 'win32' ? UV_FS_O_EXLOCK : 0)
+const EXCLUSIVE_CREATE = process.platform === 'win32' ? constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | UV_FS_O_EXLOCK : 'wx'
 
 /** Whether Windows reported temporary interference with an atomic replacement. */
 function isTransientWindowsRenameError(error: unknown): boolean {
@@ -250,6 +250,24 @@ export interface FileLockOptions {
 }
 
 /**
+ * A {@link withFileLock} acquisition failure. `FILE_LOCK_TIMEOUT`: another
+ * writer still held the lock at the wait deadline and the operation did not
+ * start, so the caller may retry after that writer finishes.
+ */
+export class FileLockError extends HarnessError {
+  override readonly code: 'FILE_LOCK_TIMEOUT'
+  /** The contended `<filename>.lock` path. */
+  readonly lockPath: string
+
+  constructor(lockPath: string) {
+    super(`atomic-write: timed out waiting for the writer lock at ${lockPath}`, 'FILE_LOCK_TIMEOUT')
+    this.name = 'FileLockError'
+    this.code = 'FILE_LOCK_TIMEOUT'
+    this.lockPath = lockPath
+  }
+}
+
+/**
  * Hold the cross-process writer lock for `filename` around one operation. The
  * lock is a `wx`-created sibling (`<filename>.lock`); paired with the
  * rename-based commit of {@link writeFileAtomic}, readers stay lock-free and
@@ -272,6 +290,7 @@ export interface FileLockOptions {
  * @param operation - the read-render-commit cycle to run while holding the lock.
  * @param options - acquisition options; omitted waits {@link DEFAULT_LOCK_WAIT_MS}.
  * @returns the operation's result; the lock releases on both outcomes.
+ * @throws {FileLockError} `FILE_LOCK_TIMEOUT` when the lock is still held at the deadline.
  */
 export async function withFileLock<T>(
   filename: string,
@@ -297,7 +316,7 @@ export async function withFileLock<T>(
       } else if (await takeOverExitedLock(lockPath)) continue
     }
     if (Date.now() >= deadline) {
-      throw new Error(`atomic-write: timed out waiting for the writer lock at ${lockPath}`)
+      throw new FileLockError(lockPath)
     }
     await wait(delay, undefined, { signal: options?.signal })
     delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS)

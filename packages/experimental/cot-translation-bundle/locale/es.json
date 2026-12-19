@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Traducción automática de razonamiento",
+    "description": "Traduce las filas “pensar” expandidas al idioma elegido mientras el agente las escribe, y “Ver original” vuelve al texto original. Envía el texto a Microsoft Bing de forma predeterminada, o a Google si se selecciona en la configuración.",
+    "detail": "docs/DETAIL.md"
+  }
+}

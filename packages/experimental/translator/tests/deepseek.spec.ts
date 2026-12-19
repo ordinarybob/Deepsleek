@@ -1,9 +1,12 @@
 /** Paid selection, independent native requests, audit-before-I/O and cancellation. */
 import { Context, FiberState } from '@deepseek-ai/cordis'
-import { ReasoningEffortId, createUserMessage, createAssistantMessage, type PreparedLlmCall } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { type ReasoningEffortId, createUserMessage, createAssistantMessage, type PreparedLlmCall } from '@deepseek-ai/dsh-llm'
 import { Config as OfficialConfig } from '@deepseek-ai/dsh-llm-deepseek-api-key'
-import { pluginRecordOf, SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { TimeoutReason } from '@deepseek-ai/dsh-timeout'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Translator from '../src/index.ts'
 import { paidFixture, replyEvents, sse } from './paid-fixture.ts'
@@ -24,7 +27,7 @@ describe('native Flash translation', () => {
     expect(() => ctx.translator.resolve({ text: 'source', targetLanguage: 'zh', provider: 'deepseek-official' }))
       .toThrow(expect.objectContaining({ code: 'TRANSLATION_SESSION_REQUIRED' }))
     await expect(ctx.translator.translate(ctx.translator.resolve({ text: 'source', targetLanguage: 'zh',
-      provider: 'deepseek-official', sessionId: SessionId('missing') }))).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
+      provider: 'deepseek-official', sessionId: brandString<SessionId>('missing') }))).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
   })
 
   it('offers the actual native owner with a customized settings id and an arbitrary model version name', async () => {
@@ -108,6 +111,15 @@ describe('native Flash translation', () => {
     expect(await b.ctx.translator.availableProviders()).toEqual(['bing', 'google'])
   })
 
+  it('keeps only anonymous choices when the native route has a key but no endpoint', async () => {
+    const b = await paidFixture(cleanups, { endpointConfigured: false })
+    expect(await b.ctx.llm.listModels('deepseek-official')).toContainEqual(expect.objectContaining({ id: 'deepseek-flash' }))
+    expect(await b.ctx.translator.availableProviders()).toEqual(['bing', 'google'])
+    await expect(b.translate('deepseek-official')).rejects.toMatchObject({ code: 'TRANSLATION_UNAVAILABLE' })
+    expect(b.requests).toEqual([])
+    expect(b.session?.snapshotEvents()).toEqual([])
+  })
+
   it('requires configured credentials and exact deepseek-flash catalog identity', async () => {
     const b = await paidFixture(cleanups, { credentialConfigured: false,
       officialModels: [{ id: 'deepseek-v4-flash', name: 'deepseek-flash' }] })
@@ -128,7 +140,7 @@ describe('native Flash translation', () => {
   it('requires an existing durable Session and retains empty results without model admission or billing', async () => {
     const b = await paidFixture(cleanups)
     await expect(b.ctx.translator.translate(b.ctx.translator.resolve({ provider: 'deepseek-official', sourceLanguage: 'auto',
-      targetLanguage: 'zh', text: 'source', sessionId: SessionId('missing') })))
+      targetLanguage: 'zh', text: 'source', sessionId: brandString<SessionId>('missing') })))
       .rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
     b.setConfigured(false)
     const prepare = vi.spyOn(b.ctx.llm, 'prepareCall')
@@ -150,7 +162,7 @@ describe('native Flash translation', () => {
       before.resolve(undefined)
       await continueLookup.promise
       const owner = [...b.ctx.loader.entries()].find(entry => entry.options.id === 'official-custom-id')!
-      const config = owner.fiber!.config as ReturnType<typeof OfficialConfig>
+      const config = owner.fiber!.effectiveConfig as ReturnType<typeof OfficialConfig>
       config.models = OfficialConfig({ models: [{ id: 'deepseek-v4-flash', name: 'Flash' }] }).models
       return models
     })
@@ -171,7 +183,7 @@ describe('native Flash translation', () => {
     vi.spyOn(b.ctx.llm, 'listConfigurableProviders').mockImplementation(() => {
       reads += 1
       if (reads === 2) queueMicrotask(() => {
-        const config = owner.fiber!.config as ReturnType<typeof OfficialConfig>
+        const config = owner.fiber!.effectiveConfig as ReturnType<typeof OfficialConfig>
         config.models = OfficialConfig({ models: [{ id: 'deepseek-v4-flash' }] }).models
       })
       return directory
@@ -183,9 +195,9 @@ describe('native Flash translation', () => {
 
   it('rejects a prepared call that cannot guarantee thinking off before auditing or network I/O', async () => {
     const b = await paidFixture(cleanups)
-    const prepared = await b.ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: ReasoningEffortId('off') })
+    const prepared = await b.ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: brandString<ReasoningEffortId>('off') })
     vi.spyOn(b.ctx.llm, 'prepareCall').mockResolvedValueOnce({ ...prepared,
-      config: { ...prepared.config, reasoningEffort: ReasoningEffortId('high') } })
+      config: { ...prepared.config, reasoningEffort: brandString<ReasoningEffortId>('high') } })
     await expect(b.translate('deepseek-official')).rejects.toMatchObject({ code: 'TRANSLATION_UNAVAILABLE' })
     expect(b.requests).toEqual([])
     expect(b.session?.snapshotEvents()).toEqual([])
@@ -193,8 +205,9 @@ describe('native Flash translation', () => {
 
   it.each(['removed', 'replaced'])('rejects an audit Session %s during paid admission before dispatch', async (kind) => {
     const b = await paidFixture(cleanups, { withSession: false })
-    const sessionId = SessionId('transient-audit-session')
-    const scope = b.ctx.plugin({ inject: ['sessions'], apply: (ctx) => { ctx.sessions.create(sessionId) } })
+    await b.ctx.plugin(MemorySessionDataService)
+    const sessionId = brandString<SessionId>('transient-audit-session')
+    const scope = b.ctx.plugin({ inject: ['sessions'], apply: async (ctx) => { await createLiveSession(ctx, { id: sessionId }) } })
     await scope
     const writer = await b.ctx.sessionPersistence.create(b.ctx.sessions.get(sessionId)!.header)
     cleanups.push(async () => { await writer.close() })
@@ -209,7 +222,7 @@ describe('native Flash translation', () => {
     const rejected = expect(pending).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
     await entered.promise
     await scope.dispose()
-    if (kind === 'replaced') b.ctx.sessions.create(sessionId)
+    if (kind === 'replaced') await createLiveSession(b.ctx, { id: sessionId })
     release.resolve(undefined)
     await rejected
     expect(b.requests).toEqual([])
@@ -230,8 +243,9 @@ describe('native Flash translation', () => {
     expect(b.session?.snapshotEvents()).toHaveLength(1)
   })
 
-  it.each(['withdrawn', 'catalog', 'credential'])('rejects a native route %s during async preparation before audit or dispatch', async (change) => {
+  it.each(['withdrawn', 'catalog', 'credential', 'rebound'])('rejects a native route %s during async preparation before audit or dispatch', async (change) => {
     const b = await paidFixture(cleanups), entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
+    cleanups.push(async () => { release.resolve(undefined) })
     const original = b.ctx.llm.prepareCall.bind(b.ctx.llm)
     vi.spyOn(b.ctx.llm, 'prepareCall').mockImplementationOnce(async (config, signal) => {
       const call = await original(config, signal)
@@ -241,20 +255,26 @@ describe('native Flash translation', () => {
     const rejected = expect(pending).rejects.toMatchObject({ code: 'TRANSLATION_UNAVAILABLE' })
     await entered.promise
     const owner = [...b.ctx.loader.entries()].find(entry => entry.options.id === 'official-custom-id')!
+    let withdrawal: Promise<void> | undefined
     if (change === 'withdrawn') {
-      await owner.fiber!.dispose()
+      withdrawal = owner.fiber!.dispose()
       await rejected
     } else if (change === 'catalog') {
-      const config = owner.fiber!.config as ReturnType<typeof OfficialConfig>
+      const config = owner.fiber!.effectiveConfig as ReturnType<typeof OfficialConfig>
       config.models = OfficialConfig({ models: [{ id: 'deepseek-v4-flash' }] }).models
+    } else if (change === 'rebound') {
+      // Both references resolve. A call prepared under one cannot be billed to the other.
+      const config = owner.fiber!.effectiveConfig as ReturnType<typeof OfficialConfig>
+      config.apiKeyEnv = OfficialConfig({ apiKeyEnv: 'ANOTHER_FIXTURE_KEY' }).apiKeyEnv
     } else b.setConfigured(false)
     release.resolve(undefined)
     await rejected
+    await withdrawal
     expect(b.requests).toEqual([])
     expect(b.session?.snapshotEvents()).toEqual([])
   })
 
-  it.each(['withdrawn', 'catalog', 'credential'])('rejects a native route %s by an audit observer before dispatch', async (change) => {
+  it.each(['withdrawn', 'catalog', 'credential', 'endpoint'])('rejects a native route %s by an audit observer before dispatch', async (change) => {
     const b = await paidFixture(cleanups)
     const owner = [...b.ctx.loader.entries()].find(entry => entry.options.id === 'official-custom-id')!
     let withdrawal: Promise<void> | undefined
@@ -262,8 +282,12 @@ describe('native Flash translation', () => {
       if (pluginRecordOf(event)?.type !== 'plugin:translator/request') return
       if (change === 'withdrawn') withdrawal = owner.fiber!.dispose()
       else if (change === 'catalog') {
-        const config = owner.fiber!.config as ReturnType<typeof OfficialConfig>
+        const config = owner.fiber!.effectiveConfig as ReturnType<typeof OfficialConfig>
         config.models = OfficialConfig({ models: [{ id: 'deepseek-v4-flash' }] }).models
+      } else if (change === 'endpoint') {
+        const config = owner.fiber!.effectiveConfig as ReturnType<typeof OfficialConfig>
+        config.baseURL = OfficialConfig({}).baseURL
+        owner.fiber!.ctx.emit('loader/volatile-update', [['baseURL']])
       } else b.setConfigured(false)
     }, { global: true })
     await expect(b.translate('deepseek-official')).rejects.toMatchObject({ code: 'TRANSLATION_UNAVAILABLE' })
@@ -285,7 +309,7 @@ describe('native Flash translation', () => {
 
   it.each(['block-start', 'block-end', 'reasoning-delta', 'tool-call-delta', 'missing-finish'])('rejects unwanted model output %s', async (kind) => {
     const b = await paidFixture(cleanups)
-    const prepared = await b.ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: ReasoningEffortId('off') })
+    const prepared = await b.ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: brandString<ReasoningEffortId>('off') })
     const replacement: PreparedLlmCall = { ...prepared, async *stream() {
       if (kind === 'block-start') yield { type: 'block-start', index: 0, blockType: 'reasoning' }
       else if (kind === 'block-end') yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'private output' } }

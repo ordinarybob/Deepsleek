@@ -53,7 +53,7 @@ Default roots are scanned in this provider's rank order:
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
-The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
+The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. A lookup that names a non-local execution host reads both project roots, their bodies, and their relative resources in that execution host through `ctx.execHosts`, and their resource bases name that host, while the custom, user, and bundled roots stay on the local host; the execution host's roots are not watched, so a lookup there rediscovers them. While the optional `ctx.toolExecHosts` service reports that the model cannot switch hosts, that execution host is the agent's only machine: the same discovery run also reads its home roots `~/.dsh/skills`, without the `.system` child, and `~/.agents/skills` at the user ranks, and the lookup reads no root of the local host. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
 
 ### Mount and configure
 
@@ -78,11 +78,11 @@ The remaining `watch*` fields tune Chokidar behavior — polling, stability wind
 
 ### Change detection
 
-Existing roots are watched, so adding, renaming, or deleting a skill (or editing its frontmatter) triggers a catalog refresh for the next model step; edits below `references`, `scripts`, `assets`, and other bundle resources do not. The first-party `write` and `edit` tools invalidate the provider directly when their target could affect a watched skill, so the model observes its own filesystem mutation without waiting for the host watcher. External IDE, Git, and shell changes are picked up by the host watcher, and a root that does not exist yet is probed until it appears.
+Existing roots are watched, so adding, renaming, or deleting a skill (or editing its frontmatter) triggers a catalog refresh for the next model step; edits below `references`, `scripts`, `assets`, and other bundle resources do not. The first-party `write` and `edit` tools invalidate the provider directly when their target could affect a watched skill, so the model observes its own filesystem mutation without waiting for the host watcher; calls bound to a non-local execution host do not invalidate it, because their targets are that execution host's files. External IDE, Git, and shell changes are picked up by the host watcher, and a root that does not exist yet is probed until it appears.
 
 ### Observable success and failures
 
-A valid skill under any scanned root appears in the session catalog sorted by name, and loading it returns the current file body. A file without valid frontmatter, an invalid name, an invalid invocation value, or a permission-denied read is skipped with a warning, so the model catalog receives no per-skill diagnostic and cannot distinguish an absent skill from an invalid one. Unexpected discovery or read failures leave the catalog observation incomplete rather than replacing the last-good view with a misleading deletion.
+A valid skill under any scanned root appears in the session catalog sorted by name, and loading it returns the current file body. A file without valid frontmatter, an invalid name, or an invalid invocation value is skipped with a warning, so the model catalog receives no per-skill diagnostic and cannot distinguish an absent skill from an invalid one. A permission denial on a skill logs a warning and skips that entry. When a local listing cannot stat a child, discovery retries the entries individually through the same filesystem. If a remote listing fails or another I/O error prevents discovery, the log names the affected root and the catalog omits it. The observation is incomplete and is retried on the next lookup rather than cached. The model catalog identifies incomplete discovery separately from confirmed absence. Loading a skill read directly from the host filesystem, from a bundled root or without a filesystem service, rejects when the read fails for a reason other than absence with `SkillError` `SKILL_READ_FAILED`, keeping the system error as `cause`; reads through the filesystem service keep its `FsError`.
 
 -----
 
@@ -103,10 +103,11 @@ The provider is built on two separations. First, catalog versus body: discovery 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry, provider, root resolution, frontmatter parsing, watch manager |
+| [`src/discover.ts`](src/discover.ts) | Self-contained skill root discovery function and result schema shared by the local host and `ctx.execHosts.define()` |
 
 ### Discovery flow
 
-Discovery resolves the root list for the lookup cwd, asks the watch manager to attach to each root, then scans each root's direct entries: directory bundles resolve `<name>/SKILL.md`, flat files resolve `<name>.md`. Each file is parsed for frontmatter — `name` must be kebab-case, `description` is required, and the invocation keys resolve through the strict boolean grammar — and candidates carry the root's source label and rank so the registry can merge them with other providers. Confirmed missing paths are valid empty state; malformed or non-text entries warn and skip. A skill file or root that cannot be read for lack of permission (`EACCES`, `EPERM`, or `FS_PERMISSION_DENIED`) also warns and skips, so every other skill in that root and in other roots is still listed and the observation stays complete.
+Discovery resolves the root list for the lookup cwd, asks the watch manager to attach to each root, then scans each root's direct entries: directory bundles resolve `<name>/SKILL.md`, flat files resolve `<name>.md`. Each file is parsed for frontmatter — `name` must be kebab-case, `description` is required, and the invocation keys resolve through the strict boolean grammar — and candidates carry the root's source label and rank so the registry can merge them with other providers. Confirmed missing paths are valid empty state; malformed or non-text entries warn and skip.
 
 ### Watching and invalidation
 
@@ -146,9 +147,11 @@ These limits define when the provider is a poor fit or needs special operational
 
 - **Discovery is one level deep** — only `<root>/<name>/SKILL.md` and `<root>/<name>.md` are recognized; nested skill trees and package manifests are ignored.
 - **Project scope is the nearest `.git` ancestor** — workspaces without that marker fall back to the supplied cwd, with no alternate project-root marker or monorepo subproject selection.
-- **Malformed entries disappear with a warning** — the model catalog receives no per-skill diagnostic and cannot distinguish an absent skill from an invalid one; unexpected I/O failures preserve the last-good catalog instead.
+- **Malformed entries disappear with a warning** — the model catalog receives no per-skill diagnostic and cannot distinguish an absent skill from an invalid one.
+- **Root failures affect priority.** A lower-priority skill can supply the description and body while a root is unavailable. Discovery retries incomplete observations on each lookup. Readable siblings of a denied entry stay available when the directory can be listed.
 - **Missing-root observation polls one path segment** — roots absent at startup use `fs.watchFile` at `watchPollIntervalMs` until Chokidar can attach, trading bounded detection latency for reliable creation detection across IDE, Git, and shell workflows.
 - **No body revision protocol** — a loaded body is ordinary retained tool history; later file edits affect later calls but neither rewrite old results nor announce that the body changed.
+- **A non-local execution host is read on every lookup** — the registry caches no catalog for an execution host, so each lookup of a selected host runs one batched discovery RPC to locate the project root and read both project skill roots and, while that host is the agent's only machine, its two home roots. Every skill file in those roots crosses the connection on each model step that reads skills, and a root that does not fit the remaining message limit of the execution host fails for that lookup, like any unreadable root.
 
 <a id="dev-note"></a>
 ### Dev Note

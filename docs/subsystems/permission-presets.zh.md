@@ -2,7 +2,7 @@
 
 [English](permission-presets.md) | 中文
 
-[dsh-permission-presets](../../packages/interaction/permission-presets) 的权限预设层（`ctx.permissionPresets`，`PermissionPresetService`）把两个相互独立的强制执行 knob，即[沙箱模式](sandbox.zh.md)（`sandbox/mode`）与[审批策略](approval.zh.md)（`approval/policy`），捆绑成具名预设，供客户端作为单个 Permissions 选择器提供。配置表拥有未来会话默认值，而固定的 `registerAuto(admit)` 钩子让 [Auto review](../../packages/experimental/auto-review/README.zh.md) integration 在一个 effect 生命周期内发布仅限当前会话的选项。该层是可选能力，且不拥有执行策略：提示词叙述与回放仍读取各自 knob 的折叠结果，额外强制执行由 Auto review 拥有；该层只在 Auto 未注册时，于记录 Auto 的 Session 的每个动作前询问。[包 README](../../packages/interaction/permission-presets/README.zh.md)负责组合状态与限制；[历史沙箱切换设计](../../.agents/notes/archived/feature/2026-07-06-sandbox.md)负责原始旋钮依据。
+[dsh-permission-presets](../../packages/interaction/permission-presets) 的权限预设层（`ctx.permissionPresets`，`PermissionPresetService`）把两个相互独立的强制执行 knob，即[沙箱模式](sandbox.zh.md)（`sandbox/mode`）与[审批策略](approval.zh.md)（`approval/policy`），捆绑成具名预设，供客户端作为单个 Permissions 选择器提供。配置表拥有未来会话默认值，而固定的 `registerAuto(admit)` 钩子让 [Auto review](../../packages/experimental/auto-review/README.zh.md) integration 在一个 effect 生命周期内发布仅限当前会话的选项。该层是可选的。提示词描述和回放读取底层沙箱与审批设置。Auto review 在注册期间负责审查操作。注销后，权限服务会保护仍选中 Auto 的会话。[包 README](../../packages/interaction/permission-presets/README.zh.md)负责组合状态与限制；[历史沙箱切换设计](../../.agents/notes/archived/feature/2026-07-06-sandbox.md)负责原始旋钮依据。
 
 源码：[`packages/interaction/permission-presets/src/index.ts`](../../packages/interaction/permission-presets/src/index.ts)
 
@@ -46,13 +46,13 @@ interface Config {
 
 ## 固定的当前会话 Auto 注册
 
-Auto integration 会在自身 effect 生命周期内调用 `registerAuto(admit)`。本服务固定 `auto` 身份以及 `danger-full-access` 加 `ask` 的组合，已记录的 Auto 选择也匹配委派子会话固定的 `never` 策略；shipped 客户端的 locale 字典拥有 Auto 的 label 与 description，而配置预设的展示信息仍归 Host 所有。调用方不能通过通用 contribution API 发布其他预设。Auto 排列在配置预设之后，绝不会进入 `permission.defaultPreset` 设置 schema，并在 effect dispose 时消失。同步 `admit` 回调会在 Auto 选择修改 Session 前运行，并在 Auto 已注册时于存储的 Auto Session 发布前运行，因此 integration 正在关闭时不会改写持久身份。Auto 未注册时打开的存储 Auto Session 会保持其选择不变地发布，且不写入任何事件；它读作 `custom`（旋钮仍为 Full access 的沙箱值加 `ask` 审批策略，因此每个需要审批的调用都会询问用户），Auto 注册后再读作 `auto`。Auto 未注册期间，本服务自己前置的 `tools/pre-execute` 守卫覆盖记录选择为 `auto` 的每个 Session：它先让其后的监听器决定，保留任何非 allow 的结果，并把 allow 变成一个 `ask`，其原因说明此 Auto 会话的 Auto review 未在运行。因此主 Session（`ask`）在每个动作前询问用户，委派子会话（`never`）则被拒绝。与 Auto 闸门相同，该守卫跳过外层 `run_code` 传输；Auto 已注册时，它让所有调用直接通过。
+Auto integration 会在自身 effect 生命周期内调用 `registerAuto(admit)`。本服务固定 `auto` 身份以及 `danger-full-access` 加 `ask` 的组合，已记录的 Auto 选择也匹配委派子会话固定的 `never` 策略；shipped 客户端的 locale 字典拥有 Auto 的 label 与 description，而配置预设的展示信息仍归 Host 所有。调用方不能通过通用 contribution API 发布其他预设。Auto 排列在配置预设之后，绝不会进入 `permission.defaultPreset` 设置 schema，并在 effect dispose 时消失。在注册期间，同步 `admit` 回调可以在新的 Auto 选择修改 Session 之前拒绝该选择，也可以在发布 Agent 之前拒绝恢复已保存的 Auto 选择。
 
-注册或移除 Auto 会发出无 payload 的 `permission-presets/catalog-changed` 通知。进程级消费方先订阅，再调用 `catalog()`；每次收到通知后重新读取完整的可选目录。`permissions` Session 投影只包含 `currentValue`。目录变化不会追加 Session 事件，也不改变 Session 序列；对当前值因此改变的每个存活 Session（Auto 撤下期间已存的 Auto 选择读作 `custom`，重新安装后再读作 `auto`），服务通过 `sessionProjections.republish()` 在该 Session 不变的水位重新发布投影。
+注册或移除 Auto 时，服务会为 `currentValue` 发生变化的每个活跃 Session 重新发布 `permissions` 投影。此次刷新保留原有的 Session 序列号，不追加事件。随后，服务发出不含 payload 的 `permission-presets/catalog-changed` 通知。消费方在调用 `catalog()` 之前订阅，并在每次收到通知后重新读取完整目录。
 
 ## 当前预设与派生的 `custom`
 
-`current(session)` 从必需的 `permissions` 投影派生实际生效的预设。该单元折叠会话的沙箱模式、审批策略和已记录选择；状态内部的缺失值回退到执行器配置的模式与审批服务配置，最后回退到 `ask`。投影 key 缺失时会显式失败。服务优先取仍然匹配的选择（包括 `never` 审批策略下已记录的 Auto 选择），其次取第一个匹配的配置条目，否则返回 `CUSTOM_PRESET`（`'custom'`）。`custom` 只是派生值：客户端可以把它显示为当前值，但它绝不是切换目标，也绝不出现在事件 payload 中。
+`current(session)` 从必需的 `permissions` 投影派生实际生效的预设。该单元折叠会话的沙箱模式、审批策略和已记录选择；状态内部的缺失值回退到执行器配置的模式与审批服务配置，最后回退到 `ask`。投影 key 缺失时会显式失败。Auto 未注册时，已记录的 Auto 选择显示为 `custom`，即使某个配置预设正好匹配两项设置也一样。其他情况下，服务优先取仍然匹配的选择（包括 `never` 审批策略下已记录的 Auto 选择），其次取第一个匹配的配置条目，否则返回 `CUSTOM_PRESET`（`'custom'`）。`custom` 只是派生值：客户端可以把它显示为当前值，但它绝不是切换目标，也绝不出现在事件 payload 中。
 
 `names` 先按声明顺序列出配置预设，再在 Auto integration 存活时列出 Auto。`catalog()` 把这些可选条目作为一份进程级快照返回。`optionOf(name)` 为可用条目（label 回退为该 key）或派生的 `custom` 展示构建选项，传入其他任何名称都会抛出异常。客户端把目录与 Session 投影合并；`custom` 可以标记当前值，但绝不会成为目录条目。
 
@@ -72,7 +72,13 @@ interface PresetOption {
 
 `set(session, name)` 解析预设（未知名称抛出异常），在适用时运行 Auto 准入，在 `name` 尚不是生效预设时追加一条仅记日志的 `permission/preset` 事件，然后通过各旋钮自己的 setter（[dsh-sandbox-policy](../../packages/sandbox/sandbox-policy) 的 `setSandboxMode` 与 [dsh-user-approval](../../packages/interaction/user-approval) 的 `setApprovalPolicy`）写入，且仅当该 knob 的生效值发生变化时才写。同一轮次内，选择事件先于旋钮事件出现；重新选择当前生效的预设则什么都不追加。
 
-`permission/preset` 是持久、仅记日志的用户意图：它不进入模型 transcript（文本记录），模型可见的后果由 knob 事件经各自消费方承担；它存在是为了在两个预设共享同一个旋钮组合时，让 `current()` 仍能保住用户选择的究竟是哪一个预设。`permissions` 投影把该选择与两个 knob 事件一同折叠，并保留用于区分空恢复 seed 与新会话的 `session/end-seed` 边界；回放不需要任何追赶状态或原始日志重扫。恢复的 `auto` 选择在 agent 发布前通过 live Auto 准入；Auto 未注册时，它保持不变地发布，并在 Auto 注册前读作 `custom`。完整事件声明见[持久化日志事件目录](../persistence-catalog.zh.md)；方法签名见生成的[服务目录](#ctxpermissionpresets--permissionpresetservice)。
+`permissionPresets/set` Remote（`setPreset`）是这条写入路径的 Remote 面：它通过 `set` 切换一个 live Session，并把该 Session 声明为 Gateway 要判定的 `session` 资源，因此访问控制在解析任何预设之前就已执行。
+
+`permission/preset` 是持久、仅记日志的用户意图：它不进入模型 transcript（文本记录），模型可见的后果由 knob 事件经各自消费方承担；它存在是为了在两个预设共享同一个旋钮组合时，让 `current()` 仍能保住用户选择的究竟是哪一个预设。`permissions` 投影把该选择与两个 knob 事件一同折叠，并保留用于区分恢复的空日志与新会话的 `session/end-seed` 边界；回放不需要任何追赶状态或原始日志重扫。即使未注册审查器，已记录 `auto` 选择的 Session 也可以重新打开。
+
+审查器缺席时，对于这类 Session 中 Agent 发起的每次原本允许的工具调用，`tools/pre-execute` 都会请求审批。检查覆盖 `run_code` 内部的嵌套工具调用。外层 `run_code` 调用本身和程序中直接执行的 Node.js 操作不在检查范围内。已有的拒绝和审批请求保持不变。固定使用 `never` 策略的子会话无法批准操作，操作会被拒绝。重新注册审查器时，如果已记录的选择与设置仍然匹配，界面就会重新显示 Auto。
+
+完整事件声明见[持久化日志事件目录](../persistence-catalog.zh.md)；方法签名见生成的[服务目录](#ctxpermissionpresets--permissionpresetservice)。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -94,6 +100,25 @@ Owns the deployment's configured permission presets, the fixed Auto integration 
  * @returns every currently selectable preset in contribution order.
  */
 @Remote('catalog') catalog(): PermissionCatalog
+
+/**
+ * Switch one live Session to another preset, opened as a Remote call so a
+ * caller's Session access is decided before any preset is resolved or any
+ * knob is written. The call's `session` resource is the Session named by
+ * `request.sessionId`, per {@link PermissionPresetSetRequest}; the session
+ * controller's resolver names it.
+ *
+ * The switch appends `permission/preset` and the changed knob events to the
+ * Session log, so persisted-only Sessions are refused: they have no live log
+ * to append to.
+ * @param request - live target Session and the preset name to switch to.
+ * @returns the Session's current selection after the switch, read the way
+ * the client reads it: the recorded preset while its bundle still matches,
+ * otherwise the first preset whose bundle matches, otherwise `custom`.
+ * @throws {RemoteError} `gateway/bad-request` for an unknown preset name or a
+ * Session this process does not hold live; neither call writes.
+ */
+@Remote({ name: 'set' }) setPreset(request: PermissionPresetSetRequest): PermissionSelection
 
 /**
  * Publish the fixed current-session Auto preset for the calling

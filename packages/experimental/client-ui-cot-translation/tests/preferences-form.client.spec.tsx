@@ -120,6 +120,12 @@ it('offers the version-free paid route only when eligible and keeps selection st
     expect(scope.mutate).not.toHaveBeenCalled()
     fireEvent.click(view.getByRole('button', { name: en.save }))
     await vi.waitFor(() => { expect(scope.mutate).toHaveBeenCalledWith([{ op: 'set', path: ['provider'], value: 'deepseek-official' }], 4) })
+    act(() => {
+      scope.publish({
+        value: { provider: 'deepseek-official', targetLanguage: 'auto' },
+        user: { provider: 'deepseek-official' }, revision: 5,
+      })
+    })
     expect(hooks.translationForm.getSnapshot().invalid).toBe(false)
     expect(view.getByText(en.paidNotice)).toBeTruthy()
   } finally { view.unmount(); form.dispose() }

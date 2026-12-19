@@ -49,7 +49,7 @@ import { resolve } from 'node:path'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 
 import { grantWrite, revokeWrite } from './acl.ts'
-import { allocPtrSlot, decodePtr, isNullPtr, throwLastError, win32 } from './ffi.ts'
+import { decodePtr, isNullPtr, temporarySlots, throwLastError, win32 } from './ffi.ts'
 import type { NativePtr, Win32Bindings } from './ffi.ts'
 import { assertPrivateTempDisjoint } from './path-boundary.ts'
 import { assertReadDeniedPathsDisjoint, denyReadTree } from './read-deny.ts'
@@ -58,7 +58,7 @@ import { createRestrictedToken, findLogonSid, makeWellKnownSid, openCurrentProce
 import * as abi from './win32-abi.ts'
 
 export { AclWriteGrant } from './grant.ts'
-export { assertTempRootOutsideWorkspace } from './path-boundary.ts'
+export { assertTempRootOutsideWorkspace, isTempRootInsideWorkspace } from './path-boundary.ts'
 export { assertReadDeniedPathsDisjoint, denyConfinedRead, denyConfinedReadTree, isAccessDenied, volumeKeepsLabels } from './read-deny.ts'
 export type { ReadDenialGaps } from './read-deny.ts'
 export { tempWriteSid, workspaceWriteSid } from './workspace-sid.ts'
@@ -266,7 +266,8 @@ export class AclSandbox {
     let restrictedToken: NativePtr | undefined
     try {
       const parseSid = (sid: string): NativePtr => {
-        const sidSlot = allocPtrSlot()
+        using slots = temporarySlots()
+        const sidSlot = slots.pointer()
         if (api.convertStringSidToSidW(sid, sidSlot) === 0) {
           throwLastError(api, 'ConvertStringSidToSidW', sid)
         }
@@ -298,8 +299,9 @@ export class AclSandbox {
       // deleted; the ambient temp root is never granted).
       // The Low label SID and the world SID the grants deny and label with.
       const lowLabelSid = makeWellKnownSid(api, abi.WinLowLabelSid)
+      this.sidAllocations.push(lowLabelSid)
       const worldSid = makeWellKnownSid(api, abi.WinWorldSid)
-      this.sidAllocations.push(lowLabelSid, worldSid)
+      this.sidAllocations.push(worldSid)
 
       // Read denials: re-applied on every init in both modes (an atomic
       // replace drops a file's label) and never revoked; see readDeniedPaths.

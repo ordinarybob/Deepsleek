@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSeek 请求鉴权",
+    "description": "仅为已配置的 DeepSeek 兼容端点提供 API 密钥鉴权。"
+  }
+}

@@ -1,88 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
-import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent } from '@deepseek-ai/dsh-agent'
-import TerminalSessionService from '@deepseek-ai/dsh-terminal'
+import { describe, expect, it } from 'vitest'
 import type { TerminalSendOperation } from '@deepseek-ai/dsh-terminal'
-import SandboxProvider from '@deepseek-ai/dsh-sandbox'
-import type { ConfinedArgv, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
-import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local/src/resolve.ts'
-import * as ptyLocal from '@deepseek-ai/dsh-terminal-bash'
-
-const roots: string[] = []
-const contexts: Context[] = []
-
-afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
-})
-
-class PassthroughSandbox extends SandboxProvider {
-  calls: { argv: readonly string[]; policy: SandboxPolicy }[] = []
-
-  async confine(argv: readonly string[], policy: SandboxPolicy): Promise<ConfinedArgv> {
-    this.calls.push({ argv, policy })
-    return { argv: [...argv], enforcement: 'full', denialSignatures: [], runnerFailureRules: [] }
-  }
-}
-
-function stubAgent(ctx: Context, rawId: string): Agent {
-  const id = SessionId(rawId)
-  const scope = ctx.plugin(() => {})
-  const session = Session.create(id)
-  const agent: Agent = {
-    id, options: {}, session, inbox: unsupportedInbox(),
-    status: 'idle',
-    ctx: scope.ctx,
-    send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  return agent
-}
-
-async function harness(
-  mode: 'danger-full-access' | 'workspace-write',
-  timing: { idleSilenceMs?: number; handoffGraceMs?: number; timeoutMs?: number } = {},
-  dialect: 'bash' | 'pwsh' = 'bash',
-) {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-pty-local-'))
-  roots.push(root)
-  const ctx = new Context()
-  provideWorkingDirectoryFixture(ctx)
-  contexts.push(ctx)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
-  await ctx.plugin(PassthroughSandbox)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  const fiber = await ctx.plugin(ptyLocal, {
-    shellDialect: dialect,
-    pollIntervalMs: 10,
-    exactProbeAfterMs: 20,
-    idleSilenceMs: timing.idleSilenceMs ?? 250,
-    handoffGraceMs: timing.handoffGraceMs ?? 250,
-    timeoutMs: timing.timeoutMs ?? 2_000,
-    disposeGraceMs: 500,
-    scrollbackLines: 100,
-    scrollbackMaxBytes: 32_768,
-    maxReadBytes: 16_384,
-  })
-  const agent = stubAgent(ctx, `agent-${mode}`)
-  await ctx.agents.register(agent)
-  return { ctx, root, agent, fiber, sandbox: ctx.sandbox as PassthroughSandbox }
-}
+import { harness, roots } from './shell-harness.ts'
 
 // TerminalSendOperation.append drops output once the operation settles, so this only
 // observes a marker the child prints while `operation` is still active. A caller
@@ -214,16 +137,21 @@ describe.skipIf(process.platform === 'win32')('terminal-bash real shell', () => 
       text: `bash -c 'exec </dev/tty; printf "%s" "$BASHPID" > "$1"; printf "WAITING\\n"; read -r answer; printf "ANSWER=%s\\n" "$answer"' dsh "${readerPidFile}"`,
       submit: true,
     })
-    await waitForOutput(waiting, 'WAITING')
     const result = await waiting.done
+    expect(result.waitReason).not.toBe('timeout')
+    expect(existsSync(readerPidFile), JSON.stringify(result)).toBe(true)
     const readerPid = Number(readFileSync(readerPidFile, 'utf8'))
     expect(readerPid).toBeGreaterThan(0)
     expect(result.waitReason).toBe(canReadLinuxProcessSyscall(readerPid) ? 'stdin_read' : 'inferred_idle')
+    // Kernel input-wait evidence can precede PTY output delivery; scrollback
+    // retains that output after the send settles. Match a line, not command echo.
+    const read = () => ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
+    await expect.poll(read, { timeout: 2_000 }).toMatch(/(?:^|\n)WAITING\n/)
 
     const answer = ctx.terminals.startSend(agent, created.sessionId, { text: 'accepted', submit: true })
     const answered = await answer.done
     expect(answered.waitReason).toBe('stdin_read')
-    expect(answered.viewport).toContain('ANSWER=accepted')
+    await expect.poll(read, { timeout: 2_000 }).toMatch(/(?:^|\n)ANSWER=accepted\n/)
     await ctx.terminals.kill(agent, created.sessionId)
   }, 20_000)
 

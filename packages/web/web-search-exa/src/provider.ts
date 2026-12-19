@@ -27,8 +27,8 @@ export const EXA_DEFAULT_SEARCH_TYPE = 'auto'
 /** Default number of highlight sentences requested per result. */
 export const EXA_DEFAULT_HIGHLIGHTS_PER_RESULT = 1
 
-/** Attribution header sent on every request. Bump with the package version. */
-const USER_AGENT = 'deepseek-harness/0.0.1'
+/** Product name sent without user or installation identifiers. */
+const USER_AGENT = 'Deepsleek'
 
 /** Resolved provider options (the plugin's `apply` supplies env-var and constant defaults). */
 export interface ExaSearchProviderOptions {
@@ -82,6 +82,7 @@ export function mapExaResponse(response: ExaSearchResponse): WebSearchResult {
 
 /** The Exa-backed search provider; HTTP redirects fail as `WEB_PROVIDER_ERROR`. */
 export class ExaSearchProvider implements WebSearchProvider {
+  readonly title = 'Exa'
   readonly id = EXA_PROVIDER_ID
 
   constructor(private readonly options: ExaSearchProviderOptions) {}

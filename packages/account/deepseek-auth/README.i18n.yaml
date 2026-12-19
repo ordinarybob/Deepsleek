@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/account/deepseek-auth/README.md
+/:
+  en: 962cec7a31769ac4
+  zh: bbb5597ba4c03cb6
+/deepseek-ai-dsh-deepseek-auth:
+  en: 819d59b8b22bf985
+  zh: 3f919581e5639cca
+/deepseek-ai-dsh-deepseek-auth/summary:
+  en: 46e454936c86826f
+  zh: 69381c4ece3584f5
+/deepseek-ai-dsh-deepseek-auth/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-deepseek-auth/use-this-package:
+  en: 475c8fce4a8aa18f
+  zh: c5a2b3c20dc3ee53
+/deepseek-ai-dsh-deepseek-auth/use-this-package/authorizing-a-request:
+  en: bf54cee1bc64c6df
+  zh: ee2b0d9af42040da
+/deepseek-ai-dsh-deepseek-auth/use-this-package/what-can-go-wrong:
+  en: 59d30b942b4f7da7
+  zh: aa5428ee5861d816
+/deepseek-ai-dsh-deepseek-auth/understand-the-implementation:
+  en: 6133f3219e92d614
+  zh: d4f47c8fe96bbb83
+/deepseek-ai-dsh-deepseek-auth/understand-the-implementation/design-philosophy:
+  en: a5a6e9134580b74d
+  zh: d41c3a9d8ffcc71a
+/deepseek-ai-dsh-deepseek-auth/understand-the-implementation/source-map:
+  en: d10971d05ade4c1b
+  zh: 5cee870531f6bde2
+/deepseek-ai-dsh-deepseek-auth/understand-the-implementation/lifecycle:
+  en: 483fd6dc18e7b28a
+  zh: 43fb1270dc9a0c1c
+/deepseek-ai-dsh-deepseek-auth/further-exploration:
+  en: 64439118f1f78cb0
+  zh: e17a11295ba19087
+/deepseek-ai-dsh-deepseek-auth/model-experience:
+  en: fe5289b96181fa86
+  zh: 186fd56ec8423081
+/deepseek-ai-dsh-deepseek-auth/model-experience/kv-cache-effect:
+  en: 8d28a9884785f30c
+  zh: b1c45c04e1a543d7
+/deepseek-ai-dsh-deepseek-auth/known-limitations-and-deferred-work:
+  en: 634e6dfd2171c989
+  zh: 8729cfb98f941bae
+/deepseek-ai-dsh-deepseek-auth/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

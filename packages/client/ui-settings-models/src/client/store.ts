@@ -16,11 +16,42 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 
+/** Row id of the pi-ai adapter, whose `providers` dict holds the pi-ai routes that the page adds and edits. */
+export const PI_AI_ADAPTER_NS = 'llm-pi-ai'
+
 /**
- * Any route key walks a dict schema to the same profile node, so the lookup
- * names one that cannot collide with a configured route.
+ * Path of a route's profile in the pi-ai adapter's own form. Any route key
+ * walks a dict schema to the same profile node, so the path names one that
+ * cannot collide with a configured route.
  */
-const PROBE_ROUTE = '\u0000probe'
+export const PI_AI_PROFILE_PATH: readonly string[] = ['providers', '\u0000probe']
+
+/** Field names of an object form node, in a fixed order. */
+function fieldsOf(node: unknown): string {
+  return Object.keys((node as { dict?: Record<string, unknown> } | undefined)?.dict ?? {}).toSorted().join('\n')
+}
+
+/**
+ * The namespace of the adapter that serves the routes of one settings
+ * namespace: it selects the editor layout, keys the provider-card extension
+ * seat, and is the namespace model discovery answers under. A namespace whose
+ * whole form is the pi-ai adapter's profile form is a pi-ai provider row, a
+ * plugin row beside the adapter's; every other route is configured in its
+ * adapter's own row.
+ * @param namespace - the view of the namespace that holds a route's profile.
+ * @param piAi - the pi-ai adapter's namespace view, when it is mounted.
+ * @param schema - settings schema operations.
+ * @returns the serving adapter's namespace.
+ */
+export function adapterNsOf(
+  namespace: SettingsNamespaceView,
+  piAi: SettingsNamespaceView | undefined,
+  schema: SettingsSchemaOperations,
+): string {
+  if (piAi === undefined || namespace.ns === piAi.ns) return namespace.ns
+  const profile = fieldsOf(schema.nodeAtPath(schema.rehydrate(piAi.schema), PI_AI_PROFILE_PATH))
+  return profile.length > 0 && fieldsOf(schema.rehydrate(namespace.schema)) === profile ? piAi.ns : namespace.ns
+}
 
 /** One provider row after joining the configurable directory with live routes. */
 export interface ProviderDirectoryEntry {
@@ -82,6 +113,8 @@ export interface ProviderRow {
   configured: boolean
   /** Whether the user layer alone carries the profile (removal restores the base). */
   removable: boolean
+  /** Namespace of the adapter that serves the route (see {@link adapterNsOf}). */
+  adapterNs: string
   /** The credential reference the resolved profile names, when one does. */
   apiKeyEnv: string | undefined
   /** Credential state for {@link apiKeyEnv}, once described. */
@@ -128,37 +161,40 @@ export function deriveKeyRef(provider: string): string {
  * namespace's own schema. This stays a schema read rather than a wire field so
  * the choices the page offers cannot drift from the ones the adapter accepts:
  * both come from the same `Config`.
- * @param namespace - the namespace view whose schema declares the profile shape.
+ * @param namespace - the namespace view whose schema declares the profile fields.
+ * @param path - path from the namespace's root to the profile.
  * @param schema - settings schema operations.
  * @returns the protocol identifiers, or an empty list when the schema has none.
  */
 export function protocolChoices(
   namespace: SettingsNamespaceView | undefined,
+  path: readonly string[],
   schema: SettingsSchemaOperations,
 ): string[] {
   if (namespace === undefined) return []
-  const node = schema.nodeAtPath(schema.rehydrate(namespace.schema), ['providers', PROBE_ROUTE, 'api'])
+  const node = schema.nodeAtPath(schema.rehydrate(namespace.schema), [...path, 'api'])
   const list = (node as { type?: string; list?: readonly { value?: unknown }[] } | undefined)
   if (list?.type !== 'union' || list.list === undefined) return []
   return list.list.map(entry => entry.value).filter((value): value is string => typeof value === 'string')
 }
 
 /**
- * The reasoning levels a hand-declared route's models may declare, read out of
+ * The reasoning levels a pi-ai route's models may declare, read out of
  * the owning namespace's own schema for the same reason as
  * {@link protocolChoices}: the levels the page offers and the keys the
  * adapter accepts in `reasoningEfforts` come from the same `Config`.
- * @param namespace - the namespace view whose schema declares the profile shape.
+ * @param namespace - the namespace view whose schema declares the profile fields.
+ * @param path - path from the namespace's root to the profile.
  * @param schema - settings schema operations.
  * @returns the levels in the schema's escalation order, or an empty list when the schema has none.
  */
 export function reasoningLevelChoices(
   namespace: SettingsNamespaceView | undefined,
+  path: readonly string[],
   schema: SettingsSchemaOperations,
 ): string[] {
   if (namespace === undefined) return []
-  const path = ['providers', PROBE_ROUTE, 'models', '0', 'reasoningEfforts']
-  const node = schema.nodeAtPath(schema.rehydrate(namespace.schema), path)
+  const node = schema.nodeAtPath(schema.rehydrate(namespace.schema), [...path, 'models', '0', 'reasoningEfforts'])
   // `false | { [level]: value }`: the dict branch's key schema lists the levels.
   const branches = (node as { list?: readonly { type?: string; sKey?: unknown }[] } | undefined)?.list ?? []
   const keys = branches.find(branch => branch.type === 'dict')?.sKey as { list?: readonly { value?: unknown }[] } | undefined
@@ -257,6 +293,7 @@ export class ModelsSettingsStore {
         entry,
         configured,
         removable,
+        adapterNs: namespace === undefined ? entry.settingsNs : adapterNsOf(namespace, namespaces.get(PI_AI_ADAPTER_NS), this.schema),
         apiKeyEnv: apiKeyEnvOf(namespace, entry.settingsPath, this.schema),
         credential: undefined,
       }
@@ -319,7 +356,7 @@ export class ModelsSettingsStore {
 
 /**
  * Whether a joined row can serve model requests as it stands: the route is
- * registered with the adapter registry, and whatever credential its resolved
+ * registered without a configuration error, and the credential its resolved
  * profile names is stored. A profile naming no reference authenticates through
  * the provider's own path (the Bedrock chain, Vertex ADC, a gateway that needs
  * nothing), as does a live route with no settings address at all, so neither
@@ -328,78 +365,26 @@ export class ModelsSettingsStore {
  * @returns whether the user already has this provider to talk to.
  */
 export function providerUsable(row: ProviderRow): boolean {
-  if (!row.entry.active) return false
+  if (!row.entry.active || row.entry.error !== undefined) return false
   if (row.apiKeyEnv === undefined) return true
   return row.credential?.configured === true
 }
 
 /** First-run onboarding readiness derived only from the shared Models join. */
-export type OnboardingReadiness =
-  | { kind: 'loading' }
-  | { kind: 'adapter-absent' }
-  | { kind: 'provider-ready' }
-  | { kind: 'credential-missing' }
-  | {
-    kind: 'unavailable'
-    reason:
-      | 'load-failed'
-      | 'provider-inactive'
-      | 'credentials-unavailable'
-      | 'settings-read-only'
-      | 'credential-read-only'
-  }
+export type OnboardingReadiness = 'loading' | 'provider-ready' | 'configure' | 'unavailable'
 
 /**
- * Project first-run readiness from the provider/settings/credential join used
- * by the Models page. The step exists to leave the user with a model to talk
- * to, so ANY usable provider ends it; only when none exists does the official
- * DeepSeek route — the one route the prompt can offer a key field for — decide
- * whether prompting can help. A missing official configurable-provider
- * declaration means the adapter is not repairable by navigating to Models.
+ * Offer setup only when Models can help. A registered provider can still
+ * require an endpoint or a credential. A mounted pi-ai namespace also lets
+ * the user define a custom route without any providers in the directory.
  * @param state - current shared Models join snapshot.
- * @returns the onboarding state without reading a parallel fact source.
+ * @returns the first-run state for the settings coordinator.
  */
 export function onboardingReadiness(state: ModelsSettingsState): OnboardingReadiness {
-  if ((state.status === 'idle' || state.status === 'loading') && state.rows.length === 0) {
-    return { kind: 'loading' }
-  }
-  if (state.status === 'error') {
-    return {
-      kind: 'unavailable',
-      reason: 'load-failed',
-    }
-  }
-  if (state.rows.some(providerUsable)) return { kind: 'provider-ready' }
-  const row = state.rows.find(candidate =>
-    candidate.entry.provider === 'deepseek-official'
-    && candidate.entry.settingsNs === 'llm-deepseek'
-    && candidate.entry.settingsPath.length === 0)
-  if (row === undefined) return { kind: 'adapter-absent' }
-  if (!row.entry.active) {
-    return {
-      kind: 'unavailable',
-      reason: 'provider-inactive',
-    }
-  }
-  // Past the usable gate an active route names a reference it has no stored
-  // credential for, so the remaining questions are all about that credential.
-  if (state.credentialError !== null || row.credential === undefined) {
-    return {
-      kind: 'unavailable',
-      reason: 'credentials-unavailable',
-    }
-  }
-  if (!state.writable) {
-    return {
-      kind: 'unavailable',
-      reason: 'settings-read-only',
-    }
-  }
-  if (!row.credential.writable) {
-    return {
-      kind: 'unavailable',
-      reason: 'credential-read-only',
-    }
-  }
-  return { kind: 'credential-missing' }
+  if ((state.status === 'idle' || state.status === 'loading') && state.rows.length === 0) return 'loading'
+  if (state.status === 'error' || state.credentialError !== null || !state.writable) return 'unavailable'
+  if (state.rows.some(providerUsable)) return 'provider-ready'
+  return state.namespaces.has(PI_AI_ADAPTER_NS) || state.rows.some(row => state.namespaces.has(row.entry.settingsNs))
+    ? 'configure'
+    : 'unavailable'
 }

@@ -7,6 +7,8 @@ import { z } from 'zod'
 
 const positiveId = z.string().regex(/^[1-9]\d*$/u)
 const filename = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u)
+/** Build targets accepted by retained manifests. */
+const desktopRetentionTarget = z.enum(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'])
 const sourceSchema = z.strictObject({
   repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/u),
   runId: positiveId,
@@ -15,18 +17,18 @@ const sourceSchema = z.strictObject({
   workflowCommit: z.string().regex(/^[a-f0-9]{40}$/u),
   sourceRef: z.string().min(1),
   runnerName: z.string().min(1),
-  // Storage accepts every Desktop target; CI routing separately limits currently provisioned platforms.
-  target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']),
+  target: desktopRetentionTarget,
   preset: z.enum(['test', 'production']),
   productVersion: z.string().min(1),
   version: z.string().min(1),
   // Older retained manifests carry these update-feed and publication fields; nothing reads them.
-  channel: z.enum(['nightly', 'latest']).optional(),
+  channel: z.enum(['nightly', 'latest', 'stable', 'develop']).optional(),
   testReleaseId: z.string().regex(/^[a-f0-9]{32}$/u).nullable().optional(),
   publishRequested: z.boolean().optional(),
-  qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized']),
-}).refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
-  'Production source must be master or dsh-v*')
+  qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized', 'appimage']),
+}).refine(source => (source.target === 'linux-x64') === (source.qualification === 'appimage'),
+  'AppImage qualification is required for Linux only').refine(source => source.preset === 'test' || /^(?:main|master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
+  'Production source must be main, master or dsh-v*')
 const manifestSchema = z.strictObject({
   schemaVersion: z.literal(1),
   source: sourceSchema,
@@ -44,7 +46,7 @@ async function fingerprint(path: string) {
   if (!info.isFile() || info.isSymbolicLink()) throw new Error('desktop release store: expected a regular file')
   const hash = createHash('sha512')
   let size = 0
-  for await (const bytes of createReadStream(path)) { size += bytes.length; hash.update(bytes) }
+  for await (const bytes of createReadStream(path) as AsyncIterable<Buffer>) { size += bytes.length; hash.update(bytes) }
   if (size === 0) throw new Error('desktop release store: empty artifact')
   return { size, sha512: hash.digest('base64') }
 }
@@ -59,7 +61,7 @@ async function directory(path: string): Promise<string> {
  * Resolve an attempt beneath an absolute, machine-owned releases root.
  * @param root Persistent releases directory, outside the checkout.
  * @param runId GitHub packaging run ID.
- * @param attempt Packaging attempt, not the publishing attempt.
+ * @param attempt Packaging attempt.
  * @returns Deterministic path after validating both identifiers.
  */
 export function retainedDesktopPath(root: string, runId: string, attempt: string): string {
@@ -73,8 +75,8 @@ export function retainedDesktopPath(root: string, runId: string, attempt: string
  * Copy an explicit file inventory, verify the copies, then expose one complete attempt atomically.
  * @param root Persistent releases root owned by this runner.
  * @param source Packaging identity and selected public settings.
- * @param paths Complete artifact and completion-record paths; directory trees are not accepted.
- * @returns Published attempt directory. An existing attempt is never replaced.
+ * @param paths Complete installer paths. Directory trees are not accepted.
+ * @returns Retained attempt directory. An existing attempt is never replaced.
  */
 export async function retainDesktopRelease(root: string, source: DesktopRetainedSource, paths: readonly string[]): Promise<string> {
   sourceSchema.parse(source)

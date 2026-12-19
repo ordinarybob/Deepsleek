@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import { Context } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import type {
@@ -94,6 +96,9 @@ describe('Remote event Host source', () => {
     const first = sourceOf(gateway)(firstAbort.signal)[Symbol.asyncIterator]()
     const second = sourceOf(gateway)(secondAbort.signal)[Symbol.asyncIterator]()
 
+    // Older plugins can still emit account events. Neither Client should receive a sign-in prompt.
+    emitRaw(ctx, 'deepseek-account/session-expired', [])
+    emitRaw(ctx, 'deepseek-account/model-sign-in-required', [])
     emitRaw(ctx, 'settings/document-updated', ['ui-theme', 1])
     await expect(first.next()).resolves.toEqual({
       done: false,
@@ -131,6 +136,16 @@ describe('Remote event Host source', () => {
     await expect(second.next()).resolves.toEqual({
       done: false,
       value: { event: 'schedule/changed', args: [] },
+    })
+
+    emitRaw(ctx, 'web/providers-changed', [])
+    await expect(first.next()).resolves.toEqual({
+      done: false,
+      value: { event: 'web/providers-changed', args: [] },
+    })
+    await expect(second.next()).resolves.toEqual({
+      done: false,
+      value: { event: 'web/providers-changed', args: [] },
     })
 
     const firstDone = first.next()
@@ -187,7 +202,9 @@ describe('Remote event Host source', () => {
 
     expect(() => {
       emitRaw(ctx, 'settings/document-updated', ['ui-theme', 1n])
-    }).toThrow('argument 1 is not lossless JSON data')
+    }).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('argument 1 is not lossless JSON data') })]),
+    }))
     emitRaw(ctx, 'settings/document-updated', ['ui-theme', 2])
     await expect(pending).resolves.toEqual({
       done: false,

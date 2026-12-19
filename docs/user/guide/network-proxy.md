@@ -43,7 +43,7 @@ export NO_PROXY=internal.example.com,.corp.example.com,registry.local
 
 Each entry matches the named host and all of its subdomains (`NO_PROXY=example.com` also bypasses `api.example.com`). Leading `.` or `*.` prefixes are accepted with the same meaning. Entries may include `:port`, and `*` bypasses the proxy for all hosts.
 
-**CIDR ranges are ignored.** Operating system bypass lists often contain entries such as `10.0.0.0/8` or `192.168.0.0/16`, which have no effect in `NO_PROXY`. Use hostnames or domain suffixes instead.
+**CIDR ranges are ignored.** Operating system bypass lists often contain entries such as `10.0.0.0/8` or `192.168.0.0/16`, which have no effect in `NO_PROXY`. Use hostnames, domain suffixes, or individual IP addresses instead. The built-in HTTP provider for `web_fetch` can reach private addresses. To bypass the proxy for a host such as `10.0.0.5`, include that address in `NO_PROXY`.
 
 You do not need to list `localhost` or `127.0.0.1`. DSH always connects directly to loopback addresses, because traffic to its own Web UI and local servers would otherwise go through the proxy and loop.
 
@@ -63,7 +63,7 @@ export NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem
 
 Node reads `NODE_EXTRA_CA_CERTS` only at process startup, so export it before running `dsh`.
 
-**Child processes inherit proxy variables.** Commands in the bash tool, `git`, `gh`, and MCP servers started as child processes all inherit these variables. A child process that is itself a Node program honors them only on Node 22.21 or later. An older Node connects directly. If one of your proxy variables holds a value that DSH rejected, such as a `socks5://` URL, Node-based tools also connect directly instead of failing to start. `curl` and `git` still read the rejected value.
+**Child processes inherit proxy variables.** Commands in the bash tool, `git`, `gh`, and MCP servers started as child processes all inherit these variables. A child Node program uses its own installed runtime: Node 22.21+ and Node 24+ honor these variables, and an older runtime connects directly. If one of your proxy variables holds a value that DSH rejected, such as a `socks5://` URL, Node-based tools also connect directly instead of failing to start. `curl` and `git` still read the rejected value.
 
 **A password in the proxy URL reaches child processes too.** `HTTPS_PROXY=http://alice:s3cret@proxy.example:8080` is a normal environment variable. Every command that DSH runs can read it, including commands that the model writes. A command that prints its environment puts the password into output that is kept. The variable already behaves this way for every other program in your shell. If you do not want commands to see the password, give the proxy an entry point that needs no credentials, or authenticate to the proxy in some other way than the URL.
 
@@ -75,7 +75,6 @@ Not every request goes through the proxy:
 
 - **Loopback addresses.** Traffic to `localhost`, the whole `127.0.0.0/8` range, `::1`, and `0.0.0.0` always connects directly. A proxy cannot usefully reach a service that listens only on this machine.
 - **Code the model writes.** Workflow workers and Node ptc-runtime processes receive no proxy variables, so scripts that the model writes cannot read a proxy URL that may carry a password. A script that needs a proxy must set it up itself. Its direct requests stay subject to the execution sandbox.
-- **`web_fetch` to a literal private address.** `web_fetch` refuses a URL that names a private address, such as `http://10.0.0.5/`. It does not hand the URL to the proxy. It refuses the same URL when no proxy is configured.
 
 <a id="check-that-it-worked"></a>
 

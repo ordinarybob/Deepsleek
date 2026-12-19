@@ -30,193 +30,251 @@ function ctxWith(namespaces: object) {
   return { remote: namespaces } as never
 }
 
-/** Two registered search providers, one of them without its key. */
-const REGISTERED = {
-  search: [{ id: 'exa', available: false }, { id: 'perplexity', available: true }],
-  fetch: [{ id: 'http', available: true }],
+/** A Host with two providers for each capability, in registration order. */
+const PROVIDERS = {
+  search: [{ id: 'index' }, { id: 'docs' }],
+  fetch: [{ id: 'http' }, { id: 'reader' }],
 }
 
-/** The `web` namespace, answering with the given lists. */
-function webApi(lists: typeof REGISTERED = REGISTERED) {
-  return { providers: vi.fn(() => Promise.resolve({ ok: true as const, value: lists })) }
+type ProviderEntry = { id: string; title?: string; description?: { en: string; [locale: string]: string } }
+type ProviderList = { search: ProviderEntry[]; fetch: ProviderEntry[] }
+type ProviderResponse = { ok: true; value: ProviderList } | { ok: false; error: RemoteError }
+
+const DEFAULT_SELECTION = { searchProvider: 'index', fetchProvider: 'http' }
+const WITH_PLUGINS = {
+  search: [...PROVIDERS.search, { id: 'exa' }],
+  fetch: [...PROVIDERS.fetch, { id: 'jina' }],
 }
 
-/** Shipped composition: no search provider named, local HTTP fetch. */
-const SHIPPED_SELECTION: WebProviderSelection = { fetchProvider: 'http' }
-
-/**
- * Mount the controller over a stub `web` scope.
- * @param options - whether the Host accepts writes, and a scripted context.
- * @returns the scope, the `web` Remote namespace, the controller, its face, and a state reader.
- */
 function bench(options: { accept?: boolean; ctx?: never } = {}) {
   const web = stubConfigForm<WebProviderSelection>()
   if (options.accept === true) acceptWrites(web)
-  const remoteWeb = webApi()
-  const controller = new WebSearchCardController({ web: web.scope }, options.ctx ?? ctxWith({ web: remoteWeb }))
+  const listProviders = vi.fn((): Promise<ProviderResponse> => Promise.resolve({ ok: true, value: PROVIDERS }))
+  const controller = new WebSearchCardController(web.scope, options.ctx ?? ctxWith({ web: { listProviders } }))
   const face = controller.inject()
-  return { web, remoteWeb, controller, face, state: () => face.hooks.webSearchCard.getSnapshot() }
+  return { web, listProviders, controller, face, state: () => face.hooks.webSearchCard.getSnapshot() }
 }
 
 /** Selection layers a scenario overrides. */
 type SelectionLayers = { value?: WebProviderSelection; base?: WebProviderSelection; user?: WebProviderSelection }
 
-/** Serve the `web` section, with the shipped selection unless one is given. */
 function serve(b: ReturnType<typeof bench>, selection: SelectionLayers = {}): void {
-  b.web.publish({ status: 'ready', writable: true, value: SHIPPED_SELECTION, base: SHIPPED_SELECTION, user: {}, ...selection })
+  b.web.publish({ status: 'ready', writable: true, value: DEFAULT_SELECTION, base: DEFAULT_SELECTION, user: {}, ...selection })
 }
 
-describe('WebSearchCardController provider lists', () => {
-  it('lists the registered providers, marks one that cannot run, and keeps a configured one the Host lacks', async () => {
+describe('WebSearchCardController providers', () => {
+  it('preserves the registration order, titles and localized descriptions without pinning a provider', async () => {
     const b = bench()
-    serve(b, { value: { searchProvider: 'exa', fetchProvider: 'brave-fetch' } })
-    await vi.waitFor(() => { expect(b.state().searchProvider.options).toHaveLength(2) })
-    expect(b.state()).toMatchObject({
-      available: true,
-      searchProvider: {
-        value: 'exa',
-        automatic: true,
-        options: [{ id: 'exa', status: 'not-ready' }, { id: 'perplexity', status: 'ready' }],
-      },
-      fetchProvider: {
-        value: 'brave-fetch',
-        automatic: false,
-        options: [{ id: 'http', status: 'ready' }, { id: 'brave-fetch', status: 'not-loaded' }],
-      },
-    })
-    b.controller.dispose()
+    try {
+      const description = { en: 'Index search', zh: '索引搜索' }
+      b.listProviders.mockResolvedValue({
+        ok: true, value: { search: [{ id: 'docs' }, { id: 'index', title: 'Index', description }], fetch: [] },
+      })
+      serve(b, { value: {}, base: {} })
+      await vi.waitFor(() => { expect(b.state().search.options).toHaveLength(2) })
+      expect(b.state().search).toEqual({
+        selected: '', auto: true, empty: false,
+        options: [{ id: 'docs', missing: false }, { id: 'index', title: 'Index', description, missing: false }],
+      })
+      expect(b.state().fetch).toEqual({ selected: '', auto: true, empty: true, options: [] })
+      expect(b.state().dirty).toBe(false)
+    } finally { b.controller.dispose() }
   })
 
-  it('shows only the configured providers when the Host list cannot be read', async () => {
-    const providers = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'no provider', {}) }))
-    const b = bench({ ctx: ctxWith({ web: { providers } }) })
-    serve(b, { value: { searchProvider: 'exa', fetchProvider: 'http' } })
-    await vi.waitFor(() => { expect(providers).toHaveBeenCalled() })
+  it('resolves a provider description through the locale service', () => {
+    const listProviders = vi.fn(() => Promise.resolve({ ok: true, value: PROVIDERS }))
+    const resolveText = vi.fn(() => 'resolved')
+    const b = bench({ ctx: { remote: { web: { listProviders } }, locale: { resolveText } } as never })
+    try {
+      const description = { en: 'English.', zh: '中文' }
+      expect(b.face.resolveText(description)).toBe('resolved')
+      expect(resolveText).toHaveBeenCalledExactlyOnceWith(description)
+    } finally { b.controller.dispose() }
+  })
+
+  it('adds a selected provider the Host does not register without changing the selection', async () => {
+    const b = bench()
+    try {
+      serve(b, { value: { searchProvider: 'perplexity', fetchProvider: 'jina' } })
+      await vi.waitFor(() => { expect(b.listProviders).toHaveBeenCalled() })
+      await vi.waitFor(() => { expect(b.state().search.options).toHaveLength(3) })
+      expect(b.state().search).toMatchObject({ selected: 'perplexity', options: [{}, {}, { id: 'perplexity', missing: true }] })
+      expect(b.state().fetch).toMatchObject({ selected: 'jina', options: [{}, {}, { id: 'jina', missing: true }] })
+      expect(b.state().dirty).toBe(false)
+    } finally { b.controller.dispose() }
+  })
+
+  it('keeps the last list when a provider read fails', async () => {
+    const b = bench()
+    try {
+      b.listProviders.mockResolvedValue({ ok: true, value: WITH_PLUGINS })
+      serve(b, { value: { searchProvider: 'exa' } })
+      await vi.waitFor(() => { expect(b.state().search.options).toHaveLength(3) })
+      b.listProviders.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'down', {}) })
+      b.controller.refreshProviders()
+      await vi.waitFor(() => { expect(b.listProviders).toHaveBeenCalledTimes(3) })
+      await vi.waitFor(() => { expect(b.state().providersFailed).toBe(true) })
+      expect(b.state().search.options.map(option => option.id)).toEqual(['index', 'docs', 'exa'])
+      b.face.retryProviders()
+      await vi.waitFor(() => { expect(b.state().providersFailed).toBe(false) })
+      expect(b.listProviders).toHaveBeenCalledTimes(4)
+    } finally { b.controller.dispose() }
+  })
+
+  it('reports a failed first read without claiming the menu is complete, and recovers on retry', async () => {
+    const b = bench()
+    try {
+      b.listProviders.mockResolvedValue({ ok: false, error: new RemoteError('gateway/internal', 'down', {}) })
+      b.controller.refreshProviders()
+      serve(b, { value: { searchProvider: 'exa', fetchProvider: 'http' } })
+      await vi.waitFor(() => { expect(b.state().providersFailed).toBe(true) })
+      expect(b.state().search).toMatchObject({ options: [{ id: 'exa', missing: false }] })
+      expect(b.state().fetch).toMatchObject({ options: [{ id: 'http', missing: false }] })
+      b.listProviders.mockResolvedValue({ ok: true, value: WITH_PLUGINS })
+      b.face.retryProviders()
+      await vi.waitFor(() => { expect(b.state()).toMatchObject({ providersFailed: false, search: { selected: 'exa' } }) })
+      expect(b.state().search.options).toHaveLength(3)
+    } finally { b.controller.dispose() }
+  })
+
+  it('ignores a failure answered for a superseded read', async () => {
+    const stale = Promise.withResolvers<ProviderResponse>()
+    const b = bench()
+    try {
+      serve(b)
+      b.listProviders.mockImplementationOnce(() => stale.promise)
+      b.controller.refreshProviders()
+      b.face.retryProviders()
+      await vi.waitFor(() => { expect(b.state().fetch.options).toHaveLength(2) })
+      stale.resolve({ ok: false, error: new RemoteError('gateway/internal', 'down', {}) })
+      await Promise.resolve()
+      expect(b.state().providersFailed).toBe(false)
+    } finally { b.controller.dispose() }
+  })
+
+  it('renders an unread list as the selected id alone', () => {
+    const listProviders = vi.fn(() => new Promise<ProviderResponse>(() => {}))
+    const b = bench({ ctx: ctxWith({ web: { listProviders } }) })
+    try {
+      serve(b, { value: { searchProvider: 'exa', fetchProvider: 'http' } })
+      expect(b.state().search).toMatchObject({ options: [{ id: 'exa', missing: false }] })
+      expect(b.state().fetch).toMatchObject({ options: [{ id: 'http', missing: false }] })
+      b.web.publish({ value: { fetchProvider: 'jina' } })
+      expect(b.state().search).toMatchObject({ selected: '', options: [] })
+      expect(b.state().fetch).toMatchObject({ options: [{ id: 'jina', missing: false }] })
+    } finally { b.controller.dispose() }
+  })
+
+  it('publishes only the latest provider read', async () => {
+    const stale = Promise.withResolvers<ProviderResponse>()
+    const b = bench()
+    try {
+      serve(b)
+      b.listProviders.mockImplementationOnce(() => stale.promise)
+      b.controller.refreshProviders()
+      b.listProviders.mockResolvedValueOnce({ ok: true, value: { search: [{ id: 'exa' }], fetch: [] } })
+      b.controller.refreshProviders()
+      await vi.waitFor(() => { expect(b.state().search.options.map(option => option.id)).toEqual(['exa', 'index']) })
+      stale.resolve({ ok: true, value: PROVIDERS })
+      await Promise.resolve()
+      expect(b.state().search.options.map(option => option.id)).toEqual(['exa', 'index'])
+    } finally { b.controller.dispose() }
+  })
+
+  it('re-reads the providers when the Host starts serving the selection', async () => {
+    const b = bench()
+    try {
+      await Promise.resolve()
+      expect(b.listProviders).toHaveBeenCalledTimes(1)
+      serve(b)
+      expect(b.listProviders).toHaveBeenCalledTimes(2)
+      serve(b)
+      expect(b.listProviders).toHaveBeenCalledTimes(2)
+      b.web.publish({ status: 'unavailable' })
+      b.web.publish({ status: 'ready' })
+      expect(b.listProviders).toHaveBeenCalledTimes(3)
+    } finally { b.controller.dispose() }
+  })
+})
+
+describe('WebSearchCardController provider selection', () => {
+  it('selects Search and Fetch independently and clears a selection back to the composed default', async () => {
+    const b = bench({ accept: true })
+    try {
+      b.listProviders.mockResolvedValue({ ok: true, value: WITH_PLUGINS })
+      serve(b)
+      await vi.waitFor(() => { expect(b.state().search.options).toHaveLength(3) })
+      expect(b.state()).toMatchObject({ search: { selected: 'index' }, fetch: { selected: 'http' } })
+      b.face.selectProvider('searchProvider', 'exa')
+      expect(b.state()).toMatchObject({ dirty: true, search: { selected: 'exa' }, fetch: { selected: 'http' } })
+      expect(b.web.mutate).not.toHaveBeenCalled()
+      b.face.discard()
+      expect(b.state().search.selected).toBe('index')
+      b.face.selectProvider('searchProvider', 'exa')
+      b.face.save()
+      await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+      expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['searchProvider'], value: 'exa' }], undefined)
+      b.face.selectProvider('fetchProvider', 'reader')
+      b.face.save()
+      await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+      expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['fetchProvider'], value: 'reader' }], undefined)
+      b.face.selectProvider('searchProvider', 'index')
+      b.face.selectProvider('fetchProvider', 'http')
+      b.face.save()
+      await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+      expect(b.web.mutate).toHaveBeenLastCalledWith([
+        { op: 'unset', path: ['searchProvider'] },
+        { op: 'unset', path: ['fetchProvider'] },
+      ], undefined)
+    } finally { b.controller.dispose() }
+  })
+
+  it('retains a rejected selection for correction or discard', async () => {
+    const b = bench()
+    try {
+      b.web.mutate.mockResolvedValue(false)
+      serve(b)
+      b.face.selectProvider('searchProvider', 'docs')
+      b.face.save()
+      await vi.waitFor(() => { expect(b.state().failed).toBe(true) })
+      expect(b.state().search.selected).toBe('docs')
+      b.face.discard()
+      expect(b.state()).toMatchObject({ dirty: false, failed: false, search: { selected: 'index' } })
+    } finally { b.controller.dispose() }
+  })
+
+  it('releases every subscription and ignores late reads on dispose', async () => {
+    const b = bench()
+    serve(b)
+    b.controller.dispose()
     await Promise.resolve()
-    expect(b.state().searchProvider.options).toEqual([{ id: 'exa', status: 'unknown' }])
-    expect(b.state().fetchProvider.options).toEqual([{ id: 'http', status: 'unknown' }])
-    b.controller.dispose()
-  })
-
-  it('reads the list again when the page opens', async () => {
-    const b = bench()
-    serve(b)
-    await vi.waitFor(() => { expect(b.remoteWeb.providers).toHaveBeenCalled() })
-    const before = b.remoteWeb.providers.mock.calls.length
-    b.controller.inject()
-    expect(b.remoteWeb.providers.mock.calls.length).toBe(before + 1)
-    b.controller.dispose()
-  })
-
-  it('reads the list again when the web section changes', () => {
-    const b = bench()
-    serve(b)
-    const before = b.remoteWeb.providers.mock.calls.length
-    b.web.publish({ value: { searchProvider: 'perplexity', fetchProvider: 'http' } })
-    expect(b.remoteWeb.providers.mock.calls.length).toBe(before + 1)
-    b.controller.dispose()
-  })
-
-  it('drops a list read that settles after a later one', async () => {
-    type Answer = { ok: true; value: typeof REGISTERED }
-    const answers: ((value: Answer) => void)[] = []
-    const providers = vi.fn(() => new Promise<Answer>((resolve) => { answers.push(resolve) }))
-    const b = bench({ ctx: ctxWith({ web: { providers } }) })
-    serve(b)
-    const stale = { search: [{ id: 'exa', available: true }], fetch: [{ id: 'http', available: true }] }
-    answers[answers.length - 1]!({ ok: true, value: REGISTERED })
-    await vi.waitFor(() => { expect(b.state().searchProvider.options).toHaveLength(2) })
-    for (const answer of answers.slice(0, -1)) answer({ ok: true, value: stale })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(b.state().searchProvider.options).toEqual([{ id: 'exa', status: 'not-ready' }, { id: 'perplexity', status: 'ready' }])
-    b.controller.dispose()
-  })
-
-  it('clears back to the provider the deployment names', () => {
-    const b = bench({ accept: true })
-    const base = { searchProvider: 'perplexity', fetchProvider: 'http' }
-    serve(b, { value: base, base })
-    expect(b.state().searchProvider).toMatchObject({ value: 'perplexity', automatic: false })
-    b.face.setProvider('searchProvider', 'exa')
-    expect(b.state()).toMatchObject({ dirty: true, searchProvider: { value: 'exa', overridden: true } })
-    b.face.setProvider('searchProvider', 'perplexity')
-    expect(b.state()).toMatchObject({ dirty: false, searchProvider: { value: 'perplexity', overridden: false } })
-    b.controller.dispose()
-  })
-
-  it('saves Perplexity search with HTTP fetch and clears back to Automatic', async () => {
-    const b = bench({ accept: true })
-    serve(b)
-    b.face.setProvider('searchProvider', 'perplexity')
-    expect(b.state()).toMatchObject({ dirty: true, searchProvider: { value: 'perplexity', overridden: true } })
-    b.face.save()
-    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
-    // Only the field that changed is written; the fetch provider keeps its value.
-    expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['searchProvider'], value: 'perplexity' }], undefined)
-    expect(b.state()).toMatchObject({ searchProvider: { value: 'perplexity' }, fetchProvider: { value: 'http' } })
-    b.face.setProvider('searchProvider', '')
-    b.face.save()
-    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
-    expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'unset', path: ['searchProvider'] }], undefined)
-    expect(b.state()).toMatchObject({ searchProvider: { value: '', overridden: false, automatic: true } })
-    b.controller.dispose()
-  })
-
-  it('stages both lists, discards them, and saves them together', async () => {
-    const b = bench({ accept: true })
-    serve(b)
-    b.face.setProvider('searchProvider', 'perplexity')
-    b.face.setProvider('fetchProvider', 'brave-fetch')
-    expect(b.state()).toMatchObject({ dirty: true, fetchProvider: { value: 'brave-fetch' } })
-    b.face.discard()
-    expect(b.state()).toMatchObject({ dirty: false, searchProvider: { value: '' }, fetchProvider: { value: 'http' } })
-    expect(b.web.mutate).not.toHaveBeenCalled()
-    b.face.setProvider('searchProvider', 'perplexity')
-    b.face.setProvider('fetchProvider', 'brave-fetch')
-    b.face.save()
-    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
-    expect(b.web.mutate).toHaveBeenLastCalledWith([
-      { op: 'set', path: ['searchProvider'], value: 'perplexity' },
-      { op: 'set', path: ['fetchProvider'], value: 'brave-fetch' },
-    ], undefined)
-    b.controller.dispose()
-  })
-
-  it('keeps the selection staged when the Host refuses the save', async () => {
-    const b = bench({ accept: true })
-    serve(b)
-    b.web.mutate.mockImplementation(() => Promise.resolve(false))
-    b.face.setProvider('searchProvider', 'perplexity')
-    b.face.save()
-    await vi.waitFor(() => { expect(b.state().failed).toBe(true) })
-    expect(b.state()).toMatchObject({ dirty: true, searchProvider: { value: 'perplexity' } })
-    b.controller.dispose()
-  })
-
-  it('saves nothing before web is served, with nothing staged, or while a save runs', async () => {
-    const b = bench({ accept: true })
-    b.face.save()
-    expect(b.state().available).toBe(false)
-    serve(b)
-    b.face.save()
-    expect(b.web.mutate).not.toHaveBeenCalled()
-    let release: (accepted: boolean) => void = () => {}
-    b.web.mutate.mockImplementation(() => new Promise<boolean>((resolve) => { release = resolve }))
-    b.face.setProvider('searchProvider', 'perplexity')
-    b.face.save()
-    await vi.waitFor(() => { expect(b.state().saving).toBe(true) })
-    b.face.save()
-    release(true)
-    await vi.waitFor(() => { expect(b.state().saving).toBe(false) })
-    expect(b.web.mutate).toHaveBeenCalledTimes(1)
-    b.controller.dispose()
-  })
-
-  it('releases every subscription on dispose', () => {
-    const b = bench()
-    serve(b)
-    b.controller.dispose()
     expect(b.web.listenerCount()).toBe(0)
+    expect(b.state().search.options).toEqual([{ id: 'index', missing: false }])
+    b.controller.refreshProviders()
+    expect(b.listProviders).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('WebSearchCardController automatic selection', () => {
+  it('offers automatic selection only where the deployment composes no provider, and returns to it', async () => {
+    const b = bench({ accept: true })
+    try {
+      serve(b, { value: { fetchProvider: 'http' }, base: { fetchProvider: 'http' } })
+      expect(b.state()).toMatchObject({ search: { selected: '', auto: true }, fetch: { selected: 'http', auto: false } })
+      b.face.selectProvider('searchProvider', 'index')
+      b.face.selectProvider('searchProvider', '')
+      expect(b.state()).toMatchObject({ dirty: false, search: { selected: '' } })
+      b.face.selectProvider('searchProvider', 'index')
+      b.face.save()
+      await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+      expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['searchProvider'], value: 'index' }], undefined)
+      expect(b.state().search).toMatchObject({ selected: 'index', auto: true })
+      b.face.selectProvider('searchProvider', '')
+      expect(b.state()).toMatchObject({ dirty: true, search: { selected: '' } })
+      b.face.save()
+      await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+      expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'unset', path: ['searchProvider'] }], undefined)
+      expect(b.state().search).toMatchObject({ selected: '', auto: true })
+    } finally { b.controller.dispose() }
   })
 })

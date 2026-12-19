@@ -1,16 +1,20 @@
 /** Build a relocatable, native-host SSH helper archive with its private Node workers. */
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, globSync } from 'node:fs'
-import { chmod, copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { build } from 'tsdown'
 import { create as createTar } from 'tar'
+import { implementationArgs, resolveCompiler } from './typescript-compiler.ts'
 import { verifyRuntimeClosure } from './verify-runtime-closure.ts'
-import { pnpmInvocation, restoreLegacyHoists } from './executable-packaging.ts'
+import { pnpmInvocation, restoreLegacyHoists, stageNativeSystem } from './executable-packaging.ts'
 import { materializeStagedLinks, deduplicateStagedWorkspacePackages } from './build-exe-for-python-sdk-staging.ts'
 import { resolveLinuxNodePtyAddon } from './executable-native-pty.ts'
-import { artifactManifestSchema, fileDigest, payloadFiles, SSH_HELPER_TARGETS, verifyPayload, type SshHelperTarget } from './ssh-helper/artifact.ts'
+import primaryLock from './primary-runtime/lock.json' with { type: 'json' }
+import {
+  artifactManifestSchema, fileDigest, preparePayloadFiles, SSH_HELPER_TARGETS, verifyPayload, type SshHelperTarget,
+} from './ssh-helper/artifact.ts'
 import { probeHelper } from './ssh-helper/probe.ts'
 import { verifyNativePayload } from './ssh-helper/native.ts'
 
@@ -23,10 +27,13 @@ interface Manifest { name: string; version: string; license?: string; dependenci
 
 async function manifest(path: string): Promise<Manifest> { return JSON.parse(await readFile(path, 'utf8')) as Manifest }
 
+/** Environment of every build command: each one runs as it does in CI. */
+const buildEnvironment: NodeJS.ProcessEnv = { ...process.env, CI: 'true' }
+
 async function run(command: string, args: string[]): Promise<void> {
   console.log(`ssh-helper build: ${[command, ...args].join(' ')}`)
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, { cwd: root, stdio: 'inherit', env: { ...process.env, CI: 'true' } })
+    const child = spawn(command, args, { cwd: root, stdio: 'inherit', env: buildEnvironment })
     child.once('error', reject)
     child.once('close', (code, signal) => {
       if (code === 0 && signal === null) resolve()
@@ -39,9 +46,10 @@ async function pnpm(...args: string[]): Promise<void> { const [command, argv] = 
 
 async function compileRuntime(dependencies: Readonly<Record<string, string>>): Promise<void> {
   await pnpm('exec', 'tsx', 'native/system/scripts/build.ts')
-  await pnpm('exec', 'tsc', '-b', closureDirectory, 'native/system/packages/entry')
+  // Resolved in the environment of the build commands, so this step and the package scripts they run start the same compiler.
+  await run(process.execPath, implementationArgs(resolveCompiler(buildEnvironment), ['-b', closureDirectory, 'native/system/packages/entry']))
   const names = new Set([closureName, ...Object.keys(dependencies)])
-  for (const path of globSync(['packages/*/*/package.json', 'vendor/*/package.json'], { cwd: root }).sort()) {
+  for (const path of globSync(['packages/*/*/package.json', 'vendor/*/package.json', 'vendor/im/*/package.json'], { cwd: root }).sort()) {
     if (!names.has((await manifest(join(root, path))).name)) continue
     const cwd = dirname(join(root, path))
     const config = join(cwd, 'tsdown.config.ts')
@@ -65,17 +73,7 @@ async function prepareNative(staging: string, product: string, platform: string,
     await copyFile(join(pty, 'prebuilds', `darwin-${arch}`, 'spawn-helper'), destination)
     await chmod(destination, 0o755)
   }
-  const source = join(root, 'native/system/packages', `${platform}-${arch}`)
-  const destination = join(product, 'native/system')
-  await mkdir(destination, { recursive: true })
-  await copyFile(join(source, 'package.json'), join(destination, 'package.json'))
-  await cp(join(source, 'bin'), join(destination, 'bin'), { recursive: true })
-  // The Linux carrier targets glibc; no unused musl addon travels in this archive.
-  if (platform === 'linux') await rm(join(destination, 'bin/musl'), { recursive: true, force: true })
-  const binaries = platform === 'linux' ? ['bin/landlock-run', 'bin/glibc/system.node'] : ['bin/system.node']
-  for (const binary of binaries) {
-    if (!(await lstat(join(destination, binary))).isFile()) throw new Error(`Missing SSH native resource: ${binary}`)
-  }
+  await stageNativeSystem(join(root, 'native/system/packages', `${platform}-${arch}`), product, platform)
 }
 
 async function copyLicenses(staging: string, product: string): Promise<void> {
@@ -114,12 +112,15 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
   if (!SSH_HELPER_TARGETS.some(target => target === selected)) throw new Error(`Unsupported SSH helper target: ${selected}`)
   if (!values['dry-run'] && selected !== host) throw new Error(`SSH helper target ${selected} requires its native host; current host is ${host}`)
   const target = selected as SshHelperTarget
+  const platformArch = target.slice('node24-'.length)
+  // A major-only pkg target fetches the release index even when the SDK's Node archive is cached.
+  const pkgArgs = ['--sea', '--targets', `node${primaryLock.nodeVersion}-${platformArch}`]
   const definition = await manifest(join(root, closureDirectory, 'package.json'))
   const closure = await verifyRuntimeClosure(root, `${closureDirectory}/package.json`, false)
   if (closure.failures.length > 0) throw new Error(`SSH helper runtime dependencies are incomplete:\n${closure.failures.join('\n')}`)
   const output = resolve(root, values.output ?? 'dist-exe/ssh-helper')
   if (values['dry-run']) {
-    console.log(`SSH helper ${target}: ${values['skip-build'] ? 'reuse built modules' : 'compile runtime'} -> deploy ${closureName} -> pkg --sea -> handshake -> ${output}`)
+    console.log(`SSH helper ${target}: ${values['skip-build'] ? 'reuse built modules' : 'compile runtime'} -> deploy ${closureName} -> pkg ${pkgArgs.join(' ')} -> handshake -> ${output}`)
     return
   }
   if (!values['skip-build']) await compileRuntime(definition.dependencies ?? {})
@@ -146,7 +147,7 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
       bin: 'runtime-bootstrap.mjs', pkg: { assets, ignore: ['node_modules/@deepseek-ai/node-addon-system-*/**/*'] },
     }, null, 2)}\n`)
     const executable = join(product, 'dsh-ssh-helper')
-    await pnpm('exec', 'pkg', staging, '--sea', '--targets', target, '--output', executable)
+    await pnpm('exec', 'pkg', staging, ...pkgArgs, '--output', executable)
     await chmod(executable, 0o755)
     await verifyNativePayload(product, target)
     await copyLicenses(staging, product)
@@ -157,14 +158,12 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
       commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim() !== '',
       protocol: hello.protocol, nodeVersion: hello.nodeVersion,
-      files: await Promise.all((await payloadFiles(product)).map(async path => ({
-        path, sha256: await fileDigest(join(product, path)), mode: (await lstat(join(product, path))).mode & 0o777,
-      }))),
+      files: await preparePayloadFiles(product),
     })
     await writeFile(join(product, 'manifest.json'), `${JSON.stringify(metadata, null, 2)}\n`)
     await verifyPayload(product)
     await mkdir(output, { recursive: true })
-    const archive = join(output, `dsh-ssh-helper-${definition.version}-${target.slice('node24-'.length)}.tar.gz`)
+    const archive = join(output, `dsh-ssh-helper-${definition.version}-${platformArch}.tar.gz`)
     await createTar({ cwd: temporary, file: archive, gzip: true, portable: true }, ['dsh-ssh-helper'])
     await writeFile(`${archive}.sha256`, `${await fileDigest(archive)}  ${basename(archive)}\n`)
     console.log(`SSH helper archive: ${archive}`)

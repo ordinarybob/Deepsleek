@@ -1,5 +1,5 @@
 /**
- * Windows only: the credentials document is never readable to a confined
+ * On Windows the credentials document is never readable to a confined
  * (Low-integrity) child, not even one that was already running when the
  * document was first created and then rewritten by an atomic rename. The
  * provider is configured with an explicit `path`, so the label follows the
@@ -21,7 +21,11 @@ import { AclSandbox, denyConfinedRead, volumeKeepsLabels } from '@deepseek-ai/ds
 import { LocalCredentialProvider } from '../src/index.ts'
 
 /** Per-test overrides of the volume answer and the labeler; unset means the real call. */
-const stub = vi.hoisted(() => ({ keepsLabels: undefined as boolean | undefined, labelFailure: undefined as Error | undefined }))
+const stub = vi.hoisted(() => ({
+  windows: process.platform === 'win32',
+  keepsLabels: undefined as boolean | undefined,
+  labelFailure: undefined as Error | undefined,
+}))
 
 vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@deepseek-ai/dsh-sandbox-windows-acl')>()
@@ -30,7 +34,7 @@ vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', async (importOriginal) => {
     volumeKeepsLabels: vi.fn((path: string) => stub.keepsLabels ?? actual.volumeKeepsLabels(path)),
     denyConfinedRead: vi.fn((path: string) => {
       if (stub.labelFailure !== undefined) throw stub.labelFailure
-      actual.denyConfinedRead(path)
+      if (stub.windows) actual.denyConfinedRead(path)
     }),
   }
 })
@@ -66,14 +70,22 @@ async function boot(): Promise<{ ctx: Context; file: string; warnings: () => str
   await writeFile(file, ['version: 1', 'refs:', '  DSH_CRED_CONFINED: old', ''].join('\n'), { mode: 0o600 })
   const ctx = new Context()
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  const fiber = ctx.plugin(LocalCredentialProvider, { path: file, watch: false })
-  cleanups.push(async () => { await fiber.dispose() })
-  await fiber
+  // Only startup selects the platform-specific labeler. Exercise the mocked
+  // Windows volume outcomes everywhere, then restore the real OS before writes.
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+  try {
+    const fiber = ctx.plugin(LocalCredentialProvider, { path: file, watch: false })
+    cleanups.push(async () => { await fiber.dispose() })
+    await fiber
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+  }
   return { ctx, file, warnings: () => warn.mock.calls.map(call => String(call[0])) }
 }
 
-describe.skipIf(process.platform !== 'win32')('credentials document vs a running confined child', () => {
-  it('a child running since before the first write cannot read the created or the rewritten document', async () => {
+describe('credentials document and confined readers', () => {
+  it.skipIf(!stub.windows)('a child running since before the first write cannot read the created or the rewritten document', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-credentials-confined-'))
     cleanups.push(() => rm(dir, { recursive: true, force: true }))
     const file = join(dir, 'custom', 'creds.yaml')

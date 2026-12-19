@@ -24,10 +24,10 @@ function page(name: string) {
 it.each(['en', 'zh-CN'])('keeps ordinary diagnostics folded, text-only, and keyboard-accessible: %s', async (language) => {
   const p = page('update-dialog')
   const locale = resolveDesktopLocale(language)
-  const state: UpdateDialogView = { revision: 1, locale: locale.id, title: locale.messages.aboutMenu,
-    message: locale.messages.aboutProduct, detail: '', buttons: [locale.messages.updateAcknowledge], cancelId: 0,
+  const state: UpdateDialogView = { revision: 1, locale: locale.id, title: locale.messages.cliCommandTitle,
+    message: locale.messages.cliCommandFailed, detail: '', buttons: [locale.messages.updateAcknowledge], cancelId: 0,
     closeLabel: locale.messages.updateClose, technicalDetailsLabel: locale.messages.updateTechnicalDetails,
-    technicalDetails: '<img src=x onerror="window.compromised=true">\nexit 0; shutdown acknowledged false' }
+    technicalDetails: '<img src=x onerror="window.compromised=true">\nCommand failed' }
   const respond = vi.fn(async () => {})
   let publish!: (view: UpdateDialogView | null) => void
   const api: UpdateDialogApi = { status: async () => state, respond, subscribe: (listener) => { publish = listener; return () => {} } }
@@ -37,7 +37,7 @@ it.each(['en', 'zh-CN'])('keeps ordinary diagnostics folded, text-only, and keyb
   const disclosure = p.element('technical-details') as HTMLDetailsElement
   expect(disclosure.hidden).toBe(false)
   expect(disclosure.open).toBe(false)
-  expect(p.element('title').textContent).toBe(locale.messages.aboutProduct)
+  expect(p.element('title').textContent).toBe(locale.messages.cliCommandFailed)
   expect(p.element('detail').textContent).toBe('')
   expect(p.element('technical-details-content').childElementCount).toBe(0)
   expect(p.element('technical-details-content').textContent).toBe(state.technicalDetails)
@@ -58,7 +58,7 @@ it.each(['en', 'zh-CN'])('keeps ordinary diagnostics folded, text-only, and keyb
   const backdrop = p.document.body
   const dialog = p.element('dialog')
   dialog.scrollTop = 170
-  publish({ ...state, revision: 2, message: locale.messages.aboutVersion, technicalDetails: '', buttons: ['OK'] })
+  publish({ ...state, revision: 2, message: locale.messages.cliCommandInstalled, technicalDetails: '', buttons: ['OK'] })
   expect(p.document.body).toBe(backdrop)
   expect(p.element('dialog')).toBe(dialog)
   expect(dialog.scrollTop).toBe(0)
@@ -69,7 +69,28 @@ it.each(['en', 'zh-CN'])('keeps ordinary diagnostics folded, text-only, and keyb
   dialog.scrollTop = 80
   publish(state)
   expect(dialog.scrollTop).toBe(80)
-  expect(p.element('title').textContent).toBe(locale.messages.aboutVersion)
+  expect(p.element('title').textContent).toBe(locale.messages.cliCommandInstalled)
   publish(null)
   expect(backdrop.classList.contains('visible')).toBe(false)
+})
+
+it('accepts another response after a keep-open action publishes its next revision', async () => {
+  const p = page('update-dialog')
+  const locale = resolveDesktopLocale('zh-CN')
+  let state: UpdateDialogView = { revision: 1, locale: locale.id, title: 'Settings', message: 'Settings error', detail: '',
+    buttons: ['Reload', 'Show file', 'Close'], cancelId: 2, closeLabel: 'Close', technicalDetails: '', technicalDetailsLabel: '' }
+  let publish!: (view: UpdateDialogView | null) => void
+  const respond = vi.fn(async (_revision: number, index: number) => {
+    if (index === 1) { state = { ...state, revision: state.revision + 1 }; publish(state) }
+    else publish(null)
+  })
+  const api: UpdateDialogApi = { status: async () => state, respond, subscribe: (listener) => { publish = listener; return () => {} } }
+  Object.defineProperty(p.dom.window, 'dshUpdateDialog', { value: api })
+  p.run()
+  await expect.poll(() => p.element('actions').children.length).toBe(3)
+  p.element('actions').querySelectorAll('button')[1]!.click()
+  p.element('actions').querySelectorAll('button')[1]!.click()
+  p.element('actions').querySelectorAll('button')[2]!.click()
+  expect(respond.mock.calls).toEqual([[1, 1], [2, 1], [3, 2]])
+  expect(p.document.body.classList.contains('visible')).toBe(false)
 })

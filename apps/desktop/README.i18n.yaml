@@ -3,62 +3,62 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/README.md
 /:
-  en: 0d36989eb614345d
-  zh: a0a1a18c07621393
+  en: 0aee1c51dd965036
+  zh: 104d3e5a4c1a5149
 /deepsleek-desktop:
   en: d6cc2492ff0fa909
-  zh: 0768e59416510e89
+  zh: 9e3dacdfde1c4960
 /deepsleek-desktop/summary:
-  en: 7bc8bf30de693222
-  zh: e85993d8852b6cab
+  en: 1f9c6684f5dd53d4
+  zh: dc0a1571e1965fa0
 /deepsleek-desktop/table-of-contents:
-  en: 05fd227f99ee535a
-  zh: 60d7d62bc0026973
+  en: 127ea90553cb6af7
+  zh: 7b1c5aec8558c684
 /deepsleek-desktop/application-overview:
-  en: 0fd56ac6a05bc1ec
-  zh: 88651a83e1427a92
+  en: 08977fb28fd62b9e
+  zh: 46078d2652889541
 /deepsleek-desktop/terminal-command:
-  en: 24e6600e971cbe6a
-  zh: 64172f6b7f3da421
+  en: 247d1bfcc6cdb4f5
+  zh: a98588d613233fd8
 /deepsleek-desktop/closing-the-window-and-quitting:
   en: 23b2ebab6fe69fa6
   zh: 5580634f62092ad4
 /deepsleek-desktop/key-technical-decisions:
-  en: 3fb241e1ec385761
-  zh: 1a127abd64a4039a
+  en: 1518179d655dcefa
+  zh: cd32c6f89bfad418
 /deepsleek-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: 8e5ae9408d56f149
-  zh: 85617bfc43378722
+  en: 10bf5951c211b05d
+  zh: 457ba54a53e79d34
 /deepsleek-desktop/bundled-command-runtime:
   en: 372297005b57a08b
   zh: 074a635ac17e4362
 /deepsleek-desktop/installation-ownership:
-  en: 02cef755c76a119e
-  zh: f41dfcf4d35b4fb2
+  en: 33f0d68b94055c23
+  zh: 52a41dafc4211c60
 /deepsleek-desktop/installation-ownership/runtime-and-plugin-activation:
-  en: a1a47b09f4a72ba4
-  zh: 7b1cf27f0b72cf31
+  en: dbf798f33f42d263
+  zh: 97d728554b256f5c
 /deepsleek-desktop/installation-ownership/host-environment:
   en: 98cf848762482d48
   zh: 74f9100a39ec8c2f
 /deepsleek-desktop/develop:
-  en: b028afbbc8ce4b46
-  zh: 8a0790d9308562dd
+  en: 720ad010893dfefd
+  zh: 6fe75b879d35d4d1
 /deepsleek-desktop/package:
-  en: f179bcc97d0049c4
-  zh: 6c3cc2a112ef9a66
+  en: f30887efb9d7b72b
+  zh: 6ca742cb2cbb08c2
 /deepsleek-desktop/windows-installer-interface:
-  en: 8cb4b7babbd8714d
-  zh: b4aebc1d2d152e01
+  en: 88bc7d6ee341647f
+  zh: 692fbeac61845a82
 /deepsleek-desktop/updates:
-  en: 55ee93a3a97b1373
-  zh: 29d96f361c9fa3fa
+  en: e51646d1cbe753cd
+  zh: 53909201559328f6
 /deepsleek-desktop/low-level-development-overrides:
-  en: 8264b135871e8978
-  zh: 0939aafb1b2961fc
+  en: e025898e5b0cc479
+  zh: dabfa1a463f079c1
 /deepsleek-desktop/known-limitations:
-  en: ab122f72583e71f0
-  zh: 9a973e8116710c92
+  en: bae71b95ad403710
+  zh: b3dbc1598ffe994a
 /deepsleek-desktop/dev-note:
-  en: 8e26b460ba31f21b
-  zh: fbcd0307b3867125
+  en: 5f969b206fc8780d
+  zh: ed515bde607d192c

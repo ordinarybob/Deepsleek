@@ -1,5 +1,5 @@
 import { mountWorkingDirectoryFixture } from '../../subagent/tests/working-directory-fixture.ts'
-import { startExternalActivation } from '../../subagent/tests/external-activation-helpers.ts'
+import { liveDeepSeekRoot, startExternalActivation } from '../../subagent/tests/external-activation-helpers.ts'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import {
@@ -17,6 +17,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
@@ -52,12 +53,14 @@ async function expectQuiescent(handles: readonly SubprocessHandle[]): Promise<vo
   }
 }
 
-describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
+const baseURL = liveDeepSeekRoot('chat-completions')
+
+describe.skipIf(baseURL === undefined)(
   'Codex provider with real DeepSeek API',
   () => {
     it('returns one unique nonce through the production provider and real Codex', async () => {
       const apiKey = process.env.DEEPSEEK_API_KEY
-      if (apiKey === undefined) throw new Error('e2e ran without DEEPSEEK_API_KEY')
+      if (!apiKey || !baseURL) throw new Error('A live model test needs an API key and endpoint')
       const root = mkdtempSync(join(tmpdir(), 'dsh-codex-deepseek-e2e-'))
       roots.push(root)
       const workspace = join(root, 'workspace')
@@ -65,7 +68,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
       mkdirSync(workspace)
       mkdirSync(codexHome)
       const nonce = `DSH_CODEX_DEEPSEEK_${randomUUID()}`
-      const bridge = await startDeepSeekResponsesBridge(nonce)
+      const bridge = await startDeepSeekResponsesBridge(nonce, baseURL)
       bridges.push(bridge)
       writeFileSync(join(codexHome, 'config.toml'), [
         'model = "deepseek-v4-flash"',
@@ -99,6 +102,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
       }
       const ctx = new Context()
       contexts.push(ctx)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
       await ctx.plugin(SubagentRuntime)

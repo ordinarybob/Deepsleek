@@ -10,7 +10,8 @@ let proxyUrl: string
 beforeAll(async () => {
   proxy = createServer((request, response) => {
     seen.push(`REQ ${request.url ?? ''}`)
-    response.writeHead(502); response.end('fake-proxy')
+    response.writeHead(307, { location: 'http://redirect-target.invalid/private' })
+    response.end()
   })
   proxy.on('connect', (request, socket) => {
     seen.push(`CONNECT ${request.url ?? ''}`)
@@ -28,13 +29,14 @@ function proxyEnv(): { get(name: string): { value: string } | undefined } {
 async function observe(run: () => Promise<unknown>): Promise<string[]> {
   seen = []
   const dispose = await installProxyFromEnvironment(proxyEnv(), () => undefined)
-  try { await run().catch(() => undefined) } finally { await dispose() }
+  try { await run() } finally { await dispose() }
   return seen
 }
 import { PerplexitySearchProvider } from '../src/provider.ts'
 describe('perplexity egress', () => {
-  it('goes through the proxy', async () => {
+  it('uses the proxy and never follows a redirect with the key or request body', async () => {
     const p = new PerplexitySearchProvider({ apiKey: 'probe', baseURL: 'http://ppx-probe.invalid', model: 'm', maxTokens: 16 })
-    expect(await observe(() => p.search({ query: 'probe' }))).toEqual(['REQ http://ppx-probe.invalid/chat/completions'])
+    const requests = await observe(() => expect(p.search({ query: 'probe' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' }))
+    expect(requests).toEqual(['REQ http://ppx-probe.invalid/chat/completions'])
   })
 })

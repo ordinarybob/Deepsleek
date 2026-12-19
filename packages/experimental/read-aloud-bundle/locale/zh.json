@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "语音朗读",
+    "description": "使用自行安装和配置的语音合成提供方朗读助手回复。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

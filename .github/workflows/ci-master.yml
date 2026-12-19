@@ -1,4 +1,4 @@
-name: CI master
+name: CI main
 
 on:
   push:
@@ -12,9 +12,11 @@ on:
         type: choice
         options:
           - ssh-helper
+          - wine
+          - serial-macos
 
-# New master pushes and manual runs replace obsolete checks in this workflow/ref.
-# The serial references share that cancellation; only a completed run is a verdict.
+# New main pushes and manual runs replace obsolete checks in this workflow/ref.
+# Standby drills share cancellation; use completed runs as readiness evidence.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -23,10 +25,9 @@ permissions:
   contents: read
 
 env:
-  PRIMARY_NODE_VERSION: '24'
-  # CI runs must never report to the production telemetry endpoint baked
-  # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
-  DSH_TELEMETRY_DISABLED: '1'
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
   ssh-helper:
@@ -44,12 +45,10 @@ jobs:
     with:
       targets: node24-linux-arm64,node24-macos-arm64,node24-macos-x64
       ci: true
-    secrets:
-      DEEPSEEK_API_KEY_EXTERNAL: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}
 
-  # Wine runs once here, independently of the native serial aggregates.
+  # Wine runs on main pushes or an explicit suite=wine dispatch, independently of native standbys.
   windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.suite == 'wine')
     runs-on: ubuntu-latest
     name: windows node 24 / wine
     timeout-minutes: 15
@@ -126,18 +125,11 @@ jobs:
         if: always()
         run: wineserver -k 2>/dev/null || true
 
-  # Serial reference: every master push re-runs the complete unsharded primary
-  # aggregate on a standard hosted runner. Push-triggered, so this lane always
-  # executes the base branch's own workflow definition. This workflow never
-  # listens to pull_request, so the reference does not appear in PR checks.
   serial-linux-selfhosted:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    name: serial / linux (self-hosted standby)
-    runs-on: ubuntu-latest
+    name: serial / linux
+    runs-on: ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted' && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]') || 'ubuntu-24.04' }}
     steps:
-      # DSH_ARCHIVE_BASE_REF below compares the frozen-archive gate against
-      # github.event.before, so full history is required: depth 2 would miss it
-      # on multi-commit or force pushes.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -156,17 +148,14 @@ jobs:
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
 
-      - name: Configure pnpm store
+      - name: Configure persistent pnpm store
         run: echo "PNPM_CONFIG_STORE_DIR=$HOME/.local/share/pnpm/store" >> "$GITHUB_ENV"
 
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
 
-      # Ephemeral runner images can carry Ubuntu mirrors whose HTTP endpoints are unreachable.
-      - name: Install Playwright Chromium, WebKit, and hosted dependencies
-        run: |
-          sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -i -E 's@http://([a-z]{2}\.)?archive\.ubuntu\.com/ubuntu@https://archive.ubuntu.com/ubuntu@g; s@http://security\.ubuntu\.com/ubuntu@https://security.ubuntu.com/ubuntu@g' {} +
-          pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium webkit
+      - name: Install Playwright Chromium and WebKit
+        run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium webkit
 
       - name: Prepare bubblewrap (unrestrict userns)
         run: bash scripts/prepare-ci-bubblewrap.sh
@@ -182,12 +171,8 @@ jobs:
           DSH_SNAPSHOT_MAX_CONCURRENCY: '1'
         run: pnpm run check:ci:linux-primary
 
-  # TODO(hosted-serial-ci): Re-enable the one remaining disabled hosted serial
-  # reference job (serial-macos) before release. Re-enabling serial-macos does
-  # not restore a Linux hosted-cache producer: decide whether to add a master
-  # seeder or remove the restore-only steps if cold starts become a concern.
   serial-macos:
-    if: false
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'serial-macos'
     name: serial / macos
     runs-on: macos-latest
     steps:
@@ -213,14 +198,10 @@ jobs:
           DSH_SNAPSHOT_MAX_CONCURRENCY: '1'
         run: pnpm run check:ci
 
-  # Serial reference: every master push re-runs the complete unsharded Windows
-  # gate inventory on a standard hosted runner. Push-triggered, so this lane
-  # always executes the base branch's own workflow definition. This workflow
-  # never listens to pull_request, so the reference does not appear in PR checks.
   serial-windows:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    name: serial / windows (self-hosted standby)
-    runs-on: windows-latest
+    name: serial / windows
+    runs-on: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && fromJSON('["self-hosted", "dsh-win-ci", "windows"]') || 'windows-2025' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7.0.1
@@ -239,7 +220,7 @@ jobs:
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
 
-      - name: Configure pnpm store
+      - name: Configure persistent pnpm store
         shell: pwsh
         # The store must share the ReFS workspace volume for the clone
         # import method below. Runner workspaces can reside on different drives.

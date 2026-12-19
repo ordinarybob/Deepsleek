@@ -221,7 +221,7 @@ export function assertReadDeniedPathsDisjoint(
   for (const entry of readDeniedPaths) {
     const covered = folders.find(folder => containsPath(entry, folder.path))
     if (covered !== undefined) {
-      throw new Error(`readDeniedPaths entry ${entry} equals or contains the ${covered.name} (${covered.path}); list the secret files or folders inside it instead`)
+      throw /* plain-error: Constructor invariant, protected files must be disjoint from working roots. */ new RangeError(`readDeniedPaths entry ${entry} equals or contains the ${covered.name} (${covered.path}); list the secret files or folders inside it instead`)
     }
   }
 }

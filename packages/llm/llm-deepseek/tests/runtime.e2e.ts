@@ -4,11 +4,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createToolResultMessage, createUserMessage, ToolCallId, ReasoningEffortId, createMessage, createSystemMessage } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createToolResultMessage, createUserMessage, type ToolCallId, type ReasoningEffortId, createMessage, createSystemMessage } from '@deepseek-ai/dsh-llm'
 import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
-import AttachmentStore, { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import AttachmentStore from '@deepseek-ai/dsh-attachment'
+import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment/types'
 import LocalAttachments from '@deepseek-ai/dsh-attachment-local'
 import type {
   ImageAttachmentLimits,
@@ -21,13 +23,14 @@ import type {
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import type { Options as Config } from '@deepseek-ai/dsh-llm-deepseek'
+import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import type { WireRequest } from '../src/wire-types.ts'
 import { assemble, type AssembledResult } from './assemble.ts'
 
 /**
  * Real-API e2e for the direct-fetch adapter: V4 Flash across thinking modes
  * and a max-effort tool round trip with reasoning passback. The suite skips
- * entirely without $DEEPSEEK_API_KEY; the pre-release vision smoke additionally
+ * unless both $DEEPSEEK_API_KEY and $DEEPSEEK_BASE_URL are set. The vision smoke
  * requires $DEEPSEEK_VISION_E2E=1, and the Flash image/system-update smoke
  * requires $DEEPSEEK_FLASH_E2E=1.
  */
@@ -37,11 +40,11 @@ const VISION = 'deepseek-v4-flash-vision-exp'
 const VISION_E2E_ENABLED = process.env.DEEPSEEK_VISION_E2E === '1'
 /** A model whose endpoint reads the latest `system` message at any position; unset skips the in-history smoke. */
 const IN_HISTORY_MODEL = process.env.DEEPSEEK_IN_HISTORY_MODEL
+const baseURL = process.env.DEEPSEEK_BASE_URL ?? ''
 const TEST_PNG = Uint8Array.from(readFileSync(
   new URL('../../llm-pi-ai/tests/fixtures/qr-code.png', import.meta.url),
 ))
 const contexts: Context[] = []
-let identityHome: string
 
 class E2eAttachmentStore extends AttachmentStore {
   readonly imageLimits: ImageAttachmentLimits = {
@@ -53,7 +56,7 @@ class E2eAttachmentStore extends AttachmentStore {
     mediaTypes: ['image/png'],
   }
   readonly ref: ImageAttachmentRef = {
-    attachmentId: AttachmentId(`sha256:${randomBytes(32).toString('hex')}`),
+    attachmentId: brandString<AttachmentId>(`sha256:${randomBytes(32).toString('hex')}`),
     mediaType: 'image/png',
     bytes: TEST_PNG.byteLength,
     width: 256,
@@ -61,7 +64,7 @@ class E2eAttachmentStore extends AttachmentStore {
     name: 'files-api-e2e.png',
   }
   readonly version: RequestImageAttachment = {
-    variantId: ImageVariantId(`sha256:${randomBytes(32).toString('hex')}`),
+    variantId: brandString<ImageVariantId>(`sha256:${randomBytes(32).toString('hex')}`),
     attachment: this.ref,
     data: TEST_PNG,
     mediaType: 'image/png',
@@ -94,18 +97,14 @@ class E2eAttachmentStore extends AttachmentStore {
   }
 }
 
-beforeEach(async () => {
-  identityHome = await mkdtemp(join(tmpdir(), 'dsh-e2e-user-id-'))
-  vi.stubEnv('DSH_HOME', identityHome)
-})
-
 async function harness(model: string, config: Partial<Config> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(E2eAttachmentStore)
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(LlmDeepSeek, {
-    baseURL: Protocol.PUBLIC_BASE_URL,
+    baseURL,
     ...model === VISION ? { models: [{ id: VISION, inputModalities: ['text', 'image'] }] } : {},
     ...config,
   })
@@ -116,7 +115,6 @@ afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
-  await rm(identityHome, { recursive: true, force: true })
 })
 
 function ask(text: string): Message[] {
@@ -143,13 +141,14 @@ const weatherTool: ToolSchema = {
   },
 }
 
-describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', () => {
+describe.skipIf(!process.env.DEEPSEEK_API_KEY || !baseURL)('llm-deepseek e2e (real API)', () => {
   it.skipIf(process.env.DEEPSEEK_FLASH_E2E !== '1')('deepseek-flash accepts images and retains system updates', async () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(LocalAttachments)
-    await ctx.plugin(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL, maxTokens: 4096 })
+    await ctx.plugin(DeepSeekAuth)
+    await ctx.plugin(LlmDeepSeek, { baseURL, maxTokens: 4096 })
     const model = 'deepseek-flash'
     await expect(ctx.llm.resolveModelInfo('deepseek-official', model)).resolves.toMatchObject({
       inputModalities: ['text', 'image'], systemPromptUpdate: 'in-history',
@@ -161,7 +160,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
       { ...message, content: [...message.content, { type: 'image', attachment }] },
     ]
     const reply = async () => {
-      const response = await assemble(ctx, { model, messages: history, reasoningEffort: ReasoningEffortId('high') })
+      const response = await assemble(ctx, { model, messages: history, reasoningEffort: brandString<ReasoningEffortId>('high') })
       expect(response.finish.kind, JSON.stringify(response.finish)).toBe('stop')
       history.push(response.message)
       return textOf(response).trim().toLowerCase()
@@ -176,7 +175,6 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
   it.skipIf(!VISION_E2E_ENABLED)('uses the built-in official route to upload, reference, and delete one image', async () => {
     const key = process.env.DEEPSEEK_API_KEY
     if (key === undefined) throw new Error('e2e ran without DEEPSEEK_API_KEY')
-    const baseURL = Protocol.PUBLIC_BASE_URL
     const ctx = await harness(VISION, { baseURL })
     await ctx.plugin(E2eAttachmentStore)
     const attachments = ctx.attachments as E2eAttachmentStore
@@ -188,7 +186,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
       const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
       if (method === 'POST' && url.pathname.endsWith('/files') && response.ok) {
         const value = await response.clone().json() as { id?: unknown }
-        if (typeof value.id === 'string') uploadedFile = Protocol.DeepSeekFileId(value.id)
+        if (typeof value.id === 'string') uploadedFile = brandString<Protocol.DeepSeekFileId>(value.id)
       }
       return response
     }
@@ -233,7 +231,8 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
       contexts.push(ctx)
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-      await ctx.plugin(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL })
+      await ctx.plugin(DeepSeekAuth)
+      await ctx.plugin(LlmDeepSeek, { baseURL })
 
       const result = await assemble(ctx, {
         model: FLASH,
@@ -263,7 +262,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
 
     const withThinking = await assemble(ctx,{
       model: FLASH,
-      reasoningEffort: ReasoningEffortId('low'),
+      reasoningEffort: brandString<ReasoningEffortId>('low'),
       messages: ask('Which is larger, 9.11 or 9.8? Answer with just the number.'),
       maxTokens: 2000,
     })
@@ -281,7 +280,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
       // Turn 1: the model must call the tool (and think before it).
       const first = await assemble(ctx,{
         model: FLASH,
-        reasoningEffort: ReasoningEffortId('max'),
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
         messages: ask('What is the weather in Paris right now? Use the get_weather tool.'),
         tools: [weatherTool],
         maxTokens: 2000,
@@ -299,7 +298,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
       // block in history (the official thinking+tools passback rule).
       const second = await assemble(ctx,{
         model: FLASH,
-        reasoningEffort: ReasoningEffortId('max'),
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
         messages: [
           ...ask('What is the weather in Paris right now? Use the get_weather tool.'),
           createMessage({
@@ -307,7 +306,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
             source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4-flash' },
           }),
           createToolResultMessage({
-            callId: ToolCallId(call!.id),
+            callId: brandString<ToolCallId>(call!.id),
             content: [{ type: 'text', text: 'Sunny, 22°C' }],
             isError: false,
           }),

@@ -74,7 +74,7 @@ describe('Windows token signing', () => {
         } else {
           expect(options.env.DSH_DESKTOP_WINDOWS_TOKEN_PIN).toBeUndefined()
           expect(options.env.DSH_DESKTOP_WINDOWS_KEY_CONTAINER).toBeUndefined()
-          if (command === 'powershell.exe') {
+          if (command === 'pwsh') {
             const timestamped = readFileSync(options.env.DSH_RUNTIME_VERIFY_FILE!, 'utf8').endsWith(':timestamp')
             if (!timestamped) expect(existsSync(join(stateDirectory, 'attempt.json'))).toBe(true)
             callback(null, JSON.stringify({ status: mode === 'invalid-primary' ? 'NotTrusted' : 'Valid', timestamped, thumbprint: 'A'.repeat(40) }), '')
@@ -159,7 +159,7 @@ describe('Windows token signing', () => {
       await writeFile(signTool, 'fixture')
       await writeFile(path, 'fixture')
       validateDesktopPackageEnvironment({
-        DSH_DESKTOP_APP_ID: 'com.example.desktop', DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com', DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
+        DSH_DESKTOP_APP_ID: 'com.example.desktop',
         DSH_DESKTOP_WINDOWS_CER_FILE: certificateFile, DSH_DESKTOP_WINDOWS_SIGNTOOL: signTool,
         DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'fixture-pin', DSH_DESKTOP_WINDOWS_KEY_CONTAINER: 'fixture-container',
         DSH_DESKTOP_WINDOWS_SIGNATURE_CACHE_DIR: 'C:\\fixture\\signature-cache',
@@ -315,7 +315,9 @@ describe('Windows token signing', () => {
       'C:\\release\\setup.exe',
       ['token-secret'],
     )
-    expect(failure.message).toBe('Windows release signing failed for C:\\release\\setup.exe (exit 1): provider rejected <redacted>')
+    expect(failure.message).toContain('Windows release signing failed for C:\\release\\setup.exe (exit 1): provider rejected <redacted>')
+    expect(failure.message).toContain('After replacing the UKey')
+    expect(failure.message).toContain('does not establish device lock status')
     expect(failure.message).not.toContain('token-secret')
     expect(failure).not.toHaveProperty('cause')
     expect(failure).not.toHaveProperty('cmd')

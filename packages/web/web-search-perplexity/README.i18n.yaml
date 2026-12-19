@@ -42,38 +42,17 @@
   en: ff5efa9c7b1a9cda
   zh: ca1e246eb8e7eaee
 /deepseek-ai-dsh-web-search-perplexity/further-exploration:
-  en: 67cf289420662cf2
-  zh: 9f7e6e7d32e45ee7
+  en: 04bd38fdd97a46b8
+  zh: 7341d36097bc7afe
 /deepseek-ai-dsh-web-search-perplexity/model-experience:
-  en: 215e7ba838619b7b
-  zh: a311da3843709f90
-/deepseek-ai-dsh-web-search-perplexity/model-experience/auxiliary-perplexity-request:
-  en: 9d564a5863828a46
-  zh: 143112cfc85fe3f3
-/deepseek-ai-dsh-web-search-perplexity/model-experience/auxiliary-perplexity-request/what-the-model-sees:
-  en: eacb10a5e907e796
-  zh: 74fbd30db7c983a1
-/deepseek-ai-dsh-web-search-perplexity/model-experience/auxiliary-perplexity-request/token-effect:
-  en: 5f5b2bf40168d371
-  zh: 25bc3b50bc74ff20
-/deepseek-ai-dsh-web-search-perplexity/model-experience/auxiliary-perplexity-request/kv-cache-effect:
-  en: ca308291b52b8028
-  zh: 12e8f89f79a2756c
-/deepseek-ai-dsh-web-search-perplexity/model-experience/conversation-tool-result-indirectly:
-  en: 666f5753c99783ab
-  zh: b44328e99bcc45c9
-/deepseek-ai-dsh-web-search-perplexity/model-experience/conversation-tool-result-indirectly/what-the-model-sees:
-  en: 1bab9dad335b62eb
-  zh: 1d64c077b88c316e
-/deepseek-ai-dsh-web-search-perplexity/model-experience/conversation-tool-result-indirectly/token-effect:
-  en: 8c5d9983ba129daf
-  zh: 3e7889629bed353d
-/deepseek-ai-dsh-web-search-perplexity/model-experience/conversation-tool-result-indirectly/kv-cache-effect:
-  en: f5d5f97a153f7c70
-  zh: f681f89596f500f5
+  en: 41262d77e68dfb68
+  zh: 06bed3f39efe56a9
+/deepseek-ai-dsh-web-search-perplexity/model-experience/kv-cache-effect:
+  en: 6572e7df4dc0b828
+  zh: dbc1561dc83aad0b
 /deepseek-ai-dsh-web-search-perplexity/known-limitations-and-deferred-work:
-  en: db86c590e6ffb159
-  zh: 35c4cfa9f4b6a1fa
+  en: 6d5c45c6a8ba0f7b
+  zh: 28a1c69377882d1f
 /deepseek-ai-dsh-web-search-perplexity/known-limitations-and-deferred-work/dev-note:
   en: 7f775cc79dbce94b
   zh: 12b8f68f9e7c48ca

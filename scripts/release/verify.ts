@@ -1,11 +1,4 @@
-/**
- * Verify a release family's version baseline, and — when publishing — that the
- * run comes from the family's tag and its members are publishable.
- *
- * Publication happens only from GitHub Actions, so the tag and publishability
- * checks are gates on the workflow, not advisory local warnings
- * ([rationale](../../.agents/notes/implemented/process/2026-08-10-npm-release-sequences.md)).
- */
+/** Validate the version baseline, dependency order and selected source tag of a packed family. */
 
 import { parseArgs } from 'node:util'
 import { isEntry } from './process.ts'
@@ -14,11 +7,6 @@ import { releaseFamily, type PublishPlan, type ReleaseFamily, type ReleaseMember
 /**
  * Print the publish order the release will follow, and the peer declarations it
  * leaves unordered.
- *
- * The order is the release's own plan: an interrupted publication leaves exactly
- * a prefix of it, so reading it is how anyone judges what a partial run left on
- * the registry, and printing it on every pull request is what makes a change to
- * the order reviewable rather than only observable during a publication.
  * @param family - the release family.
  * @param plan - the resolved order and its dropped edges.
  */
@@ -38,18 +26,7 @@ function reportPublishOrder(family: ReleaseFamily, plan: PublishPlan): void {
 }
 
 /**
- * Assert every member may be published: npm refuses a `private` package.
- * @param members - the family's members.
- */
-function verifyPublishable(members: readonly ReleaseMember[]): void {
-  const priv = members.filter(member => member.manifest.private === true)
-  if (priv.length > 0) {
-    throw new Error(`publishing requires removing "private": true from:\n${priv.map(member => member.directory).join('\n')}`)
-  }
-}
-
-/**
- * Assert the workflow runs from a tag this family publishes from, and that the
+ * Assert the selected tag belongs to this family, and that the
  * tag names a version the family actually carries.
  * @param family - the release family.
  * @param members - the family's members.
@@ -58,7 +35,7 @@ function verifyPublishable(members: readonly ReleaseMember[]): void {
 function verifyTag(family: ReleaseFamily, members: readonly ReleaseMember[], ref: string): void {
   const prefix = 'refs/tags/'
   if (!ref.startsWith(prefix)) {
-    throw new Error(`publishing release family ${family.id} requires running from a ${family.tagPrefix}* tag, got ${ref || '(no ref)'}`)
+    throw new Error(`packing release family ${family.id} requires running from a ${family.tagPrefix}* tag, got ${ref || '(no ref)'}`)
   }
   const tag = ref.slice(prefix.length)
   if (!tag.startsWith(family.tagPrefix)) {
@@ -73,7 +50,10 @@ function verifyTag(family: ReleaseFamily, members: readonly ReleaseMember[], ref
 /** Run the verification for the family named by `--family`. */
 function main(): void {
   const { values } = parseArgs({
-    options: { family: { type: 'string' } },
+    options: {
+      family: { type: 'string' },
+      'skip-tag-check': { type: 'boolean', default: false },
+    },
     allowPositionals: false,
   })
   if (values.family === undefined) throw new Error('usage: verify.ts --family <dsh|vendor>')
@@ -92,10 +72,13 @@ function main(): void {
   }
   reportPublishOrder(family, plan)
 
-  const publishing = process.env.RELEASE_PUBLISH === 'true'
-  if (publishing) {
-    verifyPublishable(members)
-    verifyTag(family, members, process.env.GITHUB_REF ?? '')
+  const requireTag = process.env.RELEASE_REQUIRE_TAG === 'true'
+  if (requireTag) {
+    if (values['skip-tag-check']) {
+      console.warn(`release verify: WARNING tag validation explicitly skipped for ref ${process.env.GITHUB_REF || '(no ref)'}`)
+    } else {
+      verifyTag(family, members, process.env.GITHUB_REF ?? '')
+    }
   }
 
   const versions = [...new Set(members.map(member => member.version))]
@@ -103,7 +86,7 @@ function main(): void {
   console.log(
     `release verify: family ${family.id}, ${String(members.length)} member(s), ${summary},`
     + ` publish order resolved, ${String(plan.droppedPeerEdges.length)} peer declaration(s) unordered`
-    + (publishing ? ', publish gates passed' : ''),
+    + (requireTag ? ', tag policy checked' : ''),
   )
 }
 

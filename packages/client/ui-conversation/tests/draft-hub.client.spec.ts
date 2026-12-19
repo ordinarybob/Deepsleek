@@ -5,7 +5,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { makeTranslate, TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
-import { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { $nodesOfType } from 'lexical'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { DraftSnapshot } from '../src/client/contract/draft-editor.ts'
@@ -14,8 +14,9 @@ import { ReferenceChipNode } from '../src/client/input/editor/chip-node.tsx'
 import { TextRefNode } from '../src/client/input/editor/text-ref.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
 import { InputHub } from '../src/client/input/hub.ts'
-import { zh } from '../src/client/locales.ts'
 import { readConversationDraft } from '../src/client/stores.ts'
+import { zh } from '../src/client/locales.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const mention = '@src/main.ts'
 const saved: DraftSnapshot = {
@@ -27,9 +28,10 @@ const saved: DraftSnapshot = {
 }
 
 async function storedSession(draft: unknown) {
-  const id = SessionId(`draft-hub-${randomUUID()}`)
+  const id = brandString<SessionId>(`draft-hub-${randomUUID()}`)
   const key = `dsh.conversation.${id}`
   const previous = localStorage.getItem(key)
+  onTestFinished(() => { localStorage.removeItem('dsh.conversation.draft.' + id) })
   onTestFinished(() => {
     if (previous === null) localStorage.removeItem(key)
     else localStorage.setItem(key, previous)
@@ -315,14 +317,15 @@ it('clears the saved draft when a restored draft is sent with no view bound', as
   const sendSession = vi.fn(() => Promise.resolve({ kind: 'success' as const }))
   b.ctx.provide('conversation', {
     sendSession,
+    blocks: { storeFor: () => createSnapshotStore(undefined) },
     serializeDraftAttachments: () => Promise.resolve({ attachments: [] }),
     releaseDraftAttachment: () => {},
   } as never)
   const shell = b.hub.shellFor(b.binding)
   expect(shell.draftSnapshot).toEqual({ text: 'old', references: [] })
   shell.submit()
-  expect(readConversationDraft(b.id)).toEqual({ text: '', references: [] })
   await vi.waitFor(() => { expect(sendSession).toHaveBeenCalledOnce() })
+  await vi.waitFor(() => { expect(readConversationDraft(b.id)).toEqual({ text: '', references: [] }) })
   expect(shell.draftSnapshot).toEqual({ text: '', references: [] })
   expect(readConversationDraft(b.id)).toEqual({ text: '', references: [] })
 })

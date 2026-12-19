@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The `web/` packages let models search the public web and fetch HTTP(S) pages through the `web_search` and `web_fetch` tools. Deployments can choose Exa or Perplexity for search and anonymous HTTP(S) for fetch; availability and resource limits depend on the configured provider. Use this family for search and page retrieval, not interactive browsing, content extraction, or per-URL policy enforcement. Models receive consistent tool behavior, cancellation, and error reporting when providers change.
+The `web/` packages expose `web_search` and `web_fetch`. Mount a search provider such as Exa or Perplexity and configure its key to search. The HTTP fetch provider can retrieve pages without a search credential.
 
 ## Table of Contents
 
@@ -27,9 +27,9 @@ Five packages play the web roles; the subsystem reference owns the exhaustive vo
 | Package | Role | ctx key |
 |---|---|---|
 | [`web/`](web/README.md) | Search/fetch service: search and fetch URLs through interchangeable backends, one selection and error policy | `ctx.web` |
-| [`web-search-exa/`](web-search-exa/README.md) | Searches the web through Exa | registers on `ctx.web` |
-| [`web-search-perplexity/`](web-search-perplexity/README.md) | Searches the web through Perplexity | registers on `ctx.web` |
-| [`web-fetch-http/`](web-fetch-http/README.md) | Fetches public HTTP(S) pages anonymously | registers on `ctx.web` |
+| [`web-search-exa/`](web-search-exa/README.md) | Searches with Exa | registers on `ctx.web` |
+| [`web-search-perplexity/`](web-search-perplexity/README.md) | Searches with Perplexity | registers on `ctx.web` |
+| [`web-fetch-http/`](web-fetch-http/README.md) | Fetches HTTP(S) pages anonymously | registers on `ctx.web` |
 | [`tool-web/`](tool-web/README.md) | Exposes `web_search` and `web_fetch` to the model | registers on `ctx.tools` |
 
 -----
@@ -37,10 +37,9 @@ Five packages play the web roles; the subsystem reference owns the exhaustive vo
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference for the shared vocabulary, then the design decision behind the single provider-selection service.
+Start with the subsystem reference for the shared vocabulary.
 
-- [Web subsystem](../../docs/subsystems/web.md) — the search/fetch requests and results, provider availability, `WebError`, and public-address enforcement.
-- [Web capability seam decision](../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
+- [Web subsystem](../../docs/subsystems/web.md) — the search/fetch requests and results, provider availability, `WebError`, and the fetch network policy.
 
 <a id="dev-note"></a>
 ## Dev Note

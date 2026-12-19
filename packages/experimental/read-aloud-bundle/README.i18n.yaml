@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/read-aloud-bundle/README.md
+/:
+  en: 6e0225e793cb5bde
+  zh: d9436b279cace529
+/deepseek-ai-dsh-read-aloud-bundle:
+  en: 10a619955107bc35
+  zh: bfdaa0fee9d0ae7e
+/deepseek-ai-dsh-read-aloud-bundle/summary:
+  en: 7ed6463e092cc0fa
+  zh: a4083d3d48569d17
+/deepseek-ai-dsh-read-aloud-bundle/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 364c80ee00a374ff
+/deepseek-ai-dsh-read-aloud-bundle/use-this-package:
+  en: ecbffee7d7e988f0
+  zh: ee86dfb8eef86e1c
+/deepseek-ai-dsh-read-aloud-bundle/understand-the-implementation:
+  en: d0792ec68f34c1e5
+  zh: 9775aba71d33f42b
+/deepseek-ai-dsh-read-aloud-bundle/further-exploration:
+  en: bcc0bf51052ba1f7
+  zh: feb59013ed25193d
+/deepseek-ai-dsh-read-aloud-bundle/model-experience:
+  en: af2b2d59d30b5fdd
+  zh: 7f9b42cfcbb2899a
+/deepseek-ai-dsh-read-aloud-bundle/model-experience/kv-cache-effect:
+  en: 66be37e1b3abcae7
+  zh: a4b8524ebbb39ca9
+/deepseek-ai-dsh-read-aloud-bundle/known-limitations-and-deferred-work:
+  en: 25ace22c1f27471d
+  zh: 82c86cede780d31c
+/deepseek-ai-dsh-read-aloud-bundle/known-limitations-and-deferred-work/dev-note:
+  en: bbb48fe248ccc511
+  zh: 1dc2e2efe8b48a4e

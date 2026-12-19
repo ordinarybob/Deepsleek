@@ -72,7 +72,7 @@ it('rejects traversal and manifest identity or file inventory tampering', async 
 
 it('retains test branch identity while rejecting production branch manifests', async () => {
   const { root, file, source } = await fixture()
-  source.sourceRef = 'feature/desktop-update'
+  source.sourceRef = 'feature/desktop'
   await expect(retainDesktopRelease(root, { ...source, preset: 'production' }, [file])).rejects.toThrow(/Production source/u)
   const directory = await retainDesktopRelease(root, source, [file])
   expect((await verifyRetainedDesktopRelease(root, source.runId, source.attempt)).source.sourceRef).toBe(source.sourceRef)
@@ -81,4 +81,11 @@ it('retains test branch identity while rejecting production branch manifests', a
   manifest.source.preset = 'production'
   await writeFile(path, JSON.stringify(manifest))
   await expect(verifyRetainedDesktopRelease(root, source.runId, source.attempt)).rejects.toThrow(/Production source/u)
+})
+
+it.each(['main', 'master', 'dsh-v0.3.0-rc.3'])('accepts retained production builds from %s', async (sourceRef) => {
+  const { root, source, file } = await fixture()
+  await retainDesktopRelease(root, { ...source, sourceRef, preset: 'production' }, [file])
+  const manifest = await verifyRetainedDesktopRelease(root, source.runId, source.attempt)
+  expect(manifest.source.sourceRef).toBe(sourceRef)
 })

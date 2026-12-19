@@ -5,7 +5,7 @@ import { PerplexitySearchProvider, PERPLEXITY_DEFAULT_BASE_URL, PERPLEXITY_DEFAU
  * Real-API smoke for the Perplexity search provider. Self-skips without
  * `$PERPLEXITY_API_KEY`, per the with-key e2e policy in docs/testing.md.
  */
-const apiKey = process.env.PERPLEXITY_API_KEY
+const apiKey = process.env.PERPLEXITY_API_KEY?.trim()
 const maybe = apiKey !== undefined && apiKey.length > 0 ? describe : describe.skip
 
 maybe('PerplexitySearchProvider real API', () => {
@@ -16,7 +16,7 @@ maybe('PerplexitySearchProvider real API', () => {
       model: process.env.PERPLEXITY_MODEL ?? PERPLEXITY_DEFAULT_MODEL,
       maxTokens: PERPLEXITY_DEFAULT_MAX_TOKENS,
     })
-    const result = await provider.search({ query: 'What is DeepSeek Harness?', maxResults: 5 })
+    const result = await provider.search({ query: 'Which HTTP semantics does RFC 9110 define?', maxResults: 5 })
     expect(result.content ?? '').not.toBe('')
     for (const source of result.sources) expect(source.url).toMatch(/^https?:\/\//)
   }, 30_000)

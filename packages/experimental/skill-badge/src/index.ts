@@ -44,7 +44,7 @@ const provider: SkillProvider = {
       provider: CANDIDATE.provider,
       source: CANDIDATE.source,
       resourceBase: RESOURCE_BASE,
-      content: await readFile(SKILL_BODY_URL, 'utf8'),
+      content: await readFile(fileURLToPath(SKILL_BODY_URL), 'utf8'),
     }
   },
 }

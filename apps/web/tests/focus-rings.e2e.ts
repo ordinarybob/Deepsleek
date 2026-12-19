@@ -203,30 +203,34 @@ async function compileFixture(): Promise<{ script: string; css: string }> {
   const code = `
     import React, { useState } from 'react'
     import { createRoot } from 'react-dom/client'
-    import { Menu } from ${source('ui-primitives/src/Menu.tsx')}
-    import { Switch } from ${source('ui-primitives/src/Switch.tsx')}
-    import ${source('ui-primitives/src/input-modality.ts')}
+    import { Menu } from ${source('ui-primitives/src/client/Menu.tsx')}
+    import { Switch } from ${source('ui-primitives/src/client/Switch.tsx')}
+    import ${source('ui-primitives/src/client/input-modality.ts')}
     import ${source('ui-theme/src/styles/base.css')}
     import ${source('ui-theme/src/styles/design-platform.css')}
     import ${source('ui-theme/src/styles/focus.css')}
     import ${source('ui-theme/src/styles/gradient-shadow-text.css')}
     import triggerCss from ${source('ui-permission-presets/src/client/PermissionSelect.module.css')}
-    import fieldCss from ${source('ui-plugin-manager/src/client/PluginManagerPage.module.css')}
+    import registryCss from ${source('ui-plugin-manager/src/client/PluginManagerPage.module.css')}
     import workflowCss from ${source('ui-workflow-run/src/client/WorkflowRunPanel.module.css')}
-    import cardCss from ${source('ui-primitives/src/HoverCard.module.css')}
-    import pillCss from ${source('ui-primitives/src/Pill.module.css')}
+    import cardCss from ${source('ui-primitives/src/client/HoverCard.module.css')}
+    import pillCss from ${source('ui-primitives/src/client/Pill.module.css')}
     import trajectoryCss from ${source('ui-trajectory/src/client/TrajectoryTable.module.css')}
+    import activityCss from ${source('ui-session-panel/src/client/ActivitySection.module.css')}
     function Fixture() {
       const [checked, setChecked] = useState(false)
       const [open, setOpen] = useState(false)
       return <main style={{ padding: 40, display: 'grid', gap: 24, width: 420 }}>
+        <div data-activity-row className={activityCss.rowLine}>
+          <button className={activityCss.rowBody}>Activity</button>
+        </div>
         <Switch label="Toggle" checked={checked} onChange={setChecked} />
         <button id="default-outline">Default browser outline</button>
         <button id="outline-none" aria-label="Outline disabled" style={{ outline: 'none' }}>No outline</button>
         <Menu open={open} autoFocus onClose={() => setOpen(false)}
           anchor={<button className={triggerCss.trigger} onClick={() => setOpen(!open)}>Open menu</button>}
           items={[{ id: 'first', label: 'First item' }, { id: 'last', label: 'Last item' }]} />
-        <input type="text" aria-label="Text input" className={fieldCss.registryCustomField} />
+        <input aria-label="Registry" className={registryCss.registryCustomField} />
         <button aria-label="Workflow member" className={workflowCss.memberButton}>
           <span data-member-ring className={workflowCss.memberLabelWrap}>
             <span className={workflowCss.memberLabel}>Member</span>
@@ -334,6 +338,23 @@ describe('source-compiled supplementary focus paint', () => {
     return page
   }
 
+  it.each(['light', 'dark'])('keeps ancestor activity row rings silent after pointer input in %s mode', async (theme) => {
+    const page = await openFixture()
+    await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), theme === 'dark')
+    const activity = page.getByRole('button', { name: 'Activity' })
+    const card = page.locator('[data-activity-row]')
+    await activity.click()
+    await page.keyboard.press('Shift')
+    expect((await paint(activity)).active).toBe(true)
+    expect((await paint(card)).outlineStyle).toBe('none')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    const ring = await paint(card)
+    expect((await paint(activity)).active).toBe(true)
+    expect(ring.outlineStyle).toBe('solid')
+    expect(ring.outline).toBe(ring.focusColor)
+  })
+
   it('keeps Shift/Escape silent while Tab, Home, End and paging reveal a blue outline', async () => {
     const page = await openFixture()
     const toggle = page.getByRole('switch', { name: 'Toggle' })
@@ -382,7 +403,7 @@ describe('source-compiled supplementary focus paint', () => {
 
   it('negative control: blanket shadow suppression destroys input and card paint and misses descendants', async () => {
     const page = await openFixture()
-    const input = page.getByRole('textbox', { name: 'Text input' })
+    const input = page.getByRole('textbox', { name: 'Registry' })
     const card = page.getByRole('button', { name: 'Elevated card' })
     const elevation = (await paint(card)).shadow
     await input.click()
@@ -442,7 +463,7 @@ describe('source-compiled supplementary focus paint', () => {
 
   it('preserves clicked text-input paint and card elevation while suppressing descendant rings', async () => {
     const page = await openFixture()
-    const input = page.getByRole('textbox', { name: 'Text input' })
+    const input = page.getByRole('textbox', { name: 'Registry' })
     await input.click()
     await page.keyboard.type('Still focused')
     await expect.poll(async () => {

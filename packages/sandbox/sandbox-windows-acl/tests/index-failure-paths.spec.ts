@@ -31,7 +31,9 @@ interface HappyStubs {
   setNamedSecurityInfoW: MockFn
   convertStringSidToSidW: MockFn
   closeHandle: MockFn
+  localAlloc: MockFn
   localFree: MockFn
+  createWellKnownSid: MockFn
   createRestrictedToken: MockFn
   createJobObjectW: MockFn
   getNamedSecurityInfoW: MockFn
@@ -178,7 +180,7 @@ function happyStubs(): HappyStubs {
     localFree, closeHandle, getLastError, formatMessageW,
   })
   return {
-    api, setNamedSecurityInfoW, convertStringSidToSidW, closeHandle, localFree,
+    api, setNamedSecurityInfoW, convertStringSidToSidW, closeHandle, localAlloc, localFree, createWellKnownSid,
     createRestrictedToken, createJobObjectW, getNamedSecurityInfoW, setTokenInformation, addMandatoryAce,
   }
 }
@@ -309,6 +311,18 @@ describe('AclSandbox init', () => {
     const workspace = scratch()
     const sandbox = new AclSandbox({ writableDirs: [workspace], tempDir: null, writeSid: 'S-1-4-9000-8', mode: 'workspace-write' })
     await expect(sandbox.init()).rejects.toBeInstanceOf(Win32Error)
+  })
+
+  it('frees the Low label SID exactly once when the world SID allocation fails', async () => {
+    const { localAlloc, localFree, createWellKnownSid } = state.stubs as HappyStubs
+    const lowLabelSid = 91n
+    localAlloc.mockReturnValueOnce(lowLabelSid).mockReturnValueOnce(0n)
+    const sandbox = new AclSandbox({ writableDirs: [], tempDir: null, mode: 'read-only' })
+
+    await expect(sandbox.init()).rejects.toMatchObject({ api: 'LocalAlloc' })
+    expect(localAlloc).toHaveBeenCalledTimes(2)
+    expect(createWellKnownSid).toHaveBeenCalledExactlyOnceWith(abi.WinLowLabelSid, null, lowLabelSid, expect.anything())
+    expect(localFree).toHaveBeenCalledExactlyOnceWith(lowLabelSid)
   })
 
   it('aggregates failed current and restricted token closes after init', async () => {

@@ -13,7 +13,7 @@ it('loads machine signing credentials independently of the checkout and rejects 
     await mkdir(join(root, 'secrets'))
     const preset = join(root, 'presets/test.env')
     const secrets = join(root, 'secrets/macos-signing.env')
-    await writeFile(preset, 'DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDSH_DESKTOP_MACOS_PACK_CONCURRENCY=2\nDSH_DESKTOP_MACOS_SIGNATURE_CACHE_DIR=/machine/cache\n')
+    await writeFile(preset, 'DSH_DESKTOP_MACOS_PACK_CONCURRENCY=2\nDSH_DESKTOP_MACOS_SIGNATURE_CACHE_DIR=/machine/cache\n')
     await writeFile(secrets, 'CSC_LINK=../certificates/app.p12\nCSC_KEY_PASSWORD=machine-secret\nAPPLE_API_KEY=../certificates/key.p8\n')
     const env = { DSH_PACKAGING_PRESET: 'test', DSH_PACKAGING_CONFIG_DIR: root, CSC_KEY_PASSWORD: 'ambient-secret' }
     for (const options of [{}, { prepareOnly: true }]) {
@@ -29,7 +29,7 @@ it('loads machine signing credentials independently of the checkout and rejects 
     expect(() => loadDesktopPackageEnvironment('darwin', env)).toThrow(/cannot read/u)
     await writeFile(secrets, 'DSH_DESKTOP_MACOS_DOWNLOAD_PROXY=http://localhost:1234\n')
     expect(() => loadDesktopPackageEnvironment('darwin', env)).toThrow(/unsupported setting/u)
-    await writeFile(preset, 'DSH_DESKTOP_AUTO_UPDATE_ENV=test\nCSC_KEY_PASSWORD=private-value\n')
+    await writeFile(preset, 'CSC_KEY_PASSWORD=private-value\n')
     expect(() => loadDesktopPackageEnvironment('darwin', env)).toThrow(/unsupported setting CSC_KEY_PASSWORD/u)
     expect(() => loadDesktopPackageEnvironment('darwin', env)).not.toThrow(/private-value/u)
   } finally {
@@ -60,15 +60,14 @@ it.skipIf(process.platform !== 'darwin')('prepares private machine directories w
   }
 })
 
-it('records debugging artifact paths only for an explicit CI selection without notarization credentials', async () => {
+it.each(['arm64', 'x64'])('records %s debugging artifact paths only for an explicit CI selection without notarization credentials', async (arch) => {
   const root = await mkdtemp(join(tmpdir(), 'macos-ci-settings-'))
   try {
     await mkdir(join(root, 'presets'))
     await mkdir(join(root, 'secrets'))
     await writeFile(join(root, 'certificate.p12'), 'fixture')
     await writeFile(join(root, 'presets/test.env'), [
-      'DSH_DESKTOP_APP_ID=com.example.fixture', 'DSH_DESKTOP_AUTO_UPDATE_ENV=test',
-      'DOWNLOAD_TEST_ORIGIN=https://updates.example.com', 'DOWNLOAD_TEST_RELEASE_ID=0123456789abcdef0123456789abcdef',
+      'DSH_DESKTOP_APP_ID=com.example.fixture',
     ].join('\n'))
     await writeFile(join(root, 'secrets/macos-signing.env'), [
       'CSC_LINK=../certificate.p12', 'CSC_KEY_PASSWORD=fixture-password',
@@ -79,6 +78,7 @@ it('records debugging artifact paths only for an explicit CI selection without n
     const run = (skip: string) => spawnSync(process.execPath,
       [join(import.meta.dirname, '../scripts/prepare-macos-ci.mjs')], { encoding: 'utf8', env: {
         ...process.env, DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'test',
+        DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: arch,
         PACKAGE_SKIP_NOTARIZATION: skip, PACKAGE_BUILD_VERSION: 'auto',
         GITHUB_RUN_NUMBER: '1', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary,
       } })
@@ -89,10 +89,13 @@ it('records debugging artifact paths only for an explicit CI selection without n
     expect(invalidSelection.status).toBe(1)
     expect(invalidSelection.stderr).toContain('Invalid skip notarization selection')
     const debugging = run('true')
+    expect(debugging.error).toBeUndefined()
+    expect(debugging.signal).toBeNull()
     expect(debugging.stderr).toBe('')
     expect(debugging.status).toBe(0)
     expect(await readFile(output, 'utf8')).toContain('artifacts=unnotarized-artifacts\nmode=unnotarized-debug\n')
     expect(await readFile(summary, 'utf8')).toContain('Internal debugging only')
+    expect(await readFile(summary, 'utf8')).toContain(`macOS ${arch} signed installer`)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

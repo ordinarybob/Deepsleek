@@ -1,0 +1,8 @@
+- region "Voice input":
+  - text: Recommended plugin Official
+  - 'button "View details: Voice input"':
+    - strong: Voice input
+    - text: Dictate with local SenseVoice recognition or configure another speech provider.
+  - text: Available in all conversations when enabled
+  - button "Not now"
+  - button "Enable"

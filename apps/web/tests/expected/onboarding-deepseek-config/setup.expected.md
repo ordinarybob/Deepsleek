@@ -1,0 +1,5 @@
+- dialog "设置模型":
+  - heading "设置模型" [level=2]
+  - paragraph: 在模型设置中选择提供方或添加自定义地址。根据提供方的要求填写 API 地址和 API Key。
+  - button "稍后配置"
+  - button "打开模型设置"

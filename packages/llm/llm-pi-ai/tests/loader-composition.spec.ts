@@ -6,15 +6,19 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import LlmRuntime, { createMessage, createUserMessage, userAgent } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
 import { profileComposition } from '../../../settings/settings/tests/profile-composition.ts'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
+import { recordKeyFor } from '../src/auth.ts'
 import { assemble } from './assemble.ts'
+import { sourceModules } from './composition.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** One text block, then a tool call truncated by the output-token ceiling. */
 const truncatedToolCallEvents = [
@@ -69,24 +73,31 @@ async function loadComposition(): Promise<{ ctx: Context; settingsPath: string }
     ['@deepseek-ai/dsh-authorization', AuthorizationService],
     ['@deepseek-ai/dsh-llm-pi-ai', LlmPiAi],
   ])
-  const internal: ModuleLoaderV2 = {
-    version: 'v2',
-    loadCache: new Map(),
-    import: (specifier: string) => {
-      if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
-      return Promise.resolve(modules.get(specifier))
-    },
-    register(): never { throw new Error('unexpected module hook registration') },
-    getOrCreateModuleJob(): never { throw new Error('unexpected module job creation') },
-    resolveSync(): never { throw new Error('unexpected synchronous module resolution') },
-    load(): never { throw new Error('unexpected module load') },
-  }
-  ctx.loader.internal = internal
+  ctx.loader.internal = sourceModules(modules)
   const patchPath = await profileComposition(ctx, root, configPath)
   return { ctx, settingsPath: patchPath }
 }
 
 describe('llm-pi-ai real dormant composition', () => {
+  it('dispatches header contributors through the Loader-mounted adapter', async () => {
+    const server = await mockServer([{ events: textEvents }])
+    const { ctx, settingsPath } = await loadComposition()
+    ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
+      headers.set('x-request-session', String(request.sessionId))
+      return next()
+    })
+    await writeFile(settingsPath, [
+      '- id: llm-pi-ai', '  config:', '    providers:', '      deepseek:',
+      '        apiKeyEnv: PI_COMPOSITION_KEY', `        baseURL: ${server.url}`, '',
+    ].join('\n'))
+    await vi.waitFor(() => {
+      expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['deepseek'])
+    }, { timeout: 5000 })
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [], sessionId: brandString<SessionId>('loader-session') })
+    expect(result.finish).toEqual({ kind: 'stop' })
+    expect(server.headers[0]?.['x-request-session']).toBe('loader-session')
+  })
+
   it('boots with zero routes and registers one the moment settings supply a profile', async () => {
     vi.stubEnv('PI_COMPOSITION_KEY', '')
     const server = await mockServer([{ events: textEvents }])
@@ -124,7 +135,7 @@ describe('llm-pi-ai real dormant composition', () => {
   it('offers OpenAI sign-in by API key only, while other subscription logins stay', async () => {
     const { ctx } = await loadComposition()
     const methods = (provider: string): string[] | undefined => ctx.authorization.list()
-      .find(entry => entry.key === LlmPiAi.recordKeyFor(provider))?.methods.map(method => method.id)
+      .find(entry => entry.key === recordKeyFor(provider))?.methods.map(method => method.id)
 
     // pi-ai's Sign in with ChatGPT needs an installation ID the harness does
     // not supply, so the route offers only its key login.
@@ -132,9 +143,11 @@ describe('llm-pi-ai real dormant composition', () => {
     expect(methods('anthropic')).toEqual(['oauth', 'api-key'])
   })
 
-  it('uses settings-only route headers for model discovery', async () => {
+  it('limits saved discovery credentials and headers to the configured deployment', async () => {
     vi.stubEnv('PI_COMPOSITION_KEY', '')
-    const server = await mockServer([{ body: JSON.stringify({ data: [{ id: 'acme-private' }] }) }])
+    const listing = { body: JSON.stringify({ data: [{ id: 'acme-private' }] }) }
+    const server = await mockServer([listing, listing])
+    const other = await mockServer([listing, listing])
     const { ctx, settingsPath } = await loadComposition()
 
     await writeFile(settingsPath, [
@@ -144,7 +157,7 @@ describe('llm-pi-ai real dormant composition', () => {
       '      acme-gateway:',
       '        apiKeyEnv: PI_COMPOSITION_KEY',
       '        api: openai-completions',
-      `        baseURL: ${server.url}`,
+      `        baseURL: ${server.url}/tenant/`,
       '        headers:',
       '          X-Company-Code: private-tenant',
       '          Accept: text/plain',
@@ -157,16 +170,34 @@ describe('llm-pi-ai real dormant composition', () => {
       expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['acme-gateway'])
     }, { timeout: 5000 })
 
-    await expect(ctx.llm.discoverModels('llm-pi-ai', {
-      provider: 'acme-gateway',
-      baseURL: server.url,
-      api: 'openai-completions',
-    })).resolves.toEqual([{ id: 'acme-private', name: 'acme-private' }])
-    expect(server.paths).toEqual(['/models'])
+    const route = { provider: 'acme-gateway', api: 'openai-completions' }
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${server.url}/tenant` }))
+      .resolves.toEqual([{ id: 'acme-private', name: 'acme-private' }])
+    await ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${server.url}/another` })
+    await ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${other.url}/tenant` })
+    await ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${other.url}/tenant`, apiKey: 'draft-key' })
+
+    expect(server.paths).toEqual(['/tenant/models', '/another/models'])
     expect(server.headers[0]?.['x-company-code']).toBe('private-tenant')
     expect(server.headers[0]?.authorization).toBe('Bearer key-from-store')
     expect(server.headers[0]?.accept).toBe('application/json')
     expect(server.headers[0]?.['user-agent']).toBe(userAgent())
+    expect(server.headers[1]?.authorization).toBeUndefined()
+    expect(server.headers[1]?.['x-company-code']).toBeUndefined()
+    expect(other.paths).toEqual(['/tenant/models', '/tenant/models'])
+    expect(other.headers.map(headers => headers.authorization)).toEqual([undefined, 'Bearer draft-key'])
+    expect(other.headers.map(headers => headers['x-company-code'])).toEqual([undefined, undefined])
+  })
+
+  it('refuses model listing redirects before forwarding a draft key', async () => {
+    const other = await mockServer([])
+    const server = await mockServer([{ status: 307, headers: { location: `${other.url}/v1/models` } }])
+    const { ctx } = await loadComposition()
+    await expect(ctx.llm.discoverModels('llm-pi-ai', {
+      baseURL: server.url, api: 'anthropic-messages', apiKey: 'draft-key',
+    })).rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
+    expect(server.headers[0]?.['x-api-key']).toBe('draft-key')
+    expect(other.paths).toEqual([])
   })
 
   it('continues natively after max-token assembly drops a tool call, with pruned replay metadata', async () => {
@@ -226,7 +257,7 @@ describe('llm-pi-ai real dormant composition', () => {
     expect(server.requests[1]).toMatchObject({
       messages: [
         { role: 'assistant', content: 'partial' },
-        { role: 'user', content: 'continue' },
+        { role: 'user', content: [{ type: 'text', text: 'continue' }] },
       ],
     })
     const followup = server.requests[1] as { messages?: unknown[] }
@@ -285,7 +316,7 @@ describe('llm-pi-ai real dormant composition', () => {
     expect(server.requests[0]).toMatchObject({
       messages: [
         { role: 'assistant', content: 'partial' },
-        { role: 'user', content: 'continue' },
+        { role: 'user', content: [{ type: 'text', text: 'continue' }] },
       ],
     })
   })

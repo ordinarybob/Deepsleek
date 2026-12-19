@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Maschinelle Übersetzung der Argumentation",
+    "description": "Übersetzt aufgeklappte „Denken“-Zeilen während der Ausgabe in die gewählte Sprache und wechselt per „Original ansehen“ zurück. Sendet den Text standardmäßig an Microsoft Bing (in den Einstellungen zu Google wechselbar).",
+    "detail": "docs/DETAIL.md"
+  }
+}

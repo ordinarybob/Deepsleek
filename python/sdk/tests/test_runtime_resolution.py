@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess
 import shutil
 import sys
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
 import deepseek_harness_runtime as runtime
 import pytest
-from deepseek_harness_runtime._resources import validate_resources
+from deepseek_harness_runtime._resources import validate_downloads, validate_resources
 
 from deepseek_harness_runtime import (
     RUNTIME_MODE_ENV_VAR,
@@ -21,6 +23,19 @@ from deepseek_harness_runtime import (
     main,
     resolve_bundled_launch_args,
 )
+
+
+# Use a native filesystem payload when the test exercises installed permissions.
+_INSTALLED_TARGET = "win-x64" if os.name == "nt" else "linux-x64"
+
+
+def _runtime_files(root: Path, target: str = _INSTALLED_TARGET) -> Path:
+    suffix = ".exe" if target == "win-x64" else ""
+    executable = root / "runtime" / f"deepseek-harness-sdk-runtime-{target}{suffix}"
+    executable.parent.mkdir(exist_ok=True)
+    executable.touch()
+    executable.with_name(f"{executable.stem}-rg{suffix}").touch()
+    return executable
 
 
 def _resource_sidecars(executable: Path, native_targets: tuple[str, ...] = ("darwin-arm64", "darwin-x64", "win32-x64")) -> Path:
@@ -42,6 +57,14 @@ def _resource_sidecars(executable: Path, native_targets: tuple[str, ...] = ("dar
         "target": tag.replace("macos-", "mac-"), "identity": "a" * 64,
         "office": [{"name": "fixture"}], "pnpm": {},
     }))
+    if tag.startswith("linux-"):
+        system = resources / "native/system"
+        (system / "bin/glibc").mkdir(parents=True)
+        (system / "package.json").write_text(json.dumps({"name": f"@deepseek-ai/node-addon-system-{tag}"}))
+        (system / "bin/glibc/system.node").touch()
+        launcher = system / "bin/landlock-run"
+        launcher.touch()
+        launcher.chmod(0o755)
     manifest = resources / "primary-runtime/runtime.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps({"platform": native.rsplit("-", 1)[0], "arch": tag.rsplit("-", 1)[1],
@@ -56,10 +79,6 @@ def _resource_sidecars(executable: Path, native_targets: tuple[str, ...] = ("dar
     node.chmod(0o755)
     packages = python.parent if tag.startswith("win-") else python.parent.parent
     (packages / ("Lib/site-packages" if tag.startswith("win-") else "lib/python3.12/site-packages")).mkdir(parents=True)
-    for file in (f"office-{kind}/SKILL.md" for kind in ("docx", "pptx", "xlsx")):
-        path = resources / "office-skills" / file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
     return office
 
 
@@ -68,8 +87,50 @@ def test_unknown_explicit_mode_fails_loud() -> None:
         resolve_bundled_launch_args("bogus")
 
 
+def _installed_and_zipped(root: Path, non_executable: Path | None) -> Iterator[Path | zipfile.Path]:
+    # NTFS cannot express POSIX execute bits. The wheel can, on every host.
+    if os.name != "nt" or root.name == "win-x64":
+        yield root
+    archive_path = root.parent / "payload.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        for path in root.rglob("*"):
+            name = path.relative_to(root).as_posix()
+            if os.name == "nt" and path.is_file() and path.name in {"landlock-run", "python3", "node"}:
+                info = zipfile.ZipInfo(name)
+                info.create_system = 3  # Unix permission bits
+                info.external_attr = (stat.S_IFREG | (0o644 if path == non_executable else 0o755)) << 16
+                archive.writestr(info, path.read_bytes())
+            else:
+                archive.write(path, name)
+    with zipfile.ZipFile(archive_path) as archive:
+        yield zipfile.Path(archive)
+
+
+@pytest.mark.parametrize("target", ["linux-x64", "linux-arm64"])
+@pytest.mark.parametrize("invalid", [None, "target", "launcher", "mode", "flock"])
+def test_linux_system_resources(tmp_path: Path, target: str, invalid: str | None) -> None:
+    _resource_sidecars(tmp_path / f"deepseek-harness-sdk-runtime-{target}")
+    root = tmp_path / target
+    system = root / "native/system"
+    if invalid == "target":
+        (system / "package.json").write_text('{"name":"@deepseek-ai/node-addon-system-darwin-arm64"}')
+    elif invalid == "launcher":
+        (system / "bin/landlock-run").unlink()
+    elif invalid == "mode":
+        (system / "bin/landlock-run").chmod(0o644)
+    elif invalid == "flock":
+        (system / "bin/glibc/system.node").unlink()
+    non_executable = system / "bin/landlock-run" if invalid == "mode" else None
+    for candidate in _installed_and_zipped(root, non_executable):
+        if invalid is None:
+            validate_downloads(candidate, target)
+        else:
+            with pytest.raises((ValueError, FileNotFoundError)):
+                validate_downloads(candidate, target)
+
+
 @pytest.mark.parametrize("target", ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "win-x64"])
-@pytest.mark.parametrize("invalid", [None, "manifest", "platform", "python", "skills", "packages", "mode", "node", "node-mode"])
+@pytest.mark.parametrize("invalid", [None, "manifest", "platform", "python", "packages", "mode", "node", "node-mode"])
 def test_authoring_resources_validate_installed_and_wheel_payloads(tmp_path: Path, target: str, invalid: str | None) -> None:
     executable = tmp_path / f"deepseek-harness-sdk-runtime-{target}"
     _resource_sidecars(executable)
@@ -91,23 +152,17 @@ def test_authoring_resources_validate_installed_and_wheel_payloads(tmp_path: Pat
         node.chmod(0o644)
     elif invalid == "python":
         python.unlink()
-    elif invalid == "skills":
-        (root / "office-skills/office-docx/SKILL.md").unlink()
     elif invalid == "packages":
         next(root.rglob("site-packages")).rmdir()
     elif invalid == "mode":
         python.chmod(0o644)
-    archive_path = tmp_path / "payload.zip"
-    with zipfile.ZipFile(archive_path, "w") as archive:
-        for path in root.rglob("*"):
-            archive.write(path, str(path.relative_to(root)).replace("\\", "/"))
-    with zipfile.ZipFile(archive_path) as archive:
-        for candidate in (root, zipfile.Path(archive)):
-            if invalid is None:
+    non_executable = {"mode": python, "node-mode": node}.get(invalid)
+    for candidate in _installed_and_zipped(root, non_executable):
+        if invalid is None:
+            validate_resources(candidate, target)
+        else:
+            with pytest.raises((ValueError, FileNotFoundError)):
                 validate_resources(candidate, target)
-            else:
-                with pytest.raises((ValueError, FileNotFoundError)):
-                    validate_resources(candidate, target)
 
 
 def test_unknown_env_mode_fails_loud(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,38 +177,28 @@ def test_explicit_mode_wins_over_env_mode(monkeypatch: pytest.MonkeyPatch) -> No
         args = resolve_bundled_launch_args("exe")
     except FileNotFoundError:
         return  # explicit 'exe' was honored; only the artifact is missing
-    assert args[0].endswith(("-x64", "-arm64"))
+    assert args[0].endswith(("-x64", "-arm64", "-win-x64.exe"))
 
 
 def test_runtime_requires_spawn_helper_only_on_macos(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runtime_dir = tmp_path / "runtime"
-    runtime_dir.mkdir()
-    linux = runtime_dir / "deepseek-harness-sdk-runtime-linux-x64"
-    linux.touch()
-    Path(f"{linux}-rg").touch()
-    _resource_sidecars(linux)
-    macos = runtime_dir / "deepseek-harness-sdk-runtime-macos-arm64"
-    macos.touch()
-    Path(f"{macos}-rg").touch()
+    executable = _runtime_files(tmp_path)
+    _resource_sidecars(executable)
+    _runtime_files(tmp_path, "macos-arm64")
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
 
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "macos-arm64")
     with pytest.raises(FileNotFoundError, match="node-pty spawn helper"):
         runtime.bundled_runtime_path()
-    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
-    assert runtime.bundled_runtime_path() == linux
+    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: _INSTALLED_TARGET)
+    assert runtime.bundled_runtime_path() == executable
 
 
 def test_windows_runtime_uses_exe_payload_and_exe_sidecar(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runtime_dir = tmp_path / "runtime"
-    runtime_dir.mkdir()
-    executable = runtime_dir / "deepseek-harness-sdk-runtime-win-x64.exe"
-    executable.touch()
-    (runtime_dir / "deepseek-harness-sdk-runtime-win-x64-rg.exe").touch()
+    executable = _runtime_files(tmp_path, "win-x64")
     _resource_sidecars(executable)
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "win-x64")
@@ -194,20 +239,17 @@ def test_runtime_requires_ripgrep_sidecar(
 def test_runtime_requires_complete_resource_sidecars(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    executable = tmp_path / "runtime" / "deepseek-harness-sdk-runtime-linux-x64"
-    executable.parent.mkdir()
-    executable.touch()
-    Path(f"{executable}-rg").touch()
+    executable = _runtime_files(tmp_path)
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
-    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
+    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: _INSTALLED_TARGET)
 
     with pytest.raises(FileNotFoundError, match="downloads.json"):
         runtime.bundled_runtime_path()
-    office = _resource_sidecars(executable)
+    office = _resource_sidecars(executable, ())
     assert runtime.bundled_runtime_path() == executable
     (office / "node_modules/@deepseek-ai/libreoffice-kit-wasm/prebuilds.json").unlink()
     assert runtime.bundled_runtime_path() == executable
-    shutil.rmtree(executable.with_name("linux-x64") / "primary-runtime")
+    shutil.rmtree(executable.with_name(_INSTALLED_TARGET) / "primary-runtime")
     assert runtime.bundled_runtime_path() == executable
 
 
@@ -306,18 +348,15 @@ def test_windows_console_branch_preserves_real_child_io_and_completion(tmp_path:
 
 
 @pytest.mark.parametrize("target,native_targets", [
-    ("linux-x64", ()), ("linux-arm64", ()),
-    ("macos-arm64", ("darwin-arm64",)), ("macos-x64", ("darwin-x64",)), ("win-x64", ("win32-x64",)),
-    ("linux-x64", ("linux-x64",)), ("macos-arm64", ()),
-])
+    ("win-x64", ()), ("win-x64", ("win32-x64",)),
+    ("macos-arm64", ()), ("macos-arm64", ("darwin-arm64",)), ("macos-x64", ("darwin-x64",)),
+] + ([] if os.name == "nt" else [
+    ("linux-x64", ()), ("linux-arm64", ()), ("linux-x64", ("linux-x64",)),
+]))
 def test_runtime_starts_independently_of_office_engine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, native_targets: tuple[str, ...],
 ) -> None:
-    extension = ".exe" if target.startswith("win-") else ""
-    executable = tmp_path / "runtime" / f"deepseek-harness-sdk-runtime-{target}{extension}"
-    executable.parent.mkdir()
-    executable.touch()
-    executable.with_name(f"{executable.stem}-rg{extension}").touch()
+    executable = _runtime_files(tmp_path, target)
     if target.startswith("macos-"):
         Path(f"{executable}-spawn-helper").touch()
     office = _resource_sidecars(executable, native_targets)
@@ -341,10 +380,10 @@ def test_explicit_download_uses_runtime_without_a_harness_home(
 ) -> None:
     root = tmp_path / "中文缓存"
     root.mkdir()
-    _resource_sidecars(root / "deepseek-harness-sdk-runtime-linux-x64")
-    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
+    _resource_sidecars(root / f"deepseek-harness-sdk-runtime-{_INSTALLED_TARGET}")
+    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: _INSTALLED_TARGET)
     script = tmp_path / "download.py"
-    destination = root / "linux-x64/primary-runtime" if resource == "primary" else root
+    destination = root / _INSTALLED_TARGET / "primary-runtime" if resource == "primary" else root
     script.write_text("import json,os,sys\n" + f"assert os.environ['DSH_RUNTIME_DOWNLOAD'] == {resource!r}\n"
                       + f"sys.stdout.buffer.write(json.dumps({str(destination)!r}, ensure_ascii=False).encode('utf-8'))\n", encoding="utf-8")
     monkeypatch.delenv("DSH_HOME", raising=False)
@@ -372,7 +411,7 @@ def test_download_decodes_utf8_in_an_ascii_locale(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("missing", ["primary-runtime/runtime.json", "primary-runtime/dependencies/python/bin/python3",
-                                     "primary-runtime/dependencies/node/bin/node", "office-skills/office-docx/SKILL.md"])
+                                     "primary-runtime/dependencies/node/bin/node"])
 def test_primary_download_rejects_an_incomplete_payload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str) -> None:
     _resource_sidecars(tmp_path / "deepseek-harness-sdk-runtime-linux-x64")
     root = tmp_path / "linux-x64"
@@ -386,45 +425,38 @@ def test_primary_download_rejects_an_incomplete_payload(tmp_path: Path, monkeypa
 def test_office_resolution_requires_explicit_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from deepseek_harness_runtime._resources import office_launch_args
 
-    executable = tmp_path / "deepseek-harness-sdk-runtime-linux-x64"
+    executable = tmp_path / f"deepseek-harness-sdk-runtime-{_INSTALLED_TARGET}"
     _resource_sidecars(executable)
     cache = tmp_path / "cache"
     monkeypatch.setenv("DSH_RESOURCE_CACHE", str(cache))
     monkeypatch.delenv("DSH_OFFICE_SIDECAR", raising=False)
     with pytest.raises(FileNotFoundError, match=r"download_office\(\)"):
-        office_launch_args(tmp_path / "linux-x64", "linux-x64")
+        office_launch_args(tmp_path / _INSTALLED_TARGET, _INSTALLED_TARGET)
     office = cache / ("a" * 64) / "office"
-    node = office / "node/bin/node"
+    node = office / "node/bin" / ("node.exe" if _INSTALLED_TARGET == "win-x64" else "node")
     cli = office / "node_modules/@deepseek-ai/libreoffice-kit/lib/cli.js"
     for path in (node, cli):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
     with pytest.raises(FileNotFoundError, match="incomplete"):
-        office_launch_args(tmp_path / "linux-x64", "linux-x64")
+        office_launch_args(tmp_path / _INSTALLED_TARGET, _INSTALLED_TARGET)
     (office / "complete").write_text("wrong", encoding="utf-8")
     with pytest.raises(ValueError, match="identity mismatch"):
-        office_launch_args(tmp_path / "linux-x64", "linux-x64")
+        office_launch_args(tmp_path / _INSTALLED_TARGET, _INSTALLED_TARGET)
     (office / "complete").write_text("a" * 64, encoding="utf-8")
-    assert office_launch_args(tmp_path / "linux-x64", "linux-x64") == (str(node), str(cli))
+    assert office_launch_args(tmp_path / _INSTALLED_TARGET, _INSTALLED_TARGET) == (str(node), str(cli))
     (office / "complete").unlink()
     monkeypatch.setenv("DSH_OFFICE_SIDECAR", str(office))
-    assert office_launch_args(tmp_path / "linux-x64", "linux-x64") == (str(node), str(cli))
+    assert office_launch_args(tmp_path / _INSTALLED_TARGET, _INSTALLED_TARGET) == (str(node), str(cli))
 
 
-@pytest.mark.parametrize("invalid", ["target", "identity", "office", "pnpm", "skills"])
+@pytest.mark.parametrize("invalid", ["target", "identity", "office", "pnpm"])
 def test_download_manifest_rejects_invalid_wheel_resources(tmp_path: Path, invalid: str) -> None:
-    from deepseek_harness_runtime._resources import validate_downloads
-
     _resource_sidecars(tmp_path / "deepseek-harness-sdk-runtime-linux-x64")
     root = tmp_path / "linux-x64"
     path = root / "downloads.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    if invalid == "skills":
-        (root / "office-skills/office-docx/SKILL.md").unlink()
-        with pytest.raises(FileNotFoundError, match="Office skill"):
-            validate_downloads(root, "linux-x64")
-    else:
-        manifest[invalid] = {"target": "win-x64", "identity": "z" * 64, "office": [], "pnpm": []}[invalid]
-        path.write_text(json.dumps(manifest), encoding="utf-8")
-        with pytest.raises(ValueError, match="invalid runtime download manifest"):
-            validate_downloads(root, "linux-x64")
+    manifest[invalid] = {"target": "win-x64", "identity": "z" * 64, "office": [], "pnpm": []}[invalid]
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid runtime download manifest"):
+        validate_downloads(root, "linux-x64")

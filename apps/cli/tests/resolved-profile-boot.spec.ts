@@ -2,7 +2,7 @@
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import {
@@ -11,7 +11,7 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runProfile } from '../src/profile-boot.ts'
+import { runProfile, userAgentProfile } from '../src/profile-boot.ts'
 
 vi.mock('@deepseek-ai/dsh-app-boot', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@deepseek-ai/dsh-app-boot')>()
@@ -135,7 +135,7 @@ describe('runProfile with an application-owned profile', () => {
     try {
       const { shutdown } = await runProfile({
         environment, profile: 'desktop', resolvedProfile: runtime,
-        patchFiles: [overlay], args: ['--port', '0', '--no-open'],
+        patchFiles: [relative(process.cwd(), overlay)], args: ['--port', '0', '--no-open'],
       })
       expect(installProxyFromEnvironment).toHaveBeenCalledWith(environment, expect.any(Function))
       const resolution = vi.mocked(createRuntimeResolution).mock.settledResults
@@ -160,7 +160,9 @@ describe('runProfile with an application-owned profile', () => {
         { id: 'target', config: { overlay: true, priority: 'overlay' } },
       ])
       expect(rows.find(row => row.id === 'target')?.config).toEqual({ overlay: true, priority: 'overlay' })
-      expect(ctx.profileContext).toMatchObject({ dir: home, patchPath: profilePatch, installAnchor: runtime.installAnchor })
+      expect(ctx.profileContext).toMatchObject({
+        dir: home, patchPath: profilePatch, installAnchor: runtime.installAnchor, overlayPaths: [overlay],
+      })
       await shutdown.shutdown(0)
       expect(dispose).toHaveBeenCalledOnce()
       expect(disposeProxy).toHaveBeenCalledOnce()
@@ -168,5 +170,45 @@ describe('runProfile with an application-owned profile', () => {
       await ctx.fiber.dispose()
       process.exitCode = oldExitCode
     }
+  })
+})
+
+describe('profile User-Agent suffix', () => {
+  it.each([
+    ['web', 'web'],
+    ['sdk-minimal', 'sdk-minimal'],
+    ['my web/v2', 'my%20web%2Fv2'],
+    ['工作', '%E5%B7%A5%E4%BD%9C'],
+    ['a(b)%', 'a%28b%29%25'],
+  ])('encodes %j as %j', (name, encoded) => {
+    expect(userAgentProfile(name)).toBe(encoded)
+  })
+
+  it.each([undefined, 'my-launcher/1'])('keeps profile names local and preserves the chosen launcher suffix %j', async (suffix) => {
+    vi.stubEnv('DSH_USER_AGENT_SUFFIX', suffix)
+    const home = mkdtempSync(join(tmpdir(), 'dsh-profile-user-agent-'))
+    homes.push(home)
+    mkdirSync(join(home, 'runtime'))
+    writeFileSync(join(home, 'runtime/package.json'), '{"name":"test-runtime","version":"1.0.0"}')
+    writeFileSync(join(home, 'package.json'), '{"name":"test-bundle","version":"1.0.0"}')
+    vi.stubEnv('DSH_HOME', home)
+    vi.spyOn(process, 'on').mockReturnValue(process)
+    vi.mocked(installProxyFromEnvironment).mockResolvedValue(async () => {})
+    const failure = new Error('stop after observing the environment')
+    let seen: string | undefined
+    vi.mocked(boot).mockImplementation(() => {
+      seen = process.env.DSH_USER_AGENT_SUFFIX
+      return Promise.reject(failure)
+    })
+    const profile: Profile = { skippedBundles: [],
+      name: 'my web', dir: home, patchPath: join(home, 'cordis.patch.yml'), patches: [], layers: [],
+    }
+    await expect(runProfile({
+      environment: createLaunchEnvironmentSnapshot([]), profile: 'my web', patchFiles: [], args: [],
+      resolvedProfile: { profile, installAnchor: join(home, 'runtime/package.json') },
+    })).rejects.toBe(failure)
+    expect(boot).toHaveBeenCalledOnce()
+    expect(seen).toBe(suffix)
+    expect(process.env.DSH_USER_AGENT_SUFFIX).toBe(suffix)
   })
 })

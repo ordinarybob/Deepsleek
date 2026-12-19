@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "音声入力",
+    "description": "ローカルの SenseVoice で音声入力するか、別の音声認識プロバイダーを設定できます。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,4 @@
+# The unready provider must withhold web_search without changing other tools.
+- insert:
+    - id: web-search-unconfigured
+      name: './search-provider.mjs'

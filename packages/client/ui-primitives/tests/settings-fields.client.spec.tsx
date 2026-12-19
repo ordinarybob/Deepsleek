@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SettingsSecretField, SettingsValueField } from '../src/settings-form/fields.tsx'
+import { SettingsSecretField, SettingsValueField } from '../src/client/settings-form/fields.tsx'
 
 afterEach(cleanup)
 
@@ -57,12 +57,38 @@ describe('SettingsValueField', () => {
     expect(screen.getByLabelText('Command timeout').getAttribute('aria-invalid')).toBe('true')
   })
 
+  it('describes a field with its open help and keeps validation available when the help closes', () => {
+    const help = { label: 'Timeout rules', content: 'Enter the duration in milliseconds.' }
+    const props = { ...frame, hint: '', help, onEdit: vi.fn(), onReset: vi.fn() }
+    const { rerender } = render(<SettingsValueField {...props} text="" />)
+    const input = screen.getByLabelText(frame.label)
+    const toggle = screen.getByRole('button', { name: help.label })
+    expect(input.hasAttribute('aria-describedby')).toBe(false)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('region', { name: help.label })).toBeNull()
+
+    fireEvent.click(toggle)
+    const region = screen.getByRole('region', { name: help.label })
+    expect(region.textContent).toBe(help.content)
+    expect(toggle.getAttribute('aria-controls')).toBe(region.id)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toBe(region.id)
+
+    rerender(<SettingsValueField {...props} invalid text="soon" />)
+    const error = screen.getByText(frame.invalidLabel)
+    expect(input.getAttribute('aria-describedby')).toBe(`${error.id} ${region.id}`)
+    fireEvent.click(toggle)
+    expect(screen.queryByRole('region', { name: help.label })).toBeNull()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(input.getAttribute('aria-describedby')).toBe(error.id)
+  })
+
   it('hints a numeric keypad and renders a placeholder when asked', () => {
     render(
       <SettingsValueField
         {...frame}
         numeric
-        placeholder="https://api.deepseek.com"
+        placeholder="https://gateway.example"
         text=""
         onEdit={vi.fn()}
         onReset={vi.fn()}
@@ -71,7 +97,7 @@ describe('SettingsValueField', () => {
     const input = screen.getByLabelText('Command timeout')
 
     expect(input.getAttribute('inputmode')).toBe('numeric')
-    expect(input).toHaveProperty('placeholder', 'https://api.deepseek.com')
+    expect(input).toHaveProperty('placeholder', 'https://gateway.example')
   })
 
   it('disables the control and its reset while the document is read-only', () => {

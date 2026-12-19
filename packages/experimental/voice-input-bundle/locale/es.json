@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Entrada de voz",
+    "description": "Dicta con SenseVoice en local o configura otro proveedor de reconocimiento de voz.",
+    "detail": "docs/DETAIL.md"
+  }
+}

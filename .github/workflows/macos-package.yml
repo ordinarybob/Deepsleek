@@ -1,34 +1,23 @@
-name: Package Desktop · macOS
+name: Package Desktop · macOS · Apple Silicon
 
 on:
   workflow_dispatch:
     inputs:
-      preset:
-        description: '打包环境：选择机器上的 test 或 production 配置'
-        type: choice
-        options: [test, production]
-        default: test
-        required: true
-      signing:
-        description: '签名方式：unsigned 不签名也不公证，仅限内部调试，不能用于分发；需要分发请选择 signed（需在运行器上配置签名与公证）'
-        type: choice
-        options: [signed, unsigned]
-        default: unsigned
-        required: true
-      skip_notarization:
-        description: '跳过公证和 stapling：仅限内部调试，不能用于分发；需要分发请勿勾选'
-        type: boolean
-        default: false
-        required: true
       source_ref:
         description: '打包源码：test 支持仓库内分支或 dsh-v* tag；production 仅支持 main 或 dsh-v* tag；源码须包含 CI 适配脚本'
         type: string
         default: main
         required: true
-      version_mode:
-        description: '版本模式：default 为 test 自动编号、production 跟随产品；product 保留原版本，auto 自动编号，manual 手填'
+      preset:
+        description: '打包预设：test 默认使用构建编号，production 默认使用产品版本'
         type: choice
-        options: [default, product, auto, manual]
+        options: [test, production]
+        default: test
+        required: true
+      version_mode:
+        description: '版本模式：default 按环境自动选择（test 取 build-number，production 取 follow-dsh）；follow-dsh 跟随 dsh 包版本号；build-number 自动追加构建编号；manual 手填'
+        type: choice
+        options: [default, follow-dsh, build-number, manual]
         default: default
         required: true
       build_version:
@@ -36,6 +25,23 @@ on:
         type: string
         default: ''
         required: false
+      compression_level:
+        description: 'ZIP 压缩等级：只影响 ZIP，不影响 DMG；3 打包较快，7 压缩更强'
+        type: choice
+        options: ['3', '7']
+        default: '3'
+        required: true
+      signing:
+        description: '签名方式：托管运行器请选择 unsigned。signed 需要已配置的签名运行器'
+        type: choice
+        options: [signed, unsigned]
+        default: unsigned
+        required: true
+      skip_notarization:
+        description: '仅限内部调试：跳过签名构建的公证和 stapling'
+        type: boolean
+        default: false
+        required: true
 
 permissions:
   contents: read
@@ -44,20 +50,26 @@ concurrency:
   group: macos-desktop-package
   cancel-in-progress: false
 
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   package:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.signing == 'signed' && vars.DESKTOP_MACOS_ARM64_SIGNING_RUNNER || 'macos-latest' }}
     timeout-minutes: 180
     defaults:
       run:
         shell: bash
     env:
-      PACKAGE_SIGNING: ${{ inputs.signing }}
+      DSH_DESKTOP_TARGET_PLATFORM: darwin
+      DSH_DESKTOP_TARGET_ARCH: arm64
+      PACKAGE_MACOS_ZIP_COMPRESSION_LEVEL: ${{ inputs.compression_level }}
       PACKAGE_SKIP_NOTARIZATION: ${{ inputs.skip_notarization }}
       PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
       PACKAGE_VERSION_MODE: ${{ inputs.version_mode }}
-      DSH_TELEMETRY_DISABLED: '1'
       DSH_PACKAGING_PRESET: ${{ inputs.preset }}
+      PACKAGE_SIGNING: ${{ inputs.signing }}
     steps:
       - uses: actions/checkout@v7.0.1
         id: checkout
@@ -82,56 +94,69 @@ jobs:
           const branch=cp.execFileSync('git',['rev-parse','--abbrev-ref','HEAD'],{encoding:'utf8'}).trim();
           if(branch==='HEAD' || branch!==ref || ref.startsWith('refs/')) throw Error('Select a branch in this repository, not a SHA or PR ref');
           }
-          if(!fs.readFileSync('apps/desktop/scripts/desktop-ci-version.mjs','utf8').includes('PACKAGE_VERSION_MODE')) throw Error('Source lacks Desktop channel/version CI support; select a newer release');"
+          if(!fs.readFileSync('apps/desktop/scripts/retain-desktop-ci.ts','utf8').includes('retainDesktopCi')) throw Error('Source lacks Desktop artifact retention support; select a newer source');
+          if(!fs.readFileSync('apps/desktop/scripts/desktop-ci-version.mjs','utf8').includes('PACKAGE_VERSION_MODE')) throw Error('Source lacks Desktop version CI support; select a newer release');"
       - uses: pnpm/action-setup@v5.0.0
         with:
           dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: '24'
+          node-version: '^24.22.3'
+      - name: Prepare local packaging preset
+        run: node apps/desktop/scripts/prepare-ci-preset.mjs
+      - name: Configure persistent package caches
+        env:
+          DSH_DESKTOP_PACKAGE_CACHE_DIR: ${{ runner.tool_cache }}/dsh-desktop-package-cache
+        run: |
+          echo "DSH_DESKTOP_PACKAGE_CACHE_DIR=$DSH_DESKTOP_PACKAGE_CACHE_DIR" >> "$GITHUB_ENV"
+          echo "PNPM_CONFIG_STORE_DIR=$DSH_DESKTOP_PACKAGE_CACHE_DIR/workspace-pnpm-store" >> "$GITHUB_ENV"
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Validate preset and resolve build version
         id: settings
         env:
           PACKAGE_BUILD_VERSION: ${{ inputs.build_version }}
-        # An unsigned build reads no machine preset or signing settings, so it
-        # resolves only the build version here.
-        run: |
-          if [[ "$PACKAGE_SIGNING" = signed ]]; then
-            node apps/desktop/scripts/prepare-macos-ci.mjs
-          elif [[ "$PACKAGE_SIGNING" = unsigned && "$PACKAGE_SKIP_NOTARIZATION" = false ]]; then
-            node --input-type=module -e "import { appendFileSync, readFileSync } from 'node:fs'; import { desktopCiVersion } from './apps/desktop/scripts/desktop-ci-version.mjs'; const version = desktopCiVersion(process.env, JSON.parse(readFileSync('apps/desktop/package.json', 'utf8')).version); appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + version + '\nmode=unsigned\n'); appendFileSync(process.env.GITHUB_STEP_SUMMARY, 'macOS arm64 unsigned installer, internal debugging only\n\nVersion: ' + version + '\n')"
-          else
-            echo "::error::Select signed or unsigned; skip notarization applies only to a signed build"
-            exit 1
-          fi
+        run: node apps/desktop/scripts/prepare-macos-ci.mjs
       - name: Check packaging configuration and toolchain
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: |
           args=()
-          script=package:desktop:mac:arm64
-          if [[ "$PACKAGE_SIGNING" = unsigned ]]; then script=package:desktop:mac:arm64:unsigned; fi
+          if [[ "$PACKAGE_SIGNING" = unsigned ]]; then args+=(--unsigned); fi
           if [[ "$PACKAGE_SKIP_NOTARIZATION" = true ]]; then args+=(--skip-notarization); fi
-          pnpm run "$script" --check --build-version "$PACKAGE_VERSION" "${args[@]}"
+          pnpm run package:desktop:mac:arm64 --check --build-version "$PACKAGE_VERSION" "${args[@]}"
+      - name: Build and stage notarized Computer Use helpers
+        if: inputs.signing == 'signed'
+        run: |
+          if ! node -e "process.exit(require('./packages/bundle/web-app/package.json').optionalDependencies?.['@deepseek-ai/dsh-cua-macos'] || require('./apps/cli/package.json').dependencies?.['@deepseek-ai/dsh-cua-bundle'] ? 0 : 1)"; then
+            echo 'This source does not ship Computer Use in Desktop; no helper is staged.'
+            exit 0
+          fi
+          if [[ ! -f scripts/cua-helper/package.ts ]]; then
+            echo '::warning::This source ships Computer Use but predates helper packaging; Computer Use cannot prepare its helper in this package.'
+            exit 0
+          fi
+          mkdir -p dist
+          pnpm exec tsx scripts/cua-helper/package.ts --out dist/cua-helper
+          mkdir dist/cua-helper/extracted
+          tar -xzf dist/cua-helper/cua-helper.tgz -C dist/cua-helper/extracted
+          pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper/extracted
       - name: Build installers
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: |
           args=()
-          script=package:desktop:mac:arm64
-          if [[ "$PACKAGE_SIGNING" = unsigned ]]; then script=package:desktop:mac:arm64:unsigned; fi
+          if [[ "$PACKAGE_SIGNING" = unsigned ]]; then args+=(--unsigned); fi
           if [[ "$PACKAGE_SKIP_NOTARIZATION" = true ]]; then args+=(--skip-notarization); fi
-          pnpm run "$script" --build-version "$PACKAGE_VERSION" "${args[@]}"
+          pnpm run package:desktop:mac:arm64 --build-version "$PACKAGE_VERSION" "${args[@]}"
       - name: Retain complete package outside the checkout
-        if: inputs.signing == 'signed'
         id: retained
         env:
           PACKAGE_SOURCE_SHA: ${{ steps.checkout.outputs.commit }}
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: node --import tsx apps/desktop/scripts/retain-desktop-ci.ts
       - name: Retain packaging diagnostics
+        continue-on-error: true
         if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -140,21 +165,51 @@ jobs:
           path: apps/desktop/.desktop-build/packaging-runs/
           if-no-files-found: warn
           retention-days: 14
-      - name: Retain installers for the selected mode
-        if: success() && inputs.signing == 'signed'
+      - name: Archive verified retained build
+        id: archive
+        env:
+          DESKTOP_PACKAGE_RUNNER: ${{ steps.retained.outputs.runner-name }}
+          DESKTOP_PACKAGE_ATTEMPT: ${{ steps.retained.outputs.attempt }}
+          DESKTOP_RETAINED_DIRECTORY: ${{ steps.retained.outputs.directory }}
+          DESKTOP_ARCHIVE_NAME: macos-arm64-${{ steps.settings.outputs.mode }}-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}.zip
+        run: node --import tsx apps/desktop/scripts/archive-desktop-ci.ts ${{ inputs.signing == 'signed' && '--split-macos' || '' }}
+      - name: Retain verified installer archive
+        if: inputs.signing == 'unsigned'
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: macos-arm64-${{ steps.settings.outputs.mode }}-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          path: ${{ steps.retained.outputs.directory }}/*
+          name: macos-arm64-${{ steps.settings.outputs.mode }}-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}.zip
+          path: ${{ steps.archive.outputs.path }}
+          archive: false
           if-no-files-found: error
           retention-days: 14
-      - name: Retain unsigned installers
-        if: success() && inputs.signing == 'unsigned'
+          overwrite: true
+      - name: Retain DMG installer
+        if: ${{ !cancelled() && inputs.signing == 'signed' && steps.archive.outcome == 'success' }}
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: macos-arm64-${{ steps.settings.outputs.mode }}-${{ steps.settings.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          path: apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/*
+          name: ${{ steps.archive.outputs.dmg-name }}
+          path: ${{ steps.archive.outputs.dmg-path }}
+          archive: false
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
+      - name: Retain application ZIP
+        if: ${{ !cancelled() && inputs.signing == 'signed' && steps.archive.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ steps.archive.outputs.app-name }}
+          path: ${{ steps.archive.outputs.app-path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+      - name: Retain package metadata
+        if: ${{ !cancelled() && inputs.signing == 'signed' && steps.archive.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ steps.archive.outputs.metadata-name }}
+          path: ${{ steps.archive.outputs.metadata-path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

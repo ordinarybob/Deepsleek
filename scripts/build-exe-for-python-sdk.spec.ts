@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 const root = resolve(import.meta.dirname, '..')
 const script = resolve(root, 'scripts/build-exe-for-python-sdk.ts')
 const temporaryDirectories: string[] = []
-// Dry-run lines quote a command part that contains a space, as Node under C:\Program Files does.
-const shown = (part: string) => (part.includes(' ') ? JSON.stringify(part) : part)
+// Dry-run command lines quote paths containing spaces, including Node under Program Files.
+const shown = (part: string) => part.includes(' ') ? JSON.stringify(part) : part
 const shownNode = shown(process.execPath)
 
 afterEach(() => {
@@ -29,6 +29,8 @@ describe('Python runtime executable builder CLI', () => {
   it.each([
     { flags: [], command: 'run build' },
     { flags: ['--build-artifacts'], command: 'run build:artifacts' },
+    { flags: ['--serial-build'], command: 'run build --serial' },
+    { flags: ['--build-artifacts', '--serial-build'], command: 'run build:artifacts --serial' },
   ])('validates the closure before $command and deploys only after building', ({ flags, command }) => {
     const result = run(
       { npm_execpath: 'C:\\tools\\pnpm.cjs' },
@@ -46,7 +48,27 @@ describe('Python runtime executable builder CLI', () => {
     expect(commands[2]).toContain(' --filter dsh-python-runtime-closure deploy ')
   })
 
-  it('rejects simultaneous build modes before invoking pnpm', () => {
+  it.skipIf(process.platform !== 'linux').each(['--serial-build', '--build-artifacts', '--skip-build'])(
+    'builds the Linux native payload before deploying with %s',
+    (flag) => {
+      const result = run(
+        { npm_execpath: 'C:\\tools\\pnpm.cjs' },
+        '--dry-run',
+        '--targets=node24-linux-' + process.arch,
+        flag,
+      )
+
+      expect(result.status, result.stderr).toBe(0)
+      const commands = result.stdout.split('\n').filter(line => line.includes('C:\\tools\\pnpm.cjs '))
+      const native = commands.findIndex(line => line.endsWith(' --dir native/system run build:native'))
+      const deploy = commands.findIndex(line => line.includes(' --filter dsh-python-runtime-closure deploy '))
+      expect(native).toBeGreaterThan(0)
+      expect(deploy).toBeGreaterThan(native)
+      if (flag === '--skip-build') expect(commands.some(line => / run build(?::artifacts)?(?: |$)/.test(line))).toBe(false)
+    },
+  )
+
+  it.each(['--build-artifacts', '--serial-build'])('rejects --skip-build with %s before invoking pnpm', (flag) => {
     const setup = mkdtempSync(join(tmpdir(), 'dsh-python-build-mode-'))
     temporaryDirectories.push(setup)
     const entrypoint = join(setup, 'pnpm.cjs')
@@ -60,14 +82,14 @@ describe('Python runtime executable builder CLI', () => {
     const result = run(
       { npm_execpath: entrypoint, DSH_PYTHON_BUILD_COMMANDS: commands },
       '--skip-build',
-      '--build-artifacts',
+      flag,
       '--targets=node24-macos-arm64',
     )
 
     expect(result.error).toBeUndefined()
     expect(result.signal).toBeNull()
     expect(result.status).not.toBe(0)
-    expect(result.stderr).toContain('--skip-build and --build-artifacts cannot be combined')
+    expect(result.stderr).toContain(`--skip-build and ${flag} cannot be combined`)
     expect(result.stdout).toBe('')
     expect(existsSync(commands)).toBe(false)
   })
@@ -119,7 +141,7 @@ describe('Python runtime executable builder CLI', () => {
     expect(cliManifest.devDependencies).toHaveProperty('@deepseek-ai/dsh-subprocess-local')
     expect(runtimeManifest.dependencies).toHaveProperty('@deepseek-ai/dsh-subprocess-local')
     expect(bootstrap).toContain("import('@deepseek-ai/dsh/lib/bin.js')")
-    expect(bootstrap).toContain('await runCli()')
+    expect(bootstrap).toContain('await runCli({ packageManager })')
     expect(bootstrap).toContain("import('@deepseek-ai/dsh-subprocess-local/runner')")
     expect(bootstrap).toContain('await runSelectedSubprocessRunner(selection)')
   })
@@ -139,15 +161,23 @@ describe('Python runtime executable builder CLI', () => {
     const deploy = result.stdout.split('\n').find(line => line.includes(' --filter dsh-python-runtime-closure deploy'))
     expect(deploy).toContain('--prod --config.allow-unused-patches=true')
     expect(deploy).toContain('--config.hoist-workspace-packages=false')
+    expect(deploy).toContain(shown(`--config.pnpmfile=${join(root, 'scripts/python-runtime-deploy.pnpmfile.mjs')}`))
+    expect(deploy).not.toContain('--legacy')
+    expect(deploy).not.toContain('--config.auto-install-peers=false')
     expect(result.stdout.split('--config.allow-unused-patches=true')).toHaveLength(2)
     expect(result.stdout).not.toContain(resolve(root, 'python/sdk-runtime/runtime-bootstrap.mjs'))
     expect(result.stdout).toContain('"bin":"runtime-bootstrap.mjs"')
+    // Node resolves @google/genai to dist/node; the other builds of the same code stay out of the executable.
+    for (const unloaded of ['dist/web/**', 'dist/index.cjs', 'dist/index.mjs']) {
+      expect(result.stdout).toContain(`"**/node_modules/@google/genai/${unloaded}"`)
+    }
+    expect(result.stdout).not.toContain('@google/genai/dist/node')
     expect(result.stdout).toContain(`${shownNode} C:\\tools\\pnpm.cjs exec pkg`)
     expect(result.stdout).not.toMatch(/pnpm\.cmd/i)
   })
 
   it('resolves the pnpm package behind a Windows command shim', () => {
-    const setup = mkdtempSync(join(tmpdir(), 'dsh-pnpm-home-'))
+    const setup = mkdtempSync(join(tmpdir(), 'dsh pnpm home-'))
     temporaryDirectories.push(setup)
     const home = join(setup, 'node_modules', '.bin')
     const entrypoint = join(setup, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
@@ -163,7 +193,7 @@ describe('Python runtime executable builder CLI', () => {
     )
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain(`${shownNode} ${shown(entrypoint)} run verify-runtime-closure`)
+    expect(result.stdout).toContain(`${shownNode} ${JSON.stringify(entrypoint)} run verify-runtime-closure`)
     expect(result.stdout).not.toMatch(/pnpm\.cmd/i)
   })
 
@@ -177,10 +207,24 @@ describe('Python runtime executable builder CLI', () => {
 
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('exec pkg')
-    expect(result.stdout).toContain('--sea --targets node24-macos-x64')
+    expect(result.stdout).toContain('--sea --compress Brotli --targets node24.22.3-macos-x64')
     expect(result.stdout).toContain('keep only node-pty prebuilds darwin-x64')
-    expect(result.stdout).toContain('lock optional resource downloads and copy Office skills')
+    expect(result.stdout).toContain(`lock optional resource downloads in ${join(root, 'dist-exe', 'macos-x64')}`)
+    expect(result.stdout).not.toContain('office-skills')
     expect(result.stdout).toContain(join(root, 'dist-exe', 'macos-x64'))
+  })
+
+  it('rejects a Node range other than node24 before any build step', () => {
+    const result = run(
+      { npm_execpath: 'C:\\tools\\pnpm.cjs' },
+      '--skip-build',
+      '--dry-run',
+      '--targets=node24.20.0-linux-x64',
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('node range must be node24, got "node24.20.0"')
+    expect(result.stdout).toBe('')
   })
 
   it('rejects a Windows arm64 product before any build step', () => {

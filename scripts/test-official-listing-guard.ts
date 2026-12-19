@@ -1,11 +1,10 @@
 /**
  * Keep unit suites from requesting the official DeepSeek model listing.
  *
- * The API-key route requests `GET https://api.deepseek.com/models` whenever it holds a credential
- * for the official endpoint, and suites routinely boot that route with a dummy key or
- * inherit a developer's real one. Such a request would reach production and, on a network that never
- * answers, hold the route's first catalog access for its whole listing deadline. Here it fails at once,
- * so the route serves its built-in catalog; a suite that exercises the listing replaces `fetch` itself.
+ * When the public endpoint is explicitly configured, an authenticated route with
+ * its built-in catalog can request the official model list. Reject that request
+ * immediately in unit suites so they stay offline and use the catalog fallback.
+ * Listing tests replace fetch with their own responses.
  * @module
  */
 

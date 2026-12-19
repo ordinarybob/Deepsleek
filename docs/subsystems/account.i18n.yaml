@@ -1,0 +1,10 @@
+# Bilingual-pair consistency record for account.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/account.md
+/deepseek-api-key-authorization:
+  en: 600dbe2463b0e8b8
+  zh: bfd392361e307a72
+/deepseek-api-key-authorization/authorize-one-request:
+  en: c98d7e6c49bdbccd
+  zh: b48a3c656f8413e0

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Spracheingabe",
+    "description": "Diktiere mit SenseVoice auf dem lokalen Gerät oder richte einen anderen Spracherkennungsanbieter ein.",
+    "detail": "docs/DETAIL.md"
+  }
+}

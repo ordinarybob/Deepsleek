@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDesktopPaths } from '../src/paths.ts'
-import { DesktopProjectManager } from '../src/project-manager.ts'
-import { readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
+import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
+import { readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
 import { runtimeFixture } from './runtime-fixture.ts'
 
 const roots: string[] = []
@@ -329,4 +329,19 @@ describe('desktop link-backend projections', () => {
     expect(lstatSync(join(profile, 'node_modules', 'bridge'), { throwIfNoEntry: false })).toBeUndefined()
     expect(existsSync(join(target, 'package.json'))).toBe(true)
   })
+})
+
+it('uses the Web profile and retires only the former Desktop Host bundle from existing profiles', () => {
+  const root = temporaryRoot()
+  createPluginProfile(root)
+  const manifest = readProfileManifest('test', root)
+  expect(manifest.dsh?.profile?.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
+  const bundles = ['first', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host', 'last']
+  const existing = { ...manifest, dependencies: { first: '1.0.0', last: '2.0.0' }, dsh: { profile: { bundles } } }
+  writeProfileManifest(root, existing)
+  createPluginProfile(root)
+  createPluginProfile(root)
+  expect(readProfileManifest('test', root)).toEqual({ ...existing, dsh: { profile: {
+    bundles: ['first', '@deepseek-ai/dsh-web-app', 'last'],
+  } } })
 })

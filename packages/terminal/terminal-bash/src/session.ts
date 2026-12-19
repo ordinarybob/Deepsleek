@@ -22,7 +22,7 @@ import type {
   TerminalSignalResult,
   TerminalWaitReason,
 } from '@deepseek-ai/dsh-terminal'
-import type { ResolvedConfig } from './config.ts'
+import type { ResolvedConfig, ShellDialect } from './config.ts'
 import { CONTROLLED_PROMPT, TerminalSanitizer } from './sanitize.ts'
 
 const requireHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
@@ -162,6 +162,7 @@ class LocalSendOperation implements TerminalSendOperation {
   private cancellationRequested = false
   private initialForegroundLeftWait: boolean
   private initialForegroundPgid: number | undefined
+  private pwshWaitOutput: Promise<void> | undefined
 
   constructor(
     maxBytes: number,
@@ -216,13 +217,32 @@ class LocalSendOperation implements TerminalSendOperation {
     this.initialForegroundLeftWait = foreground?.inputWaiting !== true
   }
 
-  acceptsStdinWait(pgid: number, waiting: boolean): boolean {
+  acceptsStdinWait(
+    foreground: SubprocessTerminalForeground | undefined,
+    dialect: ShellDialect,
+    shellPgid: number | undefined,
+    emulatorWrites: Promise<void>,
+  ): boolean {
+    const priorWait = this.pwshWaitOutput
+    this.pwshWaitOutput = undefined
+    if (foreground === undefined) return false
+    const { processGroupId, inputWaiting } = foreground
     // The same group may still expose the wait that existed before terminal.write.
     // Observe every poll so a departure before the exact-settlement threshold
     // still makes a later return to that wait post-write evidence.
-    if (pgid !== this.initialForegroundPgid) return waiting
-    if (!waiting) this.initialForegroundLeftWait = true
-    return waiting && this.initialForegroundLeftWait
+    if (processGroupId === this.initialForegroundPgid) {
+      if (!inputWaiting) this.initialForegroundLeftWait = true
+      if (!this.initialForegroundLeftWait) return false
+    }
+    if (!inputWaiting) return false
+    if (dialect !== 'pwsh') return true
+    // PSReadLine reads cursor reports before the first controlled prompt.
+    if (shellPgid === undefined) return false
+    if (processGroupId !== shellPgid) return true
+    // The shell can start its next read while its output is still in flight.
+    // Confirm the wait across two inspections with no intervening PTY data.
+    this.pwshWaitOutput = emulatorWrites
+    return priorWait === emulatorWrites
   }
 
   cancel(): boolean {
@@ -314,8 +334,8 @@ export class LocalPtySession implements TerminalBackendSession {
     try {
       const operation = this.startSend({ text: '', submit: false, ...signal !== undefined ? { signal } : {} })
       const result = await operation.done
-      if (result.waitReason === 'session_exit') throw new Error('PTY shell exited during startup')
-      if (result.waitReason === 'timeout') throw new Error('PTY shell did not reach readiness before startup timeout')
+      if (result.waitReason === 'session_exit') throw new TerminalError('PTY shell exited during startup', 'STARTUP_EXITED')
+      if (result.waitReason === 'timeout') throw new TerminalError('PTY shell did not reach readiness before startup timeout', 'STARTUP_TIMEOUT')
       this.motd = result.viewport
     } catch (error: unknown) {
       signal?.throwIfAborted()
@@ -326,8 +346,8 @@ export class LocalPtySession implements TerminalBackendSession {
   }
 
   startSend(request: TerminalSendRequest): TerminalSendOperation {
-    if (this.closing) throw new Error('PTY session is closing')
-    if (this.statusValue.kind === 'exited') throw new Error('PTY session has exited')
+    if (this.closing) throw new TerminalError('PTY session is closing', 'SESSION_CLOSING')
+    if (this.statusValue.kind === 'exited') throw new TerminalError('PTY session has exited', 'SESSION_EXITED')
     if (this.active !== undefined) {
       const draining = this.activeWrite !== undefined
         ? ' or draining provider write'
@@ -336,7 +356,12 @@ export class LocalPtySession implements TerminalBackendSession {
           : ''
       throw new TerminalError(`PTY session already has an active send${draining}`, 'SEND_ACTIVE')
     }
-    if (request.signal?.aborted === true) throw new Error('PTY send aborted before write')
+    if (request.signal?.aborted === true) {
+      // Named as a cancellation so the tool registry classifies it as the caller's abort.
+      const aborted = new Error('PTY send aborted before write')
+      aborted.name = 'AbortError'
+      throw aborted
+    }
 
     const operation = new LocalSendOperation(
       this.config.maxReadBytes,
@@ -452,7 +477,7 @@ export class LocalPtySession implements TerminalBackendSession {
   }
 
   async signal(signal: TerminalSignal): Promise<TerminalSignalResult> {
-    if (this.closing) throw new Error('PTY session is closing')
+    if (this.closing) throw new TerminalError('PTY session is closing', 'SESSION_CLOSING')
     const targetPgid = await this.terminal.signalForeground(signal)
     return { delivered: true, targetPgid }
   }
@@ -573,8 +598,9 @@ export class LocalPtySession implements TerminalBackendSession {
       }
       const elapsed = Date.now() - operation.startedAt
       const startupHasOutput = !this.initializing || !this.scrollback.isEmpty
-      const acceptsStdinWait = startupHasOutput && foreground !== undefined
-        && operation.acceptsStdinWait(foreground.processGroupId, foreground.inputWaiting)
+      const acceptsStdinWait = startupHasOutput && operation.acceptsStdinWait(
+        foreground, this.config.shellDialect, this.shellPgid, this.emulatorWrites,
+      )
       if (elapsed >= this.config.exactProbeAfterMs && acceptsStdinWait) {
         this.settleActive('stdin_read')
         return

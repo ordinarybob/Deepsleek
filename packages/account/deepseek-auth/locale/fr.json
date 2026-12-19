@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Authentification des requêtes DeepSeek",
+    "description": "Utilise la clé API uniquement pour le point de terminaison compatible avec DeepSeek configuré."
+  }
+}

@@ -6,3 +6,4 @@ recording: live
 header:
   class: sdk-upload
   pin: true
+  toolSchemasSource: session/text-turn

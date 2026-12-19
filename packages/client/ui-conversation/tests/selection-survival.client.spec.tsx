@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { createConversationStore } from '../src/client/stores.ts'
 
 const sid = (value: string): SessionId => value as SessionId
@@ -46,11 +46,11 @@ describe('Conversation state survives on its store seat', () => {
     const body = storeFor(b, 'conversation.session', reference)
     const header = storeFor(b, 'conversation.session.header', reference)
 
-    body.actions.openView('chat', 'half-typed')
+    body.actions.openView('chat', { kind: 'tool-call', callId: 'call-1' })
     header.actions.setView('trajectory')
 
     expect(header).toBe(body)
-    expect(body.store.getSnapshot()).toMatchObject({ view: 'trajectory', viewRequest: { view: 'chat', focus: 'half-typed' } })
+    expect(body.store.getSnapshot()).toMatchObject({ view: 'trajectory', viewRequest: { view: 'chat', focus: { kind: 'tool-call', callId: 'call-1' } } })
     await b.runtime.dispose()
   })
 
@@ -82,7 +82,7 @@ describe('Conversation state survives on its store seat', () => {
     using reference = b.runtime.sessions.retain(sid('s1'))
     await reference.ready
     const doomed = storeFor(b, 'conversation.session', reference)
-    doomed.actions.openView('trajectory', 'to be buried')
+    doomed.actions.openView('trajectory', { kind: 'request', turn: 1, step: 2 })
     doomed.actions.setView('chat')
     expect(localStorage.getItem('dsh.conversation.s1')).not.toBeNull()
 
@@ -97,7 +97,7 @@ describe('Conversation state survives on its store seat', () => {
     expect(replacement.binding).toBe(b.runtime.sessions.binding(sid('s1')))
     const reborn = storeFor(b, 'conversation.session', replacement)
     expect(reborn).not.toBe(doomed)
-    expect(reborn.store.getSnapshot()).toEqual({ view: 'chat', viewRequest: { view: 'trajectory', focus: 'to be buried' } })
+    expect(reborn.store.getSnapshot()).toEqual({ view: 'chat', viewRequest: { view: 'trajectory', focus: { kind: 'request', turn: 1, step: 2 } } })
     await b.runtime.dispose()
   })
 })

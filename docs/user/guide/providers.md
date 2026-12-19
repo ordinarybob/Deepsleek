@@ -6,41 +6,59 @@ This guide assumes you started the Web UI through the [root README](../../../REA
 
 ## Configure DeepSeek
 
-Open **Settings → Models**. The DeepSeek card exposes one API-key field; enter the key and save it.
+Open **Settings → Models**. On the **DeepSeek API** card, expand **Advanced settings** and enter the **Base URL** of a Messages-compatible service you trust, such as `https://gateway.example/anthropic`. Supply its API key and select **Apply**. The adapter appends `/v1/messages` to this example. If the base URL already ends in `/v1`, it appends only `/messages`.
 
-![The Models page: the DeepSeek card, with Add model provider below it](providers-models-page.png)
+You can also set `DEEPSEEK_BASE_URL` and `DEEPSEEK_API_KEY` in your shell or `$DSH_HOME/.env` before launching `dsh`. The CLI rejects `DEEPSEEK_BASE_URL` in a project's `.env` file. A saved base URL overrides the environment URL. For the active credential reference, a saved key takes priority over its environment value. Check the address and key together before saving. The selected endpoint receives the credential and your model requests.
 
-Keys are write-only. The page receives a redacted descriptor after saving, never the literal secret. The key is stored in `$DSH_HOME/.credentials.yaml`, while settings retain only its credential reference.
+![The DeepSeek API card with Advanced settings expanded to show the Base URL field](providers-models-page.png)
 
-With a key saved and the default endpoint, DeepSeek's models follow the list the DeepSeek API publishes. The list loads when the models are first needed, refreshes in the background about every ten minutes while they are in use, and falls back to the built-in models when it cannot load. Editing **Models** under **Customized settings** keeps your own list instead and stops following the published one; **Restore defaults** follows it again and reloads it. While the published list is in use, the card shows the built-in models, so a newly published model appears only in the model picker. The [API-key provider reference](../../../packages/llm/llm-deepseek-api-key/README.md) owns the listing, fallback, and gating rules.
+Keys are write-only. The page receives a redacted descriptor after saving, never the literal secret. The key is stored in `$DSH_HOME/.credentials.yaml`, while settings retain only its credential reference (`apiKeyEnv`).
+
+When you explicitly configure DeepSeek's public API origin and keep the built-in model catalog, the picker follows the provider's published model list. With a key set, opening the Web UI can trigger the first lookup. After ten minutes, the next model lookup starts a background refresh. There is no idle polling. Set `modelsMaxAgeMs` to `0` on `llm-deepseek` to refresh on every lookup. A failed refresh keeps the last successful list, or the built-in catalog if none has loaded. A custom gateway or an edited **Models** list uses the configured catalog. See the [API-key provider reference](../../../packages/llm/llm-deepseek-api-key/README.md) for listing and version requirements.
+
+## Change an endpoint or key
+
+For any provider, changing only **Base URL** keeps the active credential. Changing only the key updates that reference for every feature that shares it.
+
+To switch an existing provider to a gateway with a different key, change or reset **Base URL** and enter the replacement key before selecting **Apply** once. The page stores the replacement under a new reference and saves the address and reference together. Other features can still use the previous credential. First setup uses the usual reference when neither endpoint nor credential is configured and the name is available.
+
+Check any custom headers in the profile before switching gateways. They still apply to model requests. [Model discovery](#discover-models) handles unsaved addresses separately.
 
 ## Add a third-party provider
 
-Choose **Add model provider**. The card opens on **Third-party model provider**: pick a provider dsh ships with — the list shows provider ids such as `anthropic`, `openai`, `moonshotai` for Kimi, or `zai` for GLM — enter its API key, and save. The installed catalog supplies the endpoint, protocol, and model list.
+Choose **Add model provider**, then **Third-party model provider**. Select an installed provider, such as `anthropic`, `openai`, `moonshotai` for Kimi or `zai` for GLM. Enter its API key and save. Installed catalogs supply the protocol, model list and usually the endpoint. The `deepseek` route in pi-ai always requires an explicit base URL.
 
 The authentication **?** explains saved-credential priority and environment fallbacks. Leave the key blank to use a saved credential or try the listed environment variables. A green hint identifies a detected environment variable. A yellow hint means no credential variable was detected; enter an API key or configure the listed variable. An unconfirmed hint means the status read failed. Detection does not validate the credential or test the connection. Provider-managed credential files, including AWS profiles and Google application-default credentials, are outside this check. Providers without native key authentication, such as `openai-codex`, show no key field unless the profile explicitly names a credential reference.
 
-A saved credential uses the placeholder **Leave blank to use saved credentials**, with no status text below the input. Environment fallback uses **Leave blank to use env as auth** and one detection hint while the input is empty. A nonempty input shows no authentication status text. Address configuration variables appear under **Base URL** and do not count as credentials.
+A saved key appears as read-only text: its masked preview, followed by the **Replace API key** and **Clear API key** icon buttons. The preview retains the identifier before the first hyphen or underscore, then five leading and four trailing key characters, only when at least eight middle characters stay hidden; otherwise the entire key and identifier become dots. Counts use Unicode code points. The saved key itself cannot be revealed, copied, or partially edited. To replace it, select **Replace API key**, type or paste the whole new key, then select **Apply**. When focus leaves the field, or you press Enter, a draft that passes validation returns to read-only text shown entirely as dots; select **Replace API key** again to keep editing it. A draft with a format error stays in the input with its error. An emptied draft keeps the saved key.
 
-A nonempty key input has an eye button. Select **Show secret** to check what you typed, and **Hide secret** to mask it again. Changing the input masks it again. Stored credentials remain write-only.
+To remove the stored key, select **Clear API key**, then **Apply**. **Cancel** preserves the saved key before saving. A refused deletion leaves settings unchanged. If the key is removed but settings fail, the warning reports that deletion cannot be undone; retry **Apply** to finish settings, or **Close** to leave the partial result. Clearing a shared credential affects every feature using the same reference. Clearing a key stored under a new reference keeps that reference. The old environment variable does not take over. Supply the variable named by the current `apiKeyEnv` or enter a new key.
+
+Environment fallback uses **Leave blank to use env as auth** and one detection hint while the input is empty. After **Clear API key**, the empty input shows only the **Leave blank to use env as auth** placeholder until **Apply**. No hint appears below it, because the saved key still hides the environment status. Other nonempty inputs show no authentication status text. Address configuration variables appear under **Base URL** and do not count as credentials.
+
+An editable, nonempty key draft has an eye button. Select **Show secret** to check what you typed, and **Hide secret** to mask it again. Changing the input or returning to read-only text masks it again. Native password fields do not offer cut; select the draft and press Backspace to erase it, or reveal it before cutting. Stored credentials remain write-only.
 
 ## Add a custom model API
 
-Switch the card to **Custom model API** for a relay, a company gateway, a self-hosted server, or any provider absent from the installed catalog. Supply a lowercase Provider ID, base URL, API protocol, credential, and at least one model. The **API protocol** must be the one your gateway speaks, and the picker offers three: OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages, stored in the active profile's `cordis.patch.yml` as `openai-completions`, `openai-responses`, and `anthropic-messages`. A provider speaks one protocol, so a gateway that serves two needs two providers.
+Switch the card to **Custom model API** for a relay, a company gateway, a self-hosted server, or any provider absent from the installed catalog. Supply a lowercase Provider ID, base URL, API protocol, credential, and at least one model. The **API protocol** must be the one your gateway speaks, and the picker offers four: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and Gemini API, stored in the active profile's `cordis.patch.yml` as `openai-completions`, `openai-responses`, `anthropic-messages`, and `google-generative-ai`. A Gemini API base URL includes the API version, such as `https://gateway.example/v1beta`. A provider speaks one protocol, so a gateway that serves two needs two providers.
 
 ![The custom model API form: Provider ID, display name, base URL, API protocol, and API key](providers-custom-form.png)
 
-The Provider ID is permanent because requests, saved sessions, model defaults, and credential references use it. To rename a provider, add a new provider and delete the old one. The display name, base URL, protocol, credential, and models remain editable.
+The Provider ID is permanent because requests, saved sessions, model defaults, and credential references use it. To rename a provider, add a new provider and delete the old one. The display name, base URL, protocol, credential, and models remain editable. When you first supply a key for a custom provider without a named reference, the page creates a separate reference if another provider uses or reserves the usual name.
 
 ### Discover models
 
-Under **Model catalog**, choose **Fetch available models** to ask the endpoint which models it serves. The request uses the base URL, protocol, and key currently in the form, or a saved provider's stored key, and the reply opens a searchable picker: search, tick the models you want, and choose **Add selected**. Nothing is stored until you save or create the provider.
+Under **Models**, choose **Fetch available models**. For a custom provider, discovery uses the base URL and protocol in the form. A key you enter takes priority. Discovery reuses saved credentials and custom headers only for the same provider and saved base URL, including its path. Trailing slashes do not matter. If you change the host or path, enter a key for the new endpoint if it requires authentication. Discovery refuses redirects.
 
-Discovery reads the listing formats that common gateways publish. Not every endpoint uses one of them. If discovery fails or lists nothing, add the model IDs by hand. Models added by hand work the same way. For a built-in provider, **Fetch available models** always answers from the installed catalog, even when the provider's **Base URL** points at a gateway. To see what a gateway really serves, fetch through a custom provider.
+In the searchable picker, select the models to add, clear the ones to remove, then choose **Update list**. Existing models start selected. Configured models absent from the reply stay in the list. Save or create the provider to keep your changes.
+
+If discovery fails or lists nothing, add model IDs by hand. For a built-in pi-ai provider, discovery reads the installed catalog, even when you change its base URL. To query a gateway directly, use a custom provider.
 
 ## Select a model
 
 Configured providers appear in the model picker. Selecting a model also makes it the default for new sessions. A session that has already sent a request retains the model recorded in its own log.
+
+To change a provider’s model order, edit it in **Settings → Models** and drag a folded model row; fold an unfolded model before dragging it. Reordering needs a mouse. **Apply** keeps the order; **Cancel** discards it. The model picker follows the saved order within that provider.
 
 If a saved default names a provider that was deleted, the composer displays **Select model** and blocks input until another model is selected.
 
@@ -49,14 +67,14 @@ If a saved default names a provider that was deleted, the composer displays **Se
 The generated [plugin configuration catalog](../../config-catalog.md) lists every supported field and default for every plugin; [`dsh-llm-pi-ai`](../../config-catalog.md#deepseek-aidsh-llm-pi-ai) is the provider section this page configures. The [`dsh-llm-pi-ai`](../../../packages/llm/llm-pi-ai/README.md) and [`dsh-llm-deepseek`](../../../packages/llm/llm-deepseek/README.md) references own direct `cordis.patch.yml` configuration, catalog resolution, reasoning controls, credentials, and adapter errors.
 
 ::: tip Additional settings
-On the Models page you can edit the provider's API key, display name, base URL, and API protocol. For each model, you can edit its id, display name, context window, max output tokens, and input types. On a custom model API provider, you can also set each model's reasoning levels. Configure the reasoning levels of a built-in provider's models, request-compatibility switches, headers, timeouts, and retry policy in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, the same document the page writes. Edit the file directly. If the browser runs on the same machine as the server, you can also open it with **Open configuration file** in the Settings header. The adapters read the file again on the next request, so nothing needs a restart. The subsections below cover the fields most gateways need.
+On the Models page you can edit the provider's API key, display name, base URL, and API protocol. For each model, you can edit its id, display name, context window, max output tokens, and input types, plus the reasoning levels of a model on a built-in or custom model API provider. **Retry policy**, under **Advanced settings**, chooses whether transient errors or all errors retry, and for transient errors the retry limit and the error codes that count. Configure request-compatibility switches, headers, timeouts, and retry backoff in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, the same document the page writes. Edit the file directly. If the browser runs on the same machine as the server, you can also open it with **Open configuration file** in the Settings header. The adapters read the file again on the next request, so nothing needs a restart. The subsections below cover the fields most gateways need.
 
 For the standard Web UI launch with `dsh web`, `<profile>` is `web`, so the path is `$DSH_HOME/profiles/web/cordis.patch.yml`. If you launch a custom profile, use the name selected at startup instead.
 :::
 
 ### Image input
 
-In **Settings → Models**, edit the provider, open **Customized settings**, and expand the model's **Model options**. **Input types** occupies its own row below the capacity fields. Select **Image** for a model that accepts images, and save. **Text** starts selected for a new custom model with no inherited image capability. At least one type must remain selected; select Image before clearing Text for an image-only model.
+In **Settings → Models**, edit the provider and expand the model's **Model options**. **Input types** occupies its own row below the capacity fields. Select **Image** for a model that accepts images, and save. **Text** starts selected for a new custom model with no inherited image capability. At least one type must remain selected; select Image before clearing Text for an image-only model.
 
 The checkboxes save `input` for pi-ai models and `inputModalities` for the direct DeepSeek adapter. You can also edit the model in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`; for example, this custom pi-ai provider declares one text-only model and one vision model:
 
@@ -78,7 +96,7 @@ These examples show config fields inside a profile patch. A Cordis config overri
 
 Pi-ai's `input` accepts `text` and `image` and applies to that model alone. An explicit nonempty selection takes priority. An omitted or empty `input` inherits the installed catalog's input types, then the route's `defaultInput`, which defaults to `[text]`. The checkboxes display these inherited values without saving an override when you merely open the row.
 
-DeepSeek treats an omitted `inputModalities` as text-only and rejects an empty list. Clearing Image also removes that model's `imagePixelBudget` and `imageMaxBytes`, because DeepSeek rejects image limits on a text-only model. Set those limits again if you later enable images and need custom limits.
+DeepSeek treats an omitted `inputModalities` as text-only and rejects an empty list. Clearing Image also removes that model's `imagePixelBudget` and `imageTargetBytes`, because DeepSeek rejects image limits on a text-only model. Set those limits again if you later enable images and need custom limits.
 
 To restore inheritance after editing the checkboxes, remove the model's `input` or `inputModalities` field from `cordis.patch.yml`. **Restore defaults** removes the entire model-catalog override, including other model edits, so use it only when you want to restore the whole catalog.
 
@@ -106,7 +124,7 @@ If every model you entered by hand takes images, set the fallback once on the ro
     providers:
       anthropic:
         modelOverrides:
-          claude-sonnet-4-5:
+          claude-sonnet-4-6:
             input: [text]
 ```
 
@@ -118,7 +136,7 @@ Both fields state a claim about your endpoint rather than checking it. A model t
 
 The model picker offers an **Effort** menu for a model that declares reasoning levels. A built-in provider's models inherit their levels from the installed catalog, and DeepSeek's models keep the adapter's levels. A manually added model declares no levels until configured, so the Effort menu is hidden and the endpoint's default reasoning behavior applies.
 
-On a custom model API provider, declare the levels in **Settings → Models**: edit the provider, open **Customized settings**, expand the model's **Model options**, and turn on **Reasoning levels**. The rows start with off, low, medium, and high. Each row pairs a level with the **API value** sent for it, which defaults to the level name; change it only where the model provider's API documentation spells the level differently. Add or delete rows to match what the endpoint supports, keep at least one level besides off, and save. Turning the switch off removes the declaration.
+On a built-in or custom model API provider, declare the levels in **Settings → Models**: edit the provider, expand the model's **Model options**, and turn on **Reasoning levels**. The rows start with low, medium, and high; add an off row only for a model that can turn reasoning off. Each row pairs a level with the **API value** sent for it, which defaults to the level name; change it only where the model provider's API documentation spells the level differently. Add or delete rows to match what the endpoint supports, keep at least one level besides off, and save. A custom provider on the Gemini API protocol accepts only minimal, low, medium, high, and xhigh, each sent under its own name, and no off. Levels declared for a built-in provider's model replace the ones it inherits. Turning the switch off removes the declaration, and a built-in provider's model then inherits its levels again.
 
 The page writes `reasoningEfforts` in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, where you can also declare the levels directly:
 
@@ -139,9 +157,9 @@ The page writes `reasoningEfforts` in `$DSH_HOME/profiles/<profile>/cordis.patch
               max: max
 ```
 
-Each key is a level that the menu offers. Its value is the spelling that DSH sends as `reasoning_effort`. For a gateway that names its levels differently, `max: xhigh` sends `xhigh` when you pick `max`. Only `off` may stay empty. An empty `off` sends no `reasoning_effort`. Most endpoints do not reason when a request has no `reasoning_effort`. The route's `reasoning` is the level used while a session has picked none. Choosing a level in the picker saves it, with the model, as the default for new sessions.
+Each key is a level that the menu offers. Its value is the spelling that DSH sends as `reasoning_effort`. For a gateway that names its levels differently, `max: xhigh` sends `xhigh` when you pick `max`. Declare `off` only for a model that can turn reasoning off. It is the one level whose value may stay empty. The route's `reasoning` is the level used while a session has picked none. Without it, a model that declares `off` starts at off, and any other model has no starting level. Choosing a level in the picker saves it, with the model, as the default for new sessions.
 
-An empty `off` sends nothing, so it stops only a model that reasons on request. An `off` with a value sends that value as `reasoning_effort`. A model that reasons unless told not to needs `compat.thinkingFormat: deepseek`. DeepSeek V4 behind an OpenAI-compatible gateway reasons unless told not to, so it needs `compat.thinkingFormat: deepseek` too. With `compat.thinkingFormat: deepseek`, `off` sends `thinking: {type: disabled}`, and every other level sends `thinking: {type: enabled}` beside the effort:
+What an empty `off` sends depends on the route's API protocol. `openai-responses` sends `reasoning.effort: "none"`. `anthropic-messages` sends `thinking: {type: disabled}`. `openai-completions` sends nothing, which stops only a model that reasons on request. On the two OpenAI protocols, an `off` with a value sends that value instead. A model that rejects the instruction fails every request that selects off or names no effort, so remove `off` from it. Without `off`, a request that names no effort carries no reasoning parameter on `openai-responses`, `anthropic-messages`, and `openai-completions`, which leaves the level to the endpoint. The exceptions are the `zai`, `qwen`, and `qwen-chat-template` values of `compat.thinkingFormat` and the Gemini protocol, which send their own off or lowest-level field whether or not `off` is declared. On `openai-completions`, a model that reasons unless told not to needs `compat.thinkingFormat: deepseek`. DeepSeek V4 behind an OpenAI-compatible gateway reasons unless told not to, so it needs `compat.thinkingFormat: deepseek` too. With `compat.thinkingFormat: deepseek`, `off` sends `thinking: {type: disabled}`, and every other level sends `thinking: {type: enabled}` beside the effort:
 
 ```yaml
         models:
@@ -154,7 +172,7 @@ An empty `off` sends nothing, so it stops only a model that reasons on request. 
               max: max
 ```
 
-A built-in provider's model whose gateway does not reason loses its levels with `reasoningEfforts: false` under `modelOverrides`; selecting an effort for it is then refused as `UNSUPPORTED_REASONING_EFFORT`. DeepSeek's own route needs none of this: its models already offer `off`, `low`, `high`, and `max`, and `llm-deepseek.reasoningEffort` sets the default the picker starts from:
+A built-in provider's model whose gateway does not reason loses its levels with `reasoningEfforts: false` under `modelOverrides`; selecting an effort for it is then refused as `UNSUPPORTED_REASONING_EFFORT`. DeepSeek's own route needs none of this: its models already offer `low`, `high`, and `max` in the picker, and `llm-deepseek.reasoningEffort` sets the default the picker starts from; `off` appears in the picker only as that default:
 
 ```yaml
 - id: llm-deepseek
@@ -166,7 +184,7 @@ A built-in provider's model whose gateway does not reason loses its levels with 
 
 A gateway can refuse every request even when its address and key are right. pi-ai decides the shape of each request from the endpoint URL: which role carries the system prompt, which field limits output tokens, and how the reasoning level is sent. It treats an unknown URL as OpenAI itself. Most OpenAI-compatible gateways refuse at least one thing that OpenAI accepts.
 
-Two differences cause most refusals. For a model that declares reasoning, pi-ai sends the system prompt as `role: "developer"`, and many gateways reject that role. pi-ai also sends the output limit as `max_completion_tokens`, and a server that knows only `max_tokens` refuses it. The form has no field for either setting. Correct them on the route in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
+Two differences cause most refusals. On `openai-completions`, pi-ai sends the output limit as `max_completion_tokens`, and a server that knows only `max_tokens` refuses it. On the Responses protocols, for a model that declares reasoning, pi-ai sends the system prompt as `role: "developer"`, and many gateways reject that role. `openai-completions` sends `role: "developer"` only to `api.openai.com` and sends `system` to every other address. The form has no field for either setting. Correct them on the route in `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
 
 ```yaml
 - id: llm-pi-ai
@@ -177,7 +195,6 @@ Two differences cause most refusals. For a model that declares reasoning, pi-ai 
         api: openai-completions
         baseURL: https://gateway.example/v1
         compat:
-          supportsDeveloperRole: false
           maxTokensField: max_tokens
         models:
           - id: my-model
@@ -199,16 +216,41 @@ Each switch belongs to the protocols that declare it, so a switch valid on one `
 
 Every switch, its accepted values, and the protocols that take it are listed under `PiAiCompatProfile` in the [generated `dsh-llm-pi-ai` configuration reference](../../config-catalog.md#deepseek-aidsh-llm-pi-ai) — which is derived from the source, so it cannot fall behind what the adapter accepts.
 
+### Providers supplied by a deployment
+
+A deployment can supply providers to every profile on a machine by writing provider rows into the home patch, `$DSH_HOME/cordis.patch.yml`. Each row holds one provider: its ID in `provider`, and beside it the same fields a provider takes in the profile's own file.
+
+```yaml
+- insert:
+    - id: llm-pi-ai-team-gateway
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: team-gateway
+        displayName: Team Gateway
+        apiKeyEnv: TEAM_GATEWAY_API_KEY
+        api: openai-completions
+        baseURL: https://gateway.example/v1
+        models:
+          - id: team-model
+```
+
+The Models page lists such a provider beside your own and opens it with the settings the deployment gave it. It cannot be deleted there. You can enter your own API key for it; a change to any other field is refused when you save, because the deployment's file holds that provider. Your own providers stay in your profile's file and are not affected when the deployment replaces its file. A provider ID selects one configuration, so when both files use the same ID the deployment's row is in effect, your provider of that ID is not shown, and it serves again once the deployment removes its row. A deployment that offers a vendor you may also configure yourself gives its row an ID of its own and a display name. Built-in provider IDs use the installed catalog. The `deepseek` route also requires `baseURL`. Custom IDs require `api`, `baseURL`, and `models`, as in the example.
+
 ## Troubleshooting
 
+- **`INVALID_CONFIG` with no endpoint configured** — Set **Base URL** on the DeepSeek API card or launch `dsh` with `DEEPSEEK_BASE_URL`. An API key may make the offline catalog visible even when the route cannot send requests.
 - **`MISSING_CREDENTIAL`** — Store the provider key through the Models page or supply the referenced environment variable.
 - **`UNKNOWN_MODEL`** — Select a configured model or add the missing model to the custom provider.
-- **Fetching available models returns 401** — Check the key. Model discovery calls the OpenAI-compatible `GET /models` endpoint; enter models manually for endpoints that do not provide it.
+- **A built-in provider cannot serve a model you added by hand** — The installed catalog does not list the model, and that provider's models use more than one API protocol, so dsh cannot tell which protocol the new model speaks. Add the model through **Custom model API** instead, with the provider's base URL and the protocol that model's endpoint speaks.
+- **Fetching available models returns 401** — Check the key. Model discovery asks the listing endpoint of the provider's API protocol: `GET {baseURL}/models` with a bearer key for the two OpenAI protocols, `GET /v1/models` with `x-api-key` for Anthropic Messages, and `GET {baseURL}/models` with `x-goog-api-key` for the Gemini API. Enter models manually for endpoints that provide none.
 - **Fetching available models reports neither a `data` array nor a `models` object** — The endpoint's listing is in a format discovery does not read. Enter the models by hand.
-- **The gateway refuses every request although the key and URL are right** — Its request shape differs from OpenAI's. Start with `compat.supportsDeveloperRole: false` and `compat.maxTokensField: max_tokens` on the route.
-- **Only reasoning models fail** — pi-ai sends their system prompt as the `developer` role, which the gateway rejects. Set `compat.supportsDeveloperRole: false`.
-- **The Effort menu does not appear for a model you entered by hand** — It declares no levels. On a custom model API provider, turn on **Reasoning levels** in the model's **Model options**; elsewhere, add `reasoningEfforts` to the model in `cordis.patch.yml`.
-- **`off` does not disable reasoning on a DeepSeek model** — An empty `off` omits reasoning fields, leaving reasoning active on endpoints that enable it by default. Set `compat.thinkingFormat: deepseek` on the model or route.
+- **The gateway refuses every request although the key and URL are right** — Its request shape differs from OpenAI's. Start with `compat.maxTokensField: max_tokens` on an `openai-completions` route and `compat.supportsDeveloperRole: false` on a Responses route.
+- **Only reasoning models fail** — On a Responses route pi-ai sends their system prompt as the `developer` role, which the gateway rejects; set `compat.supportsDeveloperRole: false`. An `openai-completions` route outside `api.openai.com` sends `system`; set `compat.supportsDeveloperRole: true` for a gateway that requires `developer`.
+- **The Effort menu does not appear for a model you entered by hand** — It declares no levels. Turn on **Reasoning levels** in the model's **Model options**, or add `reasoningEfforts` to the model in `cordis.patch.yml`.
+- **A request fails because the model rejects `none` or disabled thinking** — The model declares `off` but cannot turn reasoning off. Delete its Off row in **Model options**, or remove `off` from its `reasoningEfforts`. Then choose another reasoning level for the model in the model picker: an Off chosen earlier stays saved, and requests fail with `UNSUPPORTED_REASONING_EFFORT` until it is replaced.
+- **`off` does not disable reasoning on a DeepSeek model** — On `openai-completions`, an empty `off` omits reasoning fields, leaving reasoning active on endpoints that enable it by default. Set `compat.thinkingFormat: deepseek` on the model or route.
+- **A Claude model behind a gateway rejects a request with an invalid thinking `signature` after a skill or plugin adds tools** — The route sent the changed tool list in `tools`, and the endpoint refuses the thinking block created under the earlier list. When the gateway forwards Anthropic's `tool_addition` blocks and the `inline-tools-2026-09-15` beta, set `compat.supportsMidConvoSystemMessages: true` and `compat.supportsMidConvoToolChanges: true` on the route or the model. The tool list then stays the same, and each change is sent in a later message.
+- **A gateway behind a built-in Anthropic provider rejects `tool_addition` or `tool_removal` after tools change** — The installed catalog declares that the model accepts tool changes in history, and the gateway does not forward them. Set `compat.supportsMidConvoToolChanges: false` on the route; it then sends the current tool list on every request.
 - **A compat switch is refused as having no value** — A key written with nothing after the colon. Give it a value, or remove the key to keep the installed catalog's.
 - **An image is refused before sending** — The model declares no image modality. Give a custom provider's model `input: [text, image]`; on DeepSeek's own route, select an image-capable entry from the configured catalog (`deepseek-flash` by default) and confirm that your gateway serves that model with image input.
 - **The provider rejects a request carrying an image** — The model declares images its endpoint does not actually serve. Remove `image` from the list that granted it: the model's `input` or the route's `defaultInput`. Then start a new session. The attached image stays in the session log, so the same request repeats until the session moves off it.

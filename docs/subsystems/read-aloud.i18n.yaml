@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for read-aloud.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/read-aloud.md
+/read-aloud:
+  en: 5817f160114f1d69
+  zh: c6183da6adc16ffa
+/read-aloud/synthesis-providers:
+  en: 354ca1ba0da6da1f
+  zh: e70c8c3b78218577
+/read-aloud/pacing:
+  en: ce77c9ccf2f9e343
+  zh: a041753083349c2d
+/read-aloud/voices:
+  en: c34bca06e8f915b7
+  zh: df81401bb39cc62f
+/read-aloud/browser-and-host-ownership:
+  en: e5f65580dba6014c
+  zh: 8f1e6d610af577b7
+/read-aloud/failures:
+  en: ff5a5a66554f60ab
+  zh: 11cbb1097025952f

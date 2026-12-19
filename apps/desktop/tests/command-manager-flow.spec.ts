@@ -143,7 +143,7 @@ it.skipIf(process.platform !== 'darwin')('returns without an error dialog when a
   expect(await f.calls()).toEqual([{ operation: 'inspect' }, { operation: 'install', expected: 'a'.repeat(64) }])
 })
 
-it('coalesces repeated menu clicks and keeps update preparation waiting for the active decision', async () => {
+it('coalesces menu clicks while inspecting the command and waiting for the user’s choice', async () => {
   const f = await fixture()
   const shown = Promise.withResolvers<undefined>()
   const choice = Promise.withResolvers<MessageBoxReturnValue>()
@@ -151,12 +151,8 @@ it('coalesces repeated menu clicks and keeps update preparation waiting for the 
   const first = f.manager.show()
   expect(f.manager.show()).toBe(first)
   await shown.promise
-  let idle = false
-  const waiting = f.manager.idle().then(() => { idle = true })
-  await Promise.resolve()
-  expect(idle).toBe(false)
+  expect(f.manager.show()).toBe(first)
   choice.resolve({ response: 1, checkboxChecked: false })
-  await Promise.all([first, waiting])
-  expect(idle).toBe(true)
+  await first
   expect(await f.calls()).toEqual([{ operation: 'inspect' }])
 })

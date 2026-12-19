@@ -5,7 +5,7 @@ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 
 /** Default deadline of one model-listing request and of a first-use wait. */
 export const DEFAULT_MODELS_TIMEOUT_MS = 5_000
-/** Default listing age after which the next access refreshes it in the background. */
+/** Default listing age after which the next access refreshes the cache. */
 export const DEFAULT_MODELS_MAX_AGE_MS = 600_000
 
 /** Listing fields of a route Config. */
@@ -13,8 +13,8 @@ export interface ModelListingConfig {
   /** Deadline of one listing request, which also bounds a first-use wait (default five seconds). */
   modelsTimeoutMs: Volatile<number>
   /**
-   * Listing age after which the next access refreshes it in the background;
-   * a failed load retries after the same age (default ten minutes).
+   * Cache a listing or a failed attempt for this many milliseconds (default ten minutes).
+   * The next access refreshes a stale listing. Zero refreshes on every access.
    */
   modelsMaxAgeMs: Volatile<number>
 }

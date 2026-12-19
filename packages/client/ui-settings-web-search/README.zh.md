@@ -1,5 +1,5 @@
 ---
-description: "dsh Web 客户端插件页上的网页搜索设置页：基于 `web` 命名空间的搜索与抓取提供方列表。"
+description: "在插件页中分别选择已注册的网页搜索与网页获取提供方。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在侧栏打开**插件**，在官方分组里选择**网页搜索**，即可从 Host 已注册的提供方中选择搜索提供方和抓取提供方。页面暂存所选内容、只在保存时写入。页面只在 Host 服务 `web` 命名空间期间存在。
+打开**插件 → 网页搜索与获取**，分别选择处理搜索和网页获取的已注册提供方。
 
 ## 目录
 
@@ -25,7 +25,13 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-官方分组里的**网页搜索**卡片打开这一页。**搜索提供方**和**抓取提供方**列出 Host 已注册的提供方，例如 `http`（本地抓取）。已注册但当前无法运行的提供方（通常缺少密钥）标记为**当前无法运行，例如缺少密钥**；本页不管理该密钥。Host 未加载但已配置的提供方仍留在列表中，标记为**未加载**，因此保存不会在看不见的情况下替换它。部署未指定提供方时（随附的 base 对搜索即如此），列表提供**自动：唯一可运行的提供方**；选择它即清除覆盖。选择部署自己指定的提供方同样清除覆盖。点击**保存**之前不会写入任何内容；离开页面即丢弃草稿。
+每个菜单按注册顺序列出 Host 为该能力注册的提供方。提供方可以提供标题和本地化说明。默认组合使用**本机直接获取**来读取网页，并让搜索保持自动选择。
+
+部署未指定提供方时，菜单提供**自动选择**。只有一个提供方可用时，Host 可自动选用它。若有多个可用提供方，请明确选择其中一个。没有注册提供方时，页面会说明该能力不可用的原因。
+
+已保存的提供方被移除后，仍会显示并标记为**未加载**。更改菜单选择后，点击**保存**才会写入设置。恢复到部署选择会清除覆盖值。
+
+连接设置和凭据由各提供方插件管理。打开本页只会读取注册表和设置。
 
 -----
 
@@ -35,7 +41,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-宿主半侧是一个空的 `apply`，只为让本包占一条 Loader 行，客户端模块系统据此送出浏览器半侧。浏览器半侧通过 `ctx.configForms.get` 绑定 `web` 命名空间，在 `WebSearchCardController` 里维护一个 `ui-primitives` 共享的 `SettingsFormModel`。两个提供方列表在 `web` 中暂存 `searchProvider` 和 `fetchProvider`。可选项是 `remote.web.providers()` 报告的提供方，外加 Host 未注册但已配置的提供方（带标记），因此保存不会在看不见的情况下替换它。页面挂载时、打开时以及 `web` 设置节变化时都会重读列表；晚于后一次读取才返回的读取结果会被丢弃。目标值等于组合值时改为暂存重置。页面通过 `ctx.configForms.whileServed` 把 `WebSearchCard` 注册进插件页的 `plugins.item` slot。
+Host 提供 `web` 时，浏览器将 `WebSearchCard` 注册到 `plugins.item`。一个带修订号检查的设置表单暂存 `searchProvider` 和 `fetchProvider`。控制器在启动时读取 `ctx.remote.web.listProviders()`，并在 `web/providers-changed` 和 `connection/reset` 时刷新。只有最新的响应可以替换选项。刷新失败会保留原列表并提供**重试**。
 
 </details>
 
@@ -47,7 +53,8 @@ kind: "package-reference"
 - [ui-plugin-manager](../ui-plugin-manager/README.zh.md)——插件页以及本页注册进去的 `plugins.item` slot。
 - [ui-settings](../ui-settings/README.zh.md)——本页依赖的设置 scope 与"命名空间被服务期间"的监视。
 - [ui-primitives](../ui-primitives/README.zh.md)——本页渲染的设置表单模型与字段。
-- [web](../../web/web/README.zh.md)——列表写入的提供方选择、列出已注册提供方的 `web` Remote 命名空间，以及决定页面是否出现的命名空间。
+
+- [web](../../web/web/README.zh.md)——下拉框使用的提供方选择与提供方列表。
 
 -----
 
@@ -64,7 +71,9 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **提供方密钥在别处设置**——本页只选择提供方；提供方自己的密钥来自启动环境。
+- Host 还可以通过 `DSH_WEB_SEARCH_PROVIDER` 或 `DSH_WEB_FETCH_PROVIDER` 选择提供方。菜单显示已保存的配置，可能与环境变量的覆盖值不同。
+
+- 注册只表示提供方已加载。能否处理请求以及凭据是否可用由提供方检查。
 
 <a id="dev-note"></a>
 ### 开发备注

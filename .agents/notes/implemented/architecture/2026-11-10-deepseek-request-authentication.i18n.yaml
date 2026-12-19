@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-10-deepseek-request-authentication.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-10-deepseek-request-authentication.md
+/agent-note-api-key-authorization-for-deepseek-compatible-endpoints:
+  en: 8746f3c81efa3b71
+  zh: 7c4eccffe0ca5f1b
+/agent-note-api-key-authorization-for-deepseek-compatible-endpoints/problem:
+  en: 2bea8231a518cb06
+  zh: 098a62e91e47eafb
+/agent-note-api-key-authorization-for-deepseek-compatible-endpoints/decision:
+  en: 591c9eab4c99e220
+  zh: cfc432f271128d0c
+/agent-note-api-key-authorization-for-deepseek-compatible-endpoints/alternatives-considered:
+  en: fd7f25311a1522d5
+  zh: 722f161ebcd1ef9f
+/agent-note-api-key-authorization-for-deepseek-compatible-endpoints/consequences:
+  en: 36faa77b7a53e615
+  zh: 6dc0a4447db75435

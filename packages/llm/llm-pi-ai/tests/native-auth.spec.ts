@@ -5,16 +5,19 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import type { Provider } from '@earendil-works/pi-ai'
-import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
-import { generateProviderData, resolverEnv } from '../scripts/gen-provider-data.ts'
+import { generateProviderData, recordedProviders, resolverEnv } from '../scripts/gen-provider-data.ts'
 import { catalogProvider } from '../src/catalog.ts'
 import { PROVIDER_DATA } from '../src/provider-data.generated.ts'
 import { providerDefaultsOf } from '../src/provider-data.ts'
 
 describe('provider metadata', () => {
+  it('keeps the DeepSeek key reference without advertising a built-in endpoint', () => {
+    expect(PROVIDER_DATA.deepseek).toEqual({ env: ['DEEPSEEK_API_KEY'] })
+  })
+
   it('matches every installed public resolver and catalog, including non-chat providers', async () => {
     expect(await generateProviderData()).toEqual(PROVIDER_DATA)
-    expect(Object.keys(PROVIDER_DATA)).toEqual(builtinProviders().map(provider => provider.id))
+    expect(Object.keys(PROVIDER_DATA)).toEqual(recordedProviders().map(provider => provider.id))
   })
 
   it('checks the staged snapshot even when the working file is fresh, without changing either', () => {
@@ -68,11 +71,6 @@ describe('provider metadata', () => {
     expect(PROVIDER_DATA['cloudflare-ai-gateway'].baseURLEnv).toEqual(['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_GATEWAY_ID'])
     expect(PROVIDER_DATA['amazon-bedrock'].defaultBaseURL).toBeUndefined()
     expect(PROVIDER_DATA.opencode.defaultBaseURL).toBeUndefined()
-  })
-
-  it('advertises no built-in endpoint for the deepseek catalog route', () => {
-    expect(PROVIDER_DATA.deepseek.defaultBaseURL).toBeUndefined()
-    expect(PROVIDER_DATA.deepseek.env).toEqual(['DEEPSEEK_API_KEY'])
   })
 
   it('does not execute authentication when returning metadata at runtime', () => {

@@ -1,17 +1,10 @@
-/* The name on light themes: the art's dark card, "Deep" white (the wordmark's currentColor) and "sleek" cyan. */
+/* Keep the cyan wordmark legible on light surfaces. */
 .name {
   display: inline-flex;
   align-items: center;
   height: 24px;
   padding: 0 7px;
-  border-radius: 6px;
-  background: #0d1117;
-  color: #fcfcfd;
-}
-
-/* Dark themes already give the art's ground: no card, and "Deep" takes the text colour. */
-:global(body[data-ds-dark-theme]) .name {
-  padding: 0;
-  background: none;
-  color: inherit;
+  border-radius: var(--dsw-radius-sm);
+  background: light-dark(var(--dsw-alias-brand-primary), transparent);
+  color: light-dark(var(--dsw-alias-label-on-color), var(--dsw-alias-label-primary));
 }

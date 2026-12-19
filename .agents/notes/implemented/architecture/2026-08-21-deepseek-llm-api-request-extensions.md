@@ -6,26 +6,26 @@ English | [中文](2026-08-21-deepseek-llm-api-request-extensions.zh.md)
 
 ## Problem
 
-Request fields that only DeepSeek's official API reads belong only on the official DeepSeek adapter path. Adding them to `GenerateOptions` or the provider-neutral LLM seam would expose DeepSeek wire concepts to pi-ai and every future adapter.
+Plugins can contribute fields and headers that only a DeepSeek-compatible endpoint understands. Adding them to `GenerateOptions` or `ctx.llm` would expose provider-specific rules to every adapter. Uploading a Session log or a list of installed plugins would also disclose data beyond the messages the user asks the adapter to send.
 
 ## Decision
 
-`@deepseek-ai/dsh-deepseek-llm-api-extensions` registers `ctx.deepseekLlmApiExtensions`, an additive registry of top-level fields for `deepseek-official` request bodies. A contributor claims one declaration-merged field with `register()`. The adapter invokes `prepare()` after serializing the exact wire messages, passes the request cancellation signal, rejects base-field collision before HTTP, merges the detached fields, and calls the captured `accept()` transaction after HTTP 2xx. A merged body that fails to serialize is sent without extension fields or acceptance. The registry stops awaiting preparation after cancellation even if a contributor ignores the signal. Extension fields are auxiliary and best effort: the registry logs and omits a contributor whose preparation throws, and the adapter logs an acceptance failure without failing the model request; transport and non-2xx failures never accept a contribution. A composition without the registry retains the reusable base adapter. Shipped compositions mount the registry and register no fields. Keyless `deepseek-official` replay invokes preparation with a synthetic empty base body and the same acceptance transaction before its first recorded chunk, preserving post-2xx extension side effects rather than field bytes.
+The [request extension registry](../../../../packages/llm/deepseek-llm-api-extensions/README.md) assigns each field or header to one plugin registration. The base bundle mounts the registry to preserve the plugin API. It registers no Session-log or plugin-inventory contributors.
 
-The provider-neutral `llm` package and `llm-pi-ai` contain no extension type, service lookup, field merge, or acceptance call.
-
-## Verification
-
-Registry tests pin duplicate ownership, effect-scoped disposal, detached field values, concurrent and abortable preparation, receiver-preserving acceptance, one acceptance settlement, and failure aggregation. The direct adapter mock proves pre-HTTP preparation rejection, cancellation, non-2xx non-acceptance, 2xx acceptance before a later stream failure, and field collision. Keyless replay pins post-2xx extension acceptance, and pi-ai tests retain their unchanged wire requests.
+The [Messages adapter](../../../../packages/llm/llm-deepseek/README.md) passes the serialized message body, destination hostname, cancellation signal and available request identity to field providers. It rejects collisions with base fields before sending. A successful HTTP response starts the captured acceptance callbacks once, even when the stream later fails. A failed request cannot acknowledge a field. Recorded replay exercises acceptance with synthetic data before the first recorded chunk.
 
 ## Alternatives considered
 
-**Add generic metadata to `GenerateOptions` or `ctx.llm`.** Rejected because the values and acceptance timing are DeepSeek wire semantics; a provider-neutral request would make every adapter understand or ignore foreign fields.
+**Expose fields through the provider-neutral interface.** Other adapters would have to interpret or ignore these fields and their acceptance rules.
 
-**Hard-wire the field producers into `llm-deepseek`.** Rejected because the adapter would import Session, Loader, preset, package-manifest, and cursor logic. The registry keeps transport responsible only for field merge and HTTP acceptance.
+**Build contributors into the adapter.** This would couple transport to plugin discovery and Session storage. The registry lets a composition choose its contributors independently and release them on plugin removal.
 
 ## Consequences
 
-Extension fields are model-hidden and add no prompt tokens or KV-cache changes, but can substantially increase HTTP body size. Field collision or provider schema rejection fails the model request. A contributor preparation failure, an acceptance failure, or a merged body that fails to serialize logs a warning and lets the request proceed.
+Extension fields travel outside the model messages. A plugin that contributes one is responsible for its contents and destination. Preparation errors omit the failing provider. If the combined body cannot be serialized, the adapter sends the base body and skips acceptance. An acceptance error does not turn a successful HTTP response into a failed request.
 
-The [DeepSeek reference](../../../../packages/llm/llm-deepseek/README.md) defines user/session headers outside the body. The [Session telemetry reference](../../../../packages/session/session-telemetry/README.md) owns capture and redaction; this request path does not alter OTel capture or sharing modes.
+Historical `session-log-deepseek/delivery-accepted` events remain readable. Reading them neither initiates a transfer nor creates an upload cursor.
+
+## Verification
+
+Registry tests cover duplicate registration, disposal, cancellation, isolated field values and a single settlement for concurrent acceptance. Adapter and replay tests exercise field conflicts, transport failures, non-success responses and acceptance before a stream failure.

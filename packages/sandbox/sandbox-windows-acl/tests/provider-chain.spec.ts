@@ -91,8 +91,12 @@ describe('windows-acl win32 chain (LocalSandboxProvider)', () => {
 
   it('rejects readDeniedPaths entries that equal or contain the home folder, the Harness home, the temp folder, or the workspace', async () => {
     const internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
+    // The parent of /tmp also contains the home folder. Give the temp folder its own parent.
+    const tempParent = resolve(tmpdir(), 'dsh-provider-chain-temp')
+    const temp = join(tempParent, 'tmp')
+    vi.stubEnv(process.platform === 'win32' ? 'TEMP' : 'TMPDIR', temp)
     for (const [entry, folder] of [
-      ['~', 'home folder'], [HARNESS_HOME, 'Harness home'], [resolve(tmpdir(), '..'), 'temp folder'],
+      ['~', 'home folder'], [HARNESS_HOME, 'Harness home'], [temp, 'temp folder'], [tempParent, 'temp folder'],
     ] as const) {
       await expect(setup(internals, { readDeniedPaths: [entry] }), entry).rejects.toThrow(`equals or contains the ${folder}`)
     }

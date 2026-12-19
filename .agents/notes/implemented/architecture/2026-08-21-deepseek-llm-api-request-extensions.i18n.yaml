@@ -6,17 +6,17 @@
   en: 2ef5ac84dbde8577
   zh: 4e0eada655d3d318
 /agent-note-deepseek-llm-api-request-extensions/problem:
-  en: 9fdac21b5e449277
-  zh: 29dd8ec53ce48055
+  en: c2073d54299c7e59
+  zh: 7f0566c05bd64c00
 /agent-note-deepseek-llm-api-request-extensions/decision:
-  en: c88383ee6422a676
-  zh: d6f04229137cf404
-/agent-note-deepseek-llm-api-request-extensions/verification:
-  en: 3da4efc81b4c768a
-  zh: 42db3c0231a74b98
+  en: b376c5561121f3c1
+  zh: 405c063d4b96d04e
 /agent-note-deepseek-llm-api-request-extensions/alternatives-considered:
-  en: a9a045f3bfc71717
-  zh: 12704d11b3845390
+  en: 1f6edafb6a479867
+  zh: 180351fa39a268cc
 /agent-note-deepseek-llm-api-request-extensions/consequences:
-  en: 411b97fda63075b3
-  zh: 865c89999f52d1c2
+  en: 71f0e9c597b79e6d
+  zh: 147b3d8d08a96e9e
+/agent-note-deepseek-llm-api-request-extensions/verification:
+  en: f3d3e69b41a6d894
+  zh: 06b0311ad4a0a1f8

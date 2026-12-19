@@ -30,8 +30,8 @@ export const PERPLEXITY_DEFAULT_MAX_TOKENS = 1024
 /** Recency filter values Perplexity accepts for `search_recency_filter`. */
 export type PerplexityRecency = 'day' | 'week' | 'month' | 'year'
 
-/** Attribution header sent on every request. Bump with the package version. */
-const USER_AGENT = 'deepseek-harness/0.0.1'
+/** Product name sent without user or installation identifiers. */
+const USER_AGENT = 'Deepsleek'
 
 /** Resolved provider options (the plugin's `apply` supplies env-var and constant defaults). */
 export interface PerplexitySearchProviderOptions {
@@ -84,6 +84,7 @@ export function mapPerplexityResponse(response: PerplexityResponse): WebSearchRe
 
 /** The Perplexity-backed search provider; HTTP redirects fail as `WEB_PROVIDER_ERROR`. */
 export class PerplexitySearchProvider implements WebSearchProvider {
+  readonly title = 'Perplexity'
   readonly id = PERPLEXITY_PROVIDER_ID
 
   constructor(private readonly options: PerplexitySearchProviderOptions) {}

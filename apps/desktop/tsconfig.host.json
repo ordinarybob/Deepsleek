@@ -9,7 +9,16 @@
   ],
   "references": [
     {
+      "path": "../desktop-host"
+    },
+    {
+      "path": "../../packages/shared-texture/shared-texture/tsconfig.host.json"
+    },
+    {
       "path": "../../packages/boot/app-boot"
+    },
+    {
+      "path": "../../packages/util/official-bundles"
     },
     {
       "path": "../../packages/util/home-paths"
@@ -25,6 +34,18 @@
     },
     {
       "path": "../../packages/util/atomic-write"
+    },
+    {
+      "path": "../../packages/boot/plugin-manager"
+    },
+    {
+      "path": "../../packages/util/file-drag"
+    },
+    {
+      "path": "../../packages/client/ui-file-actions"
+    },
+    {
+      "path": "../../packages/util/values"
     }
   ]
 }

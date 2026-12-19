@@ -1,7 +1,4 @@
 {
-  "ui-brand-official/src/client/Brand.module.css": [
-    ".name: border-radius: 6px"
-  ],
   "ui-deliverables/src/client/ChangedFiles.module.css": [
     ".tile: border-radius: 10px"
   ],
@@ -30,22 +27,6 @@
   ],
   "ui-schedule/src/client/ScheduleCreateCard.module.css": [
     ".leading: border-radius: 10px"
-  ],
-  "ui-schedule/src/client/TaskManagerPage.module.css": [
-    ".newButton: border-radius: 16px",
-    ".filterTab: border-radius: 14px",
-    ".searchField: border-radius: 12px",
-    ".row: border-radius: 12px",
-    ".notice: border-radius: 10px",
-    ".retentionRule: border-radius: 8px",
-    ".ruleRows: border-radius: 16px",
-    ".ruleValueFace: border-radius: 18px",
-    ".zoneSearch: border-radius: 7px",
-    ".ruleInput: border-radius: 18px",
-    ".ruleIntervalStepper: border-radius: 18px",
-    ".instruction: border-radius: 16px",
-    ".delivery: border-radius: 8px",
-    ".linkedSession: border-radius: 14px"
   ],
   "ui-shortcuts/src/client/Reference.module.css": [
     ".dialog: border-radius: 24px",

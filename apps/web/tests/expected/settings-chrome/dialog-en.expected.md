@@ -1,36 +1,49 @@
 - dialog "Settings":
+  - text: Settings
   - navigation:
-    - text: Settings
     - button "General"
     - button "Models"
-    - button "Built-in plugins"
     - button "Agent presets"
+    - button "Remote connection"
   - button "Open configuration file"
   - button "Close"
-  - text: Permission Choose the default permission mode for new sessions
-  - button "Workspace Write"
-  - text: Language
-  - button "English"
-  - text: Appearance
-  - button "Light"
-  - button "Dark"
-  - button "System" [pressed]
-  - text: Font size Only affects conversation content 14
-  - button "Increase font size"
-  - button "Decrease font size"
-  - text: px
-  - button "More font settings"
-  - text: Work details Choose how much detail to show for tool calls
-  - button "Detailed"
-  - text: When to Collapse Work Details Choose when to automatically collapse work details
-  - button "On completion"
-  - text: Show coding view Shows trajectory, code diffs, and all Agent presets
-  - switch "Show coding view"
-  - text: Keyboard shortcuts
-  - paragraph: View and edit available shortcuts and input actions
-  - button "Edit shortcuts"
-  - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
-  - button "Queue"
-  - text: Performance & usage Choose how much performance and usage information to show
-  - button "Detailed"
-  - text: "Current version: {{version}}"
+  - heading "General" [level=2]
+  - region "Preferences":
+    - heading "Preferences" [level=3]
+    - text: Language
+    - button "English"
+    - text: Appearance
+    - button "Light"
+    - button "Dark"
+    - button "System" [pressed]
+    - text: Font size Only affects conversation content 14
+    - button "Increase font size"
+    - button "Decrease font size"
+    - text: px
+    - button "More font settings"
+  - region "Chat experience":
+    - heading "Chat experience" [level=3]
+    - text: Default session permission Choose the default permission mode for new sessions
+    - button "Workspace Write"
+    - text: Work details Choose how much detail to show for tool calls
+    - button "Detailed"
+    - text: When to Collapse Work Details Choose when to automatically collapse work details
+    - button "On completion"
+    - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
+    - button "All replies"
+    - text: Show coding view Shows trajectory, code diffs, and all Agent presets
+    - switch "Show coding view"
+    - text: Performance & usage Choose how much performance and usage information to show
+    - button "Detailed"
+    - text: Enable new file preview
+    - switch "Enable new file preview"
+  - region "Interaction and shortcuts":
+    - heading "Interaction and shortcuts" [level=3]
+    - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
+    - button "Queue"
+    - text: Keyboard shortcuts
+    - paragraph: View and edit available shortcuts and input actions
+    - button "Edit shortcuts"
+  - region "Version":
+    - heading "Version" [level=3]
+    - text: "Current version: {{version}}"

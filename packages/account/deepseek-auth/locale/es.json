@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Autenticación de solicitudes de DeepSeek",
+    "description": "Usa la clave de API solo para el endpoint compatible con DeepSeek configurado."
+  }
+}

@@ -1,0 +1,12 @@
+- button "返回插件": 插件
+- heading "网页搜索与获取" [level=3]
+- paragraph: 选择网页搜索与网页获取使用的提供方。
+- region "网页搜索提供方":
+  - heading "网页搜索提供方" [level=4]
+  - button "网页搜索提供方 Fixture Search": Fixture Search
+  - paragraph: 搜索测试来源。
+- region "网页获取提供方":
+  - heading "网页获取提供方" [level=4]
+  - button "网页获取提供方 Fixture Fetch": Fixture Fetch
+  - paragraph: 获取测试页面。
+- button "保存" [disabled]

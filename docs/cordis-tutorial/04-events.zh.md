@@ -137,7 +137,7 @@ HELLO
 
 本仓库有一条常设规则：**只负责观察或标注的 waterfall 监听器必须调用 `next()`**（[waterfall 语义](../cordis-primer.zh.md#cordis-waterfall-semantics)）。不调用 `next()` 就返回总会停止链条，所以只应有意这样做。如果日志监听器忘记调用 `next()`，它后面的监听器和默认回调都不会运行，而且没有任何提示。
 
-harness 使用 waterfall 处理协作插件可以包装或回答的决策：[`agent/request`](../subsystems/core.zh.md#agentrequest--waterfall) 允许插件替换模型调用配置，[`approval/request`](../subsystems/approval.zh.md#approvalrequest--waterfall) 允许策略代替用户作答。
+harness 使用 waterfall 处理协作插件可以包装或回答的决策：[`agent/pre-step`](../subsystems/core.zh.md#agentpre-step--waterfall) 允许插件拒绝拟议步骤或替换其输入，[`approval/request`](../subsystems/approval.zh.md#approvalrequest--waterfall) 允许策略代替用户作答。
 
 下一章：[配置](05-config.zh.md)：来自 `cordis.yml` 的插件选项。
 

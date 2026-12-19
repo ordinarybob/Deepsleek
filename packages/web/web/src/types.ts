@@ -5,7 +5,22 @@
  * @module @deepseek-ai/dsh-web/types
  */
 
-import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * The set of registered search or fetch providers changed: one provider
+     * registered, or its registration was disposed. Payload-free; consumers
+     * re-read `ctx.web.listProviders()` (Remote `web/listProviders`) for the
+     * new list. Fires after each committed registry mutation. Observer failures
+     * are contained and cannot veto the mutation.
+     * @mode emit
+     */
+    'web/providers-changed'(): void
+  }
+}
 
 /**
  * What one search-capable backend is asked to search. Each request carries one
@@ -18,17 +33,21 @@ export interface WebSearchRequest {
   /**
    * Upper bound on returned sources; the seam truncates to it. Omitted = no
    * bound. `dsh-tool-web` always sets it. A provider whose API supports a
-   * result-count control (Exa's `numResults`) should apply it at the request
-   * layer as a cost/latency optimization; the seam enforces the bound
-   * regardless.
+   * result-count control should apply it
+   * at the request layer as a cost/latency optimization; the seam enforces the
+   * bound regardless.
    */
   readonly maxResults?: number
+  /**
+   * Provider route id of the model request this search serves. The selected
+   * search provider may use it for authentication. Omitted = no model request.
+   */
+  readonly llmProvider?: string
 }
 
 /**
  * Normalized search outcome. `content` is optional provider-generated answer
- * text or summary (Exa returns none; Perplexity returns a
- * generated answer).
+ * text or summary, when the provider generates one.
  * `sources[]` is the portable citation shape. `truncated` is set by the seam
  * when it cut `sources[]` down to `maxResults`.
  */
@@ -42,15 +61,18 @@ export interface WebSearchResult {
 }
 
 /**
- * One citeable source. A source always has a URL; `title`, `snippet`, and
- * `publishedAt` are optional because not every provider returns them — forcing
- * adapters to invent them would make the seam lie (Perplexity citations may be
- * URL-only). `dsh-tool-web` renders `title ?? hostname(url)` for display.
+ * One citeable source. A source always has a URL; `title`, `snippet`, `summary`,
+ * and `publishedAt` are optional because not every provider returns them — forcing
+ * adapters to invent them would make the seam lie (some providers return
+ * URL-only citations). `dsh-tool-web` renders `title ?? hostname(url)` for display.
  */
 export interface WebSearchSource {
   readonly url: string
   readonly title?: string
+  /** Short excerpt suited to display. */
   readonly snippet?: string
+  /** Longer excerpt suited to model reading; consumers bound its length. */
+  readonly summary?: string
   /** Publication/crawl timestamp as a provider-supplied ISO-8601 string. */
   readonly publishedAt?: string
 }
@@ -101,8 +123,24 @@ export type WebFetchBody =
  */
 export interface WebSearchProvider {
   readonly id: string
+  /** Display name of this provider; consumers display `id` when it is omitted. */
+  readonly title?: string
+  /**
+   * What a provider picker shows under this provider when it is selected: what the provider
+   * is suited for and what it costs or cannot do. Translations are keyed by lowercase language
+   * id with a required English entry; consumers show nothing when it is omitted.
+   */
+  readonly description?: LocalizedText
   /** Cheap local usability check; must not make network calls. */
   available(): boolean
+  /**
+   * Whether a search made for a model request on the `llmProvider` chat route has a
+   * credential to send. Checks configuration only and must not make network calls.
+   * Omitted = ready.
+   * @param llmProvider - the provider route id of the model request, when known.
+   * @returns false when that request's searches could not authenticate.
+   */
+  ready?(llmProvider: string | undefined): Promise<boolean>
   /** Run one search; honor `signal` for cancellation. */
   search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>
 }
@@ -113,26 +151,64 @@ export interface WebSearchProvider {
  */
 export interface WebFetchProvider {
   readonly id: string
+  /** Display name of this provider; consumers display `id` when it is omitted. */
+  readonly title?: string
+  /**
+   * What a provider picker shows under this provider when it is selected: what the provider
+   * is suited for and what it costs or cannot do. Translations are keyed by lowercase language
+   * id with a required English entry; consumers show nothing when it is omitted.
+   */
+  readonly description?: LocalizedText
   /** Cheap local usability check; must not make network calls. */
   available(): boolean
+  /**
+   * Whether a fetch made for a model request on the `llmProvider` chat route has a
+   * credential to send. Checks configuration only and must not make network calls.
+   * Omitted = ready.
+   * @param llmProvider - the provider route id of the model request, when known.
+   * @returns false when that request's fetches could not authenticate.
+   */
+  ready?(llmProvider: string | undefined): Promise<boolean>
   /** Retrieve one URL; honor `signal` for cancellation. */
   fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult>
 }
 
-/** One registered provider, as a settings page lists it. */
+/** One registered provider as listed by {@link WebProviderList}. */
 export interface WebProviderInfo {
-  /** Registry id: the value `searchProvider` or `fetchProvider` selects. */
+  /** The provider's registry id, the value `searchProvider` / `fetchProvider` select. */
   readonly id: string
-  /** Whether the provider can run now (`available()`); a provider without its key cannot. */
-  readonly available: boolean
+  /** The provider's display name; absent when the provider declares none. */
+  readonly title?: string
+  /** The provider's picker description; absent when the provider declares none. */
+  readonly description?: LocalizedText
 }
 
-/** The providers registered for each capability, each list sorted by id. */
+/**
+ * Every currently registered search and fetch provider, each list in
+ * registration order. Availability does not filter the lists: a registered
+ * provider whose `available()` answers false is still listed.
+ */
 export interface WebProviderList {
   /** Registered search providers. */
   readonly search: readonly WebProviderInfo[]
   /** Registered fetch providers. */
   readonly fetch: readonly WebProviderInfo[]
+}
+
+/** A registered provider's id and its local usability at the time of the query. */
+export interface WebProviderAvailability {
+  /** Registry id selected by `searchProvider` or `fetchProvider`. */
+  readonly id: string
+  /** Result of the provider's local `available()` check. */
+  readonly available: boolean
+}
+
+/** Local availability of registered providers, sorted by id within each capability. */
+export interface WebProviderAvailabilityList {
+  /** Registered search providers. */
+  readonly search: readonly WebProviderAvailability[]
+  /** Registered fetch providers. */
+  readonly fetch: readonly WebProviderAvailability[]
 }
 
 /**

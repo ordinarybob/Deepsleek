@@ -2,7 +2,7 @@
 
 English | [中文](session-telemetry.zh.md)
 
-The [capture service](../../packages/session/session-telemetry/README.md) owns canonical-event capture, redaction, and handoff cursors. No reporting data reaches model requests.
+The [capture service](../../packages/session/session-telemetry/README.md) owns canonical-event capture, redaction and handoff cursors. Deepsleek ships without a Session reporting backend. A deployment that opts in provides its own authorization, queue and delivery policy.
 
 Source: [`packages/session/session-telemetry/src/index.ts`](../../packages/session/session-telemetry/src/index.ts)
 
@@ -61,7 +61,7 @@ Every canonical [session event](session.md), including each `assistant/message` 
 
 ## The sharing disclosure
 
-Every backend exposes its deployment-selected mode through the required abstract `sharing` member on `ctx.sessionTelemetry` ([Service Definition README](../../packages/session/session-telemetry/README.md#the-sharing-disclosure)). This is neither a per-Session admission decision nor a delivery receipt. The `/feedback` acknowledgement does not consult it.
+Every backend exposes its deployment-selected mode through the required abstract `sharing` member on `ctx.sessionTelemetry` ([Service Definition README](../../packages/session/session-telemetry/README.md#the-sharing-disclosure)). This is neither a per-Session admission decision nor a delivery receipt.
 
 ```ts type-equiv
 /**
@@ -87,7 +87,7 @@ interface SessionTelemetryCaptureOptions {
 }
 ```
 
-`includeHistory` permits stored and inherited records but does not itself authorize capture.
+`includeHistory` lets the backend select stored and inherited records. The backend must still authorize capture.
 
 ## The backend contract
 
