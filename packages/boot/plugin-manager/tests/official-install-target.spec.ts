@@ -36,6 +36,11 @@ it('refuses a registry fallback for an installation without workspace dependenci
   expect(() => officialBundleInstallTarget(name, anchor, version)).toThrow('Deepsleek publishes no npm packages')
 })
 
+it('refuses a registry fallback when the install anchor does not exist on disk', () => {
+  const { root } = fixture()
+  expect(() => officialBundleInstallTarget(name, join(root, 'missing', 'package.json'), version)).toThrow('Deepsleek publishes no npm packages')
+})
+
 it('finds the package by manifest name rather than assuming its workspace directory', () => {
   const { anchor, directory } = fixture()
   expect(officialBundleInstallTarget(name, anchor, version)).toEqual({ spec: `link:${directory}`, version })

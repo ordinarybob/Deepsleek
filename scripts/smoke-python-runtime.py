@@ -414,6 +414,15 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
                     or diagnostic not in package.get("output", "")):
                 raise AssertionError(f"missing pnpm diagnostic was not preserved: {outcome}")
             return text_chunks(EXPECTED_TEXT)
+        if call_id == "python-official-bundle-refusal" and tool_name == "plugin_manager":
+            outcome = json.loads(tool_text)
+            error = outcome.get("error", {})
+            diagnostic = error.get("diagnostic", "")
+            if (outcome.get("changed") or outcome.get("application") != "failed"
+                    or error.get("code") != "operation-error"
+                    or "Deepsleek publishes no npm packages" not in diagnostic):
+                raise AssertionError(f"official bundle refusal diagnostic was not preserved: {outcome}")
+            return text_chunks(EXPECTED_TEXT)
         if tool_name == "load_workspace_dependencies":
             if result.get("is_error") or "python" not in json.loads(tool_text):
                 raise AssertionError(f"packaged Python query failed: {tool_text}")
@@ -485,6 +494,7 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
         *SKILL_PROMPTS,
         DYNAMIC_TOOLS_PROMPT,
         "check missing plugin package manager",
+        "check official bundle npm refusal",
     }
     prompt = next(
         (candidate for candidate in user_prompts if candidate in scenario_prompts),
@@ -500,6 +510,11 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
     if prompt == "check missing plugin package manager":
         assert_advertised_tool(body, "plugin_manager")
         return tool_call_chunks("python-plugin-install", "plugin_manager", {
+            "action": "install_bundle", "target": "@example/dsh-smoke-missing-pnpm",
+        })
+    if prompt == "check official bundle npm refusal":
+        assert_advertised_tool(body, "plugin_manager")
+        return tool_call_chunks("python-official-bundle-refusal", "plugin_manager", {
             "action": "install_bundle", "target": "@deepseek-ai/dsh-subagent-codex",
         })
     if prompt == SNAPSHOT_DIRECT_CHILD_PROMPT:
@@ -1476,7 +1491,9 @@ def smoke_sdk_default(base_url: str) -> None:
             api_key="sk-keyless-smoke", base_url=base_url, request_timeout_seconds=60,
         ) as harness:
             package_result = harness.run("check missing plugin package manager", session_id="missing-pnpm")
+            refusal_result = harness.run("check official bundle npm refusal", session_id="official-bundle-refusal")
         assert package_result.final_response == EXPECTED_TEXT, package_result.final_response
+        assert refusal_result.final_response == EXPECTED_TEXT, refusal_result.final_response
         assert (dsh_home / "profiles/sdk/package.json").read_bytes() == before
 
 
