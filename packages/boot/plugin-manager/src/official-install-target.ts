@@ -11,6 +11,10 @@ function manifestAt(file: string): WorkspaceManifest {
   return JSON.parse(readFileSync(file, 'utf8')) as WorkspaceManifest
 }
 
+function noRegistryFallback(name: string): never {
+  throw /* plain-error: official bundle resolution error surfaced as a diagnostic by plugin-manager */ new Error(`Official bundle ${name}: Deepsleek publishes no npm packages; install from a local Deepsleek checkout instead of the npm registry`)
+}
+
 /**
  * Offer a source checkout link or refuse registry fallback on non-source installations. Source
  * installations are identified by the real CLI manifest and its unpacked workspace dependencies,
@@ -22,17 +26,13 @@ function manifestAt(file: string): WorkspaceManifest {
  * @returns A local `link:` package-manager spec and its package version.
  * @throws when the installation is not a source checkout, or lacks its workspace package, bundle patch, or built runtime.
  */
-function noRegistryFallback(name: string): never {
-  throw /* plain-error: official bundle resolution error surfaced as a diagnostic by plugin-manager */ new Error(`Official bundle ${name}: Deepsleek publishes no npm packages; install from a local Deepsleek checkout instead of the npm registry`)
-}
-
 export function officialBundleInstallTarget(name: string, installAnchor: string, version: string): { spec: string; version: string } {
   if (!existsSync(installAnchor)) noRegistryFallback(name)
-  const anchor = realpathSync(installAnchor)
-  const installation = manifestAt(anchor)
+  const installation = manifestAt(installAnchor)
   const source = installation.name === '@deepseek-ai/dsh'
     && Object.values(installation.dependencies ?? {}).some(value => value.startsWith('workspace:'))
   if (!source) noRegistryFallback(name)
+  const anchor = realpathSync(installAnchor)
   const root = resolve(dirname(anchor), '../..')
   if (anchor !== join(root, 'apps', 'cli', 'package.json')
     || !existsSync(join(root, 'package.json'))
