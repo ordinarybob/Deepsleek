@@ -23,7 +23,7 @@ describe('installer preparation preserves application dependencies', () => {
   it('stages a local Linux AppImage with a named executable and no publish provider', async () => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
-    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepseek-harness', executableArgs: [] }, publish: null })
+    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepsleek', executableArgs: [] }, publish: null })
     expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh' }))
     expect(config.files).toContainEqual(expect.objectContaining({ to: 'dsh/node_modules' }))
     expect(config.extraResources).not.toContainEqual(expect.objectContaining({ to: 'dsh' }))
@@ -35,10 +35,10 @@ describe('installer preparation preserves application dependencies', () => {
     const { generateAppRunScript } = await import('app-builder-lib/out/targets/appimage/appImageUtil.js')
     const appDir = mkdtempSync(join(tmpdir(), 'dsh-apprun-'))
     try {
-      const launcher = generateAppRunScript({ ExecutableName: 'deepseek-harness', DesktopFileName: 'deepseek-harness.desktop', ProductFilename: 'DeepSeek Harness', ProductName: 'DeepSeek Harness', ResourceName: 'deepseek-harness' })
+      const launcher = generateAppRunScript({ ExecutableName: 'deepsleek', DesktopFileName: 'deepsleek.desktop', ProductFilename: 'Deepsleek', ProductName: 'Deepsleek', ResourceName: 'deepsleek' })
       writeFileSync(join(appDir, 'AppRun'), launcher)
       writeFileSync(join(appDir, 'unshare'), `#!/bin/sh\nexit ${status}\n`, { mode: 0o755 })
-      writeFileSync(join(appDir, 'deepseek-harness'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+      writeFileSync(join(appDir, 'deepsleek'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
       const output = execFileSync('bash', [join(appDir, 'AppRun'), 'dsh://open'], {
         env: { ...process.env, APPDIR: appDir, APPIMAGE_EXIT_AFTER_INSTALL: '' }, encoding: 'utf8',
       })
@@ -85,7 +85,7 @@ describe('installer preparation preserves application dependencies', () => {
       expect(appInfo.companyName).toBeNull()
       expect(appInfo.copyright).toBe(`Copyright © ${new Date().getFullYear()} Deepsleek`)
       if (platform === 'win32') {
-        expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('DeepSeek Harness')
+        expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('Deepsleek')
         expect(config.nsis.installerLanguages).toEqual(readInstallerLocales().map(locale => locale.id))
       }
       const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
@@ -128,7 +128,7 @@ describe('installer preparation preserves application dependencies', () => {
       DSH_DESKTOP_TARGET_ARCH: 'x64',
       DSH_DESKTOP_UNSIGNED: '1',
     }, 'win32', 'x64')
-    expect(config.artifactName).toBe('deepseek-harness-${version}-${os}-${arch}-unsigned.${ext}')
+    expect(config.artifactName).toBe('deepsleek-${version}-${os}-${arch}-unsigned.${ext}')
   })
 
   it('packages every preload entry point the shell loads', async () => {

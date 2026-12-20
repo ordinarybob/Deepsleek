@@ -60,7 +60,7 @@ export async function retainDesktopCi(env: NodeJS.ProcessEnv, appRoot = resolve(
   const mode = qualification === 'unsigned' || qualification === 'unnotarized' ? `${qualification}-artifacts` : 'artifacts'
   const artifacts = appRoot === resolve(import.meta.dirname, '..')
     ? join(paths.root, mode) : join(appRoot, '.desktop-build', 'targets', target, mode)
-  const base = `deepseek-harness-${version}-${linux ? 'linux-x86_64' : target}`
+  const base = `deepsleek-${version}-${linux ? 'linux-x86_64' : target}`
   const debug = qualification === 'unsigned' || qualification === 'unnotarized'
   const filename = debug ? `${base}-${qualification}` : base
   let names: string[]

@@ -431,7 +431,7 @@ it('lists bundle versions and current-profile plugin targets', async () => {
   const plugins = await manager.listPlugins()
   expect(plugins.find(row => row.entryId === 'include:managed')).toMatchObject({ patchId: 'managed', enabled: true })
   expect(plugins.find(row => row.entryId === 'include:manager')?.readOnlyReason).toBe('management-required')
-  expect((await manager.listBundles()).filter(bundle => !bundle.official)).toEqual([
+  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([
     {
       name: 'core', version: '1.0.0', enabled: true, installed: false, official: false, availability: 'profile', optional: false, removable: false, readOnlyReason: 'management-required',
       meta: { title: 'core' },
@@ -1054,10 +1054,10 @@ it('reports a selected plain dependency as a problem, omits an unselected one, a
   writeFileSync(join(dir, 'node_modules', 'core', 'package.json'), '{"name":"core","dsh":{"bundle":{"patch":"./cordis.patch.yml"}}}')
   expect((await manager.listBundles())[0]?.version).toBeUndefined()
   writeFileSync(join(dir, 'package.json'), '{}')
-  expect((await manager.listBundles()).filter(bundle => !bundle.official)).toEqual([])
+  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([])
   expect(await manager.setBundleEnabled('unknown', false)).toMatchObject({ application: 'failed' })
   writeFileSync(profile.installAnchor, '{"dependencies":{"missing-builtin":"1"}}')
-  expect((await manager.listBundles()).filter(bundle => !bundle.official)).toEqual([])
+  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([])
 })
 
 it('refuses management bundle disablement and permits repeated bundle selections', async () => {
@@ -1880,32 +1880,12 @@ it('lists absent Official entries offline without resolving their packages or co
       name: entry.packageName, official: true, availability: 'missing', enabled: false, installed: false, optional: false,
       removable: false, rows: [], overrides: [], meta: entry.meta,
       ...entry.platforms !== undefined && !entry.platforms.includes(process.platform)
-        ? { listedByDefault: false, error: { code: 'unsupported-platform', platforms: [...entry.platforms] } }
-        : { error: { code: 'operation-error' } },
+        ? { listedByDefault: false, error: { code: 'unsupported-platform', platforms: [...entry.platforms] } } : {},
+      installTarget: { spec: `${entry.packageName}@${getDshRuntimeVersion()}`, version: getDshRuntimeVersion() },
     }])
-    expect(bundles.find(bundle => bundle.name === entry.packageName)?.installTarget).toBeUndefined()
     expect(resolve.mock.calls.some(([name]) => name === entry.packageName)).toBe(false)
   }
   expect(registry).not.toHaveBeenCalled()
-})
-
-it('refuses upstream npm registry inspection and installation of official bundles and connectors on non-source installations', async () => {
-  const registry = vi.spyOn(operations, 'viewProfilePackage')
-  const pnpm = vi.spyOn(operations, 'runProfilePnpm')
-  const { manager } = await fixture('live')
-  onTestFinished(() => { registry.mockRestore(); pnpm.mockRestore() })
-  const version = getDshRuntimeVersion()
-  for (const name of ['@deepseek-ai/dsh-feishu', '@deepseek-ai/dsh-subagent-codex']) {
-    expect(await manager.inspect(`${name}@${version}`)).toMatchObject({
-      status: 'refused', problem: 'not-a-package', reason: expect.stringContaining('Deepsleek publishes no npm packages'),
-    })
-    expect(await manager.installBundle(`${name}@${version}`, { saveExact: true, expected: { name, version } })).toMatchObject({
-      application: 'failed', changed: false,
-      error: { code: 'operation-error', diagnostic: expect.stringContaining('Deepsleek publishes no npm packages') },
-    })
-  }
-  expect(registry).not.toHaveBeenCalled()
-  expect(pnpm).not.toHaveBeenCalled()
 })
 
 it.each([false, true])('applies offline platform admission to an uninstalled Official bundle (selected=%s)', async (selected) => {
@@ -1967,7 +1947,7 @@ it('uses the generic exact installer and keeps an Official entry through on, off
     return { exitCode: 0, output: '', truncated: false, logPath: '/install.log' }
   })
   onTestFinished(() => { pnpm.mockRestore() })
-  expect(await manager.installBundle(`${name}@${version}`, { saveExact: true, registry: 'https://registry.example/' })).toMatchObject({ application: 'applied', enabled: true })
+  expect(await manager.installBundle(`${name}@${version}`, { saveExact: true })).toMatchObject({ application: 'applied', enabled: true })
   expect(pnpm.mock.calls[0]?.[1]).toContain('--save-exact')
   expect((await manager.listBundles()).find(item => item.name === name)).toMatchObject({ official: true, availability: 'profile', enabled: true, version })
   expect(await manager.setBundleEnabled(name, false)).toMatchObject({ application: 'applied' })
@@ -1991,7 +1971,7 @@ it('restores dependency and selection after an exact version is unavailable', as
     return { exitCode: 1, output: 'No matching version', truncated: false, logPath: '/install.log', kind: 'no-matching-version' }
   })
   onTestFinished(() => { pnpm.mockRestore() })
-  expect(await manager.installBundle(`${name}@${getDshRuntimeVersion()}`, { saveExact: true, registry: 'https://registry.example/' })).toMatchObject({ application: 'failed', stage: 'install' })
+  expect(await manager.installBundle(`${name}@${getDshRuntimeVersion()}`, { saveExact: true })).toMatchObject({ application: 'failed', stage: 'install' })
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
 })
 
@@ -2006,7 +1986,7 @@ it('retains a successful installation and saved selection when Official activati
     return { exitCode: 0, output: '', truncated: false, logPath: '/install.log' }
   })
   onTestFinished(() => { pnpm.mockRestore() })
-  expect(await manager.installBundle(`${name}@${getDshRuntimeVersion()}`, { saveExact: true, registry: 'https://registry.example/' })).toMatchObject({ application: 'failed', stage: 'enable' })
+  expect(await manager.installBundle(`${name}@${getDshRuntimeVersion()}`, { saveExact: true })).toMatchObject({ application: 'failed', stage: 'enable' })
   expect(readProfileManifest('test', dir).dsh?.profile?.bundles).toContain(name)
   expect(readProfileManifest('test', dir).dependencies?.[name]).toBe(getDshRuntimeVersion())
 })
@@ -2018,7 +1998,7 @@ it('reports and removes a saved Official selection whose dependency is absent', 
   manifest.dsh!.profile!.bundles!.push(name)
   writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
   expect((await manager.listBundles()).find(bundle => bundle.name === name)).toMatchObject({
-    official: true, installed: false, availability: 'missing', enabled: true, removable: true, error: { code: 'operation-error' },
+    official: true, installed: false, availability: 'missing', enabled: true, removable: true, error: { code: 'not-bundle' },
   })
   const pnpm = vi.spyOn(operations, 'runProfilePnpm')
   onTestFinished(() => { pnpm.mockRestore() })
@@ -2037,9 +2017,8 @@ it('keeps a broken installation-carried catalog entry visible with offline metad
   writeFileSync(join(broken, 'package.json'), '{')
   expect((await manager.listBundles()).find(bundle => bundle.name === entry.packageName)).toMatchObject({
     official: true, availability: 'missing', enabled: false, installed: false, optional: false, removable: false,
-    meta: entry.meta, error: { code: 'operation-error' },
+    meta: entry.meta, installTarget: { version: getDshRuntimeVersion() }, error: { code: 'operation-error' },
   })
-  expect((await manager.listBundles()).find(bundle => bundle.name === entry.packageName)?.installTarget).toBeUndefined()
 })
 
 
@@ -2721,7 +2700,7 @@ it('lists each named bundle exactly as the full listing records it', async () =>
   expect(all.find(bundle => bundle.name === 'core')).toMatchObject({ readOnlyReason: 'management-required' })
   expect(all.find(bundle => bundle.name === 'extra')).toMatchObject({ source: GIT_A, update: 'git' })
   expect(all.find(bundle => bundle.name === 'plain')).toMatchObject({ enabled: true, error: { code: 'not-bundle' } })
-  expect(all.find(bundle => bundle.availability === 'missing' && bundle.installTarget === undefined && bundle.error?.code === 'operation-error')).toBeDefined()
+  expect(all.find(bundle => bundle.availability === 'missing' && bundle.installTarget !== undefined)).toBeDefined()
   for (const bundle of all) expect(await manager.listBundles({ names: [bundle.name] })).toEqual([bundle])
 })
 

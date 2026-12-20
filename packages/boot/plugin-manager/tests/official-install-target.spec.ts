@@ -24,29 +24,16 @@ function fixture() {
   return { root, anchor, directory }
 }
 
-it('refuses a registry fallback for a packed installation inside a checkout', () => {
+it('offers an exact prerelease registry target for a packed installation inside a checkout', () => {
   const { anchor } = fixture()
   writeFileSync(anchor, JSON.stringify({ name: '@deepseek-ai/dsh', version, dependencies: { '@deepseek-ai/dsh-app-boot': version } }))
-  expect(() => officialBundleInstallTarget(name, anchor, version)).toThrow('Deepsleek publishes no npm packages')
+  expect(officialBundleInstallTarget(name, anchor, version)).toEqual({ spec: `${name}@${version}`, version })
 })
 
-it('refuses a registry fallback for an installation without workspace dependencies', () => {
+it('keeps an installation without workspace dependencies on the registry path', () => {
   const { anchor } = fixture()
   writeFileSync(anchor, JSON.stringify({ name: '@deepseek-ai/dsh', version }))
-  expect(() => officialBundleInstallTarget(name, anchor, version)).toThrow('Deepsleek publishes no npm packages')
-})
-
-it('refuses a registry fallback when the install anchor does not exist on disk', () => {
-  const { root } = fixture()
-  expect(() => officialBundleInstallTarget(name, join(root, 'missing', 'package.json'), version)).toThrow('Deepsleek publishes no npm packages')
-})
-
-it('refuses a registry fallback inside a packaged single-file executable', () => {
-  const { anchor } = fixture()
-  const runtime = process as NodeJS.Process & { pkg?: unknown }
-  runtime.pkg = { entrypoint: anchor }
-  onTestFinished(() => { delete runtime.pkg })
-  expect(() => officialBundleInstallTarget(name, anchor, version)).toThrow('Deepsleek publishes no npm packages')
+  expect(officialBundleInstallTarget(name, anchor, version)).toEqual({ spec: `${name}@${version}`, version })
 })
 
 it('finds the package by manifest name rather than assuming its workspace directory', () => {

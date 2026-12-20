@@ -22,9 +22,9 @@ async function retainedFixture(target: 'linux-x64' | 'win-x64' | 'mac-x64' | 'ma
   await mkdir(join(config, 'presets'), { recursive: true })
   await writeFile(join(appRoot, 'package.json'), '{"version":"1.0.0"}')
   await writeFile(join(config, 'presets/test.env'), 'DSH_DESKTOP_APP_ID=com.example.desktop\n')
-  const base = `deepseek-harness-1.0.0-${target}${debug ? '-' + qualification : ''}`
+  const base = `deepsleek-1.0.0-${target}${debug ? '-' + qualification : ''}`
   let names: string[]
-  if (target === 'linux-x64') names = ['deepseek-harness-1.0.0-linux-x86_64.AppImage']
+  if (target === 'linux-x64') names = ['deepsleek-1.0.0-linux-x86_64.AppImage']
   else if (target === 'win-x64') names = [base + '.exe']
   else names = qualification === 'unsigned' ? [base + '.dmg'] : [base + '.dmg', base + '.zip']
   await Promise.all(names.map(name => writeFile(join(artifacts, name), `fixture ${name}`)))

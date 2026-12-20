@@ -25,7 +25,7 @@ import {
   getDshRuntimeVersion, ResolutionRestartRequired,
   assertBundlePlatform, UnsupportedBundlePlatformError,
 } from '@deepseek-ai/dsh-app-boot'
-import { CONNECTOR_BUNDLES, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
+import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-hmr'
 import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
 import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
@@ -668,10 +668,6 @@ export class PluginManager extends TypertRemoteService {
     }
   }
 
-  private isOfficialRegistryPackage(name: string): boolean {
-    return ON_DEMAND_BUNDLES.includes(name) || CONNECTOR_BUNDLES.includes(name)
-  }
-
   /** Read what a spec names before installing it.
    * @param spec One package spec: a registry name, an absolute path, a git address, or a tarball.
    * @param options The registry asked first.
@@ -716,25 +712,6 @@ export class PluginManager extends TypertRemoteService {
       }
       case 'registry': {
         if (known.has(parsed.name)) return refused('already-installed', `${parsed.name} is already installed`)
-        if (options?.registry === undefined && this.isOfficialRegistryPackage(parsed.name)) {
-          let target: { spec: string; version: string }
-          try {
-            target = officialBundleInstallTarget(parsed.name, this.profile.installAnchor, getDshRuntimeVersion())
-          } catch (error) {
-            return refused('not-a-package', messageOf(error))
-          }
-          const localPath = target.spec.startsWith('link:') ? target.spec.slice('link:'.length) : target.spec
-          let read: object
-          try {
-            read = JSON.parse(await readFile(join(localPath, 'package.json'), 'utf8')) as object
-          } catch (error) {
-            return refused('not-a-package', `no readable package.json at the path: ${messageOf(error)}`)
-          }
-          const inspection = inspectionOf('path', read, registry)
-          if (inspection.name === undefined) return refused('not-a-package', 'the package.json names no package')
-          if (!inspection.bundle) return refused('not-a-bundle', `${inspection.name} declares no dsh.bundle`)
-          return inspection
-        }
         const asked = await this.askRegistries(spec.trim(), INSPECT_FIELDS, plan, parsed, signal)
         const registries = asked.attempts.map(attempt => attempt.registry)
         if (asked.status === 'refused') return { status: 'refused', problem: asked.problem, reason: asked.reason, registries }
@@ -1094,12 +1071,7 @@ export class PluginManager extends TypertRemoteService {
       let version: string | undefined
       try {
         result.registries = []
-        let effectiveSpec = spec
-        const initialParsed = parsedForRegistry(spec)
-        if (initialParsed.kind === 'registry' && options?.registry === undefined && this.isOfficialRegistryPackage(initialParsed.name)) {
-          effectiveSpec = officialBundleInstallTarget(initialParsed.name, this.profile.installAnchor, getDshRuntimeVersion()).spec
-        }
-        const parsed = parsedForRegistry(effectiveSpec)
+        const parsed = parsedForRegistry(spec)
         const signal = AbortSignal.any([this.abort.signal, control.abort.signal])
         const env = this.profile.packageManager?.env === undefined ? {} : { env: this.profile.packageManager.env }
         const connection = checkGithubConnection(parsed, this.profile.dir, {
