@@ -41,6 +41,14 @@ it('refuses a registry fallback when the install anchor does not exist on disk',
   expect(() => officialBundleInstallTarget(name, join(root, 'missing', 'package.json'), version)).toThrow('Deepsleek publishes no npm packages')
 })
 
+it('refuses a registry fallback inside a packaged single-file executable', () => {
+  const { anchor } = fixture()
+  const runtime = process as NodeJS.Process & { pkg?: unknown }
+  runtime.pkg = { entrypoint: anchor }
+  onTestFinished(() => { delete runtime.pkg })
+  expect(() => officialBundleInstallTarget(name, anchor, version)).toThrow('Deepsleek publishes no npm packages')
+})
+
 it('finds the package by manifest name rather than assuming its workspace directory', () => {
   const { anchor, directory } = fixture()
   expect(officialBundleInstallTarget(name, anchor, version)).toEqual({ spec: `link:${directory}`, version })

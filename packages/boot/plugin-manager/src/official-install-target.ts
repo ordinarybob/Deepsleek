@@ -27,7 +27,7 @@ function noRegistryFallback(name: string): never {
  * @throws when the installation is not a source checkout, or lacks its workspace package, bundle patch, or built runtime.
  */
 export function officialBundleInstallTarget(name: string, installAnchor: string, version: string): { spec: string; version: string } {
-  if (!existsSync(installAnchor)) noRegistryFallback(name)
+  if ((process as NodeJS.Process & { pkg?: unknown }).pkg !== undefined || !existsSync(installAnchor)) noRegistryFallback(name)
   const installation = manifestAt(installAnchor)
   const source = installation.name === '@deepseek-ai/dsh'
     && Object.values(installation.dependencies ?? {}).some(value => value.startsWith('workspace:'))
