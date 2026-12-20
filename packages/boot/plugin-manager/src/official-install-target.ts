@@ -12,21 +12,24 @@ function manifestAt(file: string): WorkspaceManifest {
 }
 
 /**
- * Offer a source checkout link or an exact published package version. Source installations are
- * identified by the real CLI manifest and its unpacked workspace dependencies, including Desktop's
- * development symlink. An incomplete checkout is an error, never a registry fallback.
+ * Offer a source checkout link or refuse registry fallback on non-source installations. Source
+ * installations are identified by the real CLI manifest and its unpacked workspace dependencies,
+ * including Desktop's development symlink. An incomplete checkout or non-source installation is an
+ * error, never a registry fallback, because Deepsleek publishes no npm packages.
  * @param name - Official catalog package name.
  * @param installAnchor - Running application's DSH package.json, possibly reached through a symlink.
  * @param version - Running DSH version used by its release family.
- * @returns An ordinary package-manager spec and its package version.
- * @throws when a source installation lacks its workspace package, bundle patch, or built runtime.
+ * @returns A local `link:` package-manager spec and its package version.
+ * @throws when the installation is not a source checkout, or lacks its workspace package, bundle patch, or built runtime.
  */
 export function officialBundleInstallTarget(name: string, installAnchor: string, version: string): { spec: string; version: string } {
   const anchor = realpathSync(installAnchor)
   const installation = manifestAt(anchor)
   const source = installation.name === '@deepseek-ai/dsh'
     && Object.values(installation.dependencies ?? {}).some(value => value.startsWith('workspace:'))
-  if (!source) return { spec: `${name}@${version}`, version }
+  if (!source) {
+    throw /* plain-error: official bundle resolution error surfaced as a diagnostic by plugin-manager */ new Error(`Official bundle ${name}: Deepsleek publishes no npm packages; install from a local Deepsleek checkout instead of the npm registry`)
+  }
   const root = resolve(dirname(anchor), '../..')
   if (anchor !== join(root, 'apps', 'cli', 'package.json')
     || !existsSync(join(root, 'package.json'))

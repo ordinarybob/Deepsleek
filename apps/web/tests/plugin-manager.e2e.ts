@@ -931,7 +931,6 @@ describe('web e2e: plugin manager', () => {
       ['@deepseek-ai/dsh-experimental-session-titles-bundle', 1],
       ['@deepseek-ai/dsh-experimental-badge-skill-bundle', 1],
       ['@deepseek-ai/dsh-session-auto-resume', 1],
-      ['@deepseek-ai/dsh-read-aloud-bundle', 1],
       ['@deepseek-ai/dsh-subagent-codex', 0],
       ['@deepseek-ai/dsh-subagent-claude-code', 0],
     ])

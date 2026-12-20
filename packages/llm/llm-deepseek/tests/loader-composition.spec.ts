@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import LlmRuntime from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -162,7 +162,7 @@ describe('llm-deepseek real dynamic composition', () => {
       keys.push(request.headers.get('x-api-key'))
       return Promise.resolve(new Response(JSON.stringify({ data: [
         { id: 'deepseek-flash', ...messages },
-        { id: 'deepseek-v5', ...messages, client_requirements: { 'deepseek-harness': { min_version: '0.0.1' } } },
+        { id: 'deepseek-v5', ...messages, client_requirements: { [APP_IDENTITY.product]: { min_version: '0.0.1' } } },
       ] })))
     })
     const { ctx } = await loadComposition({ withDynamic: true, baseURL: 'https://api.deepseek.com/anthropic' })
@@ -184,8 +184,8 @@ describe('llm-deepseek real dynamic composition', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const messages = { api_capabilities: { anthropic_messages: {} } }
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ data: [
-      { id: 'deepseek-flash', ...messages, client_metadata: { 'deepseek-harness': { badge: { text: { en: 'New', zh: '新' }, tone: 'info' } } } },
-      { id: 'deepseek-v4-pro', ...messages, client_metadata: { 'deepseek-harness': { badge: { text: 'far too long a badge' } } } },
+      { id: 'deepseek-flash', ...messages, client_metadata: { [APP_IDENTITY.product]: { badge: { text: { en: 'New', zh: '新' }, tone: 'info' } } } },
+      { id: 'deepseek-v4-pro', ...messages, client_metadata: { [APP_IDENTITY.product]: { badge: { text: 'far too long a badge' } } } },
     ] }))))
     const { ctx } = await loadComposition({ withDynamic: true, baseURL: 'https://api.deepseek.com/anthropic' })
     const badges = async () => (await ctx.llm.listModels('deepseek-official')).map(model => [model.id, model.badge])
@@ -198,7 +198,7 @@ describe('llm-deepseek real dynamic composition', () => {
     expect(await badges()).toEqual([['deepseek-flash', undefined]])
   })
 
-  it('sends only session and compaction metadata on nested subagent calls', async () => {
+  it('sends only compaction metadata and omits session identifiers on nested subagent calls', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
     const { ctx } = await loadComposition({ withDynamic: false, baseURL: server.url })
@@ -212,7 +212,7 @@ describe('llm-deepseek real dynamic composition', () => {
     await assemble(ctx, { ...options, purpose: 'compaction' })
 
     for (const headers of server.headers) {
-      expect(headers?.['x-deepseek-harness-session-id']).toBe(child.id)
+      expect(headers).not.toHaveProperty('x-deepseek-harness-session-id')
       expect(headers).not.toHaveProperty('x-deepseek-harness-session-type')
       expect(headers).not.toHaveProperty('x-deepseek-harness-subagent-parent-session-id')
       expect(headers).not.toHaveProperty('x-deepseek-harness-user-id')

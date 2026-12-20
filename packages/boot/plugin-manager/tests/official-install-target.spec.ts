@@ -24,16 +24,16 @@ function fixture() {
   return { root, anchor, directory }
 }
 
-it('offers an exact prerelease registry target for a packed installation inside a checkout', () => {
+it('refuses a registry fallback for a packed installation inside a checkout', () => {
   const { anchor } = fixture()
   writeFileSync(anchor, JSON.stringify({ name: '@deepseek-ai/dsh', version, dependencies: { '@deepseek-ai/dsh-app-boot': version } }))
-  expect(officialBundleInstallTarget(name, anchor, version)).toEqual({ spec: `${name}@${version}`, version })
+  expect(() => officialBundleInstallTarget(name, anchor, version)).toThrow('Deepsleek publishes no npm packages')
 })
 
-it('keeps an installation without workspace dependencies on the registry path', () => {
+it('refuses a registry fallback for an installation without workspace dependencies', () => {
   const { anchor } = fixture()
   writeFileSync(anchor, JSON.stringify({ name: '@deepseek-ai/dsh', version }))
-  expect(officialBundleInstallTarget(name, anchor, version)).toEqual({ spec: `${name}@${version}`, version })
+  expect(() => officialBundleInstallTarget(name, anchor, version)).toThrow('Deepsleek publishes no npm packages')
 })
 
 it('finds the package by manifest name rather than assuming its workspace directory', () => {

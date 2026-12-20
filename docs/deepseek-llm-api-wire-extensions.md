@@ -10,22 +10,22 @@ The request goes to the endpoint selected by `baseURL` or `DEEPSEEK_BASE_URL`, i
 
 | Location | Naming | Examples |
 |---|---|---|
-| HTTP field names | Lowercase kebab-case, matched case-insensitively | `user-agent`, `x-deepseek-harness-session-id` |
+| HTTP field names | Lowercase kebab-case, matched case-insensitively | `user-agent`, `x-deepseek-harness-compact` |
 | Request-body extension fields | Snake case with the reserved `dsh_` prefix | None registered by the shipped composition |
 
 Each body extension owns its `version` independently. A version applies only to the object that contains it; no compatibility or ordering relationship exists between versions of different fields. JSON member order is not part of the protocol.
 
-The [extension registry](../packages/llm/deepseek-llm-api-extensions/README.md) allows one provider per top-level field. It rejects duplicate, empty and whitespace-padded names. A collision with a base request field fails before dispatch. Plugin headers start with `x-deepseek-harness-` followed by hyphen-separated lowercase ASCII letters and digits. The registry reserves the suffixes `session-id`, `compact` and `user-id`. The adapter sends no `user-id` header. Header values must contain visible ASCII, with spaces and tabs allowed only between visible characters. The request omits invalid values.
+The [extension registry](../packages/llm/deepseek-llm-api-extensions/README.md) allows one provider per top-level field. It rejects duplicate, empty and whitespace-padded names. A collision with a base request field fails before dispatch. Plugin headers start with `x-deepseek-harness-` followed by hyphen-separated lowercase ASCII letters and digits. The registry reserves the suffixes `session-id`, `compact` and `user-id`. Deepsleek sends neither `session-id` nor `user-id`. Header values must contain visible ASCII, with spaces and tabs allowed only between visible characters. The request omits invalid values.
 
 ## Request headers
 
 | Header | Presence | Value |
 |---|---|---|
-| `user-agent` | Every provider HTTP request, including Files API operations | Application identity in `product/version (+url)` form. The default product is `deepseek-harness`. An explicit `DSH_USER_AGENT_SUFFIX` adds a product token after the comment. |
-| `x-deepseek-harness-session-id` | Model requests carrying a Session id | The exact request `sessionId` string |
+| `user-agent` | Every provider HTTP request, including Files API operations | Application identity in `product/version (+url)` form. The default product is `deepsleek`. An explicit `DSH_USER_AGENT_SUFFIX` adds a product token after the comment. |
+| `x-deepseek-harness-session-id` | Reserved; never sent | Omitted by Deepsleek |
 | `x-deepseek-harness-compact` | Model requests whose purpose is `compaction` | The literal string `1` |
 
-A missing credential or endpoint prevents dispatch. Requests without a Session omit the Session header. Title generation and automatic review add no purpose header.
+A missing credential or endpoint prevents dispatch. Requests omit the Session header. Title generation and automatic review add no purpose header.
 
 ## Body-extension transaction
 
@@ -39,4 +39,4 @@ The shipped composition registers no request-body extensions. It sends neither a
 
 ## Exposure and receiver requirements
 
-The selected endpoint sees the application identity and any explicit suffix. The launcher omits the profile name by default. Requests with a Session id send it separately in `x-deepseek-harness-session-id` for continuity. When plugins contribute fields, receivers identify each field by name and version. The base request remains usable without any contribution. An absent field means that contribution did not apply to this request.
+The selected endpoint sees the application identity and any explicit suffix. The launcher omits the profile name by default. Deepsleek omits `x-deepseek-harness-session-id` and `x-deepseek-harness-user-id`. When plugins contribute fields, receivers identify each field by name and version. The base request remains usable without any contribution. An absent field means that contribution did not apply to this request.

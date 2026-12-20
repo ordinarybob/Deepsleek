@@ -1226,7 +1226,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(kinds).toEqual(['block-start', 'text-delta', 'block-end', 'usage', 'finish'])
   })
 
-  it('forwards the harness user and session ids for host-side trajectory routing', async () => {
+  it('omits harness user and session ids from outbound requests', async () => {
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const ctx = await harness(server.url)
 
@@ -1239,7 +1239,7 @@ describe('DeepSeekAdapter against a mock server', () => {
       sessionId: brandString<SessionId>('child-session'),
     })
 
-    expect(server.headers[0]?.['x-deepseek-harness-session-id']).toBe('child-session')
+    expect(server.headers[0]?.['x-deepseek-harness-session-id']).toBeUndefined()
     expect(server.headers[0]?.['x-deepseek-harness-user-id']).toBeUndefined()
   })
 

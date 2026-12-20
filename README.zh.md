@@ -10,10 +10,6 @@ Deepsleek（`dsh`）是 DeepSeek Harness 的纯净开源分支。随附的 profi
 
 文档：[https://github.com/ordinarybob/Deepsleek/tree/main/docs](https://github.com/ordinarybob/Deepsleek/tree/main/docs)
 
-## 开发者预览
-
-Deepsleek 处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
-
 运行本项目前，请阅读[安全说明](SAFETY.zh.md)。
 
 <a id="run"></a>
@@ -60,18 +56,6 @@ pnpm dsh web
 `pnpm run dev:web` 会在一个终端里构建并启动 Web 界面，并在你修改源码时重建 Web client bundle。`make help` 列出 Web 与 Desktop 对应的 Make target。完整命令表见开发指南的「应用命令」一节。
 
 面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
-
-## 引用
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={Deepsleek: Everything is a Plugin},
-  author={ordinarybob},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/ordinarybob/Deepsleek}},
-}
-```
 
 ## 许可证
 

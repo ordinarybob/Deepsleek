@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 选择 profile
 
-设置 `DSH_CLIENT_BUILD_PROFILE=official` 时，侧栏显示 Deepsleek 鲨鱼图标与文字标志。其他 profile 使用外壳提供的鲨鱼图标与本地化的本地构建标签。各 profile 的会话首页均使用相同的盾牌图标，悬停效果遵循减少动态效果偏好。
+每个构建 profile 都会在侧栏显示 Deepsleek 鲨鱼图标与文字标志，并在会话首页使用相同的盾牌图标，悬停效果遵循减少动态效果偏好。
 
 ### 首页反馈
 

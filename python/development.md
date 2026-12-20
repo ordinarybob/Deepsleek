@@ -109,4 +109,4 @@ The runtime distribution is wheel-only. The workflow builds the pure SDK wheel a
 
 Run [Release (Python)](../.github/workflows/python-release.yml) manually on the revision you want to check. It builds all six wheels, tests the Linux installation on Python 3.10 and 3.14, checks the filenames, metadata and [per-project size limits](../scripts/build-python-release.py), and keeps the wheels and `SHA256SUMS` in the `python-release-<wheel-version>` artifact for seven days.
 
-The [GitLab pipeline](../.gitlab-ci.yml) builds and verifies the same wheel set when a `python-v<repository-version>` tag matches the root `package.json`. Neither workflow publishes packages. Deepsleek distributes the SDK and runtime through this checkout.
+The workflow does not publish packages. Deepsleek distributes the SDK and runtime through this checkout.

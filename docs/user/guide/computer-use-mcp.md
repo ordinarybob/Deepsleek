@@ -19,9 +19,9 @@ If you already use computer use directly inside DSH, see [Computer use](./comput
 ## Install the `dsh` command
 
 1. Install a [packaged build of Deepsleek Desktop](../../../apps/desktop/packaging/README.md). Deepsleek does not publish an npm CLI.
-2. Open the app and select **Manage dsh Command…** from the **DeepSeek Harness** menu on macOS or the **Application** menu on Windows. Click **Install** and authenticate as an administrator if prompted.
+2. Open the app and select **Manage dsh Command…** from the **Deepsleek** menu on macOS or the **Application** menu on Windows. Click **Install** and authenticate as an administrator if prompted.
 
-   ![Manage dsh Command in the macOS DeepSeek Harness menu and the Windows Application menu](computer-use-install-dsh.png)
+   ![Manage dsh Command in the macOS Deepsleek menu and the Windows Application menu](computer-use-install-dsh.png)
 
 3. Open a new terminal and verify the installation:
    - **macOS** — Run `which dsh` and note the absolute path (usually `/usr/local/bin/dsh`).

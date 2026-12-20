@@ -10,22 +10,22 @@
 
 | 位置 | 命名方式 | 示例 |
 |---|---|---|
-| HTTP 字段名 | 小写连字符形式，匹配时不区分大小写 | `user-agent`、`x-deepseek-harness-session-id` |
+| HTTP 字段名 | 小写连字符形式，匹配时不区分大小写 | `user-agent`、`x-deepseek-harness-compact` |
 | 请求体扩展字段 | 蛇形命名，保留 `dsh_` 前缀 | 随附组合未注册任何字段 |
 
 每个正文扩展独立持有自身的 `version`。版本仅适用于包含该字段的对象；不同字段的版本之间不存在兼容或排序关系。JSON 成员顺序不属于协议。
 
-[扩展注册表](../packages/llm/deepseek-llm-api-extensions/README.zh.md)允许每个顶层字段由一个提供方注册，拒绝重复、空白或两端带空白的名称。与基础请求字段冲突时，请求会在派发前失败。插件标头以 `x-deepseek-harness-` 开头，后接以连字符分隔的小写 ASCII 字母与数字。注册表保留 `session-id`、`compact` 和 `user-id` 后缀。适配器不发送 `user-id` 标头。标头值必须含有可见 ASCII 字符，空格和制表符只允许出现在可见字符之间。请求会省略无效的值。
+[扩展注册表](../packages/llm/deepseek-llm-api-extensions/README.zh.md)允许每个顶层字段由一个提供方注册，拒绝重复、空白或两端带空白的名称。与基础请求字段冲突时，请求会在派发前失败。插件标头以 `x-deepseek-harness-` 开头，后接以连字符分隔的小写 ASCII 字母与数字。注册表保留 `session-id`、`compact` 和 `user-id` 后缀。Deepsleek 不发送 `session-id` 或 `user-id` 标头。标头值必须含有可见 ASCII 字符，空格和制表符只允许出现在可见字符之间。请求会省略无效的值。
 
 ## 请求标头
 
 | 标头 | 出现条件 | 值 |
 |---|---|---|
-| `user-agent` | 每个提供方 HTTP 请求，包括 Files API 操作 | 采用 `product/version (+url)` 形式的应用身份。默认产品为 `deepseek-harness`。显式设置 `DSH_USER_AGENT_SUFFIX` 时，在注释后追加一个产品标记。 |
-| `x-deepseek-harness-session-id` | 携带会话 id 的模型请求 | 确切的请求 `sessionId` 字符串 |
+| `user-agent` | 每个提供方 HTTP 请求，包括 Files API 操作 | 采用 `product/version (+url)` 形式的应用身份。默认产品为 `deepsleek`。显式设置 `DSH_USER_AGENT_SUFFIX` 时，在注释后追加一个产品标记。 |
+| `x-deepseek-harness-session-id` | 保留；从不发送 | 由 Deepsleek 省略 |
 | `x-deepseek-harness-compact` | 用途为 `compaction` 的模型请求 | 字面字符串 `1` |
 
-缺少凭据或端点时不会派发请求。没有 Session 时省略 Session 标头。生成标题和自动审核时不额外添加用途标头。
+缺少凭据或端点时不会派发请求。请求会省略 Session 标头。生成标题和自动审核时不额外添加用途标头。
 
 ## 正文扩展事务
 
@@ -39,4 +39,4 @@
 
 ## 暴露的数据及接收方要求
 
-所选端点可以看到应用身份和显式设置的后缀。启动器默认省略 profile 名。携带 Session id 的请求会通过单独的 `x-deepseek-harness-session-id` 标头发送该值，以保持会话连续性。插件贡献字段时，接收方按每个字段的名称和版本处理。即使没有任何扩展，基础请求也能使用。缺少某字段表示该项扩展未应用于本次请求。
+所选端点可以看到应用身份和显式设置的后缀。启动器默认省略 profile 名。Deepsleek 会省略 `x-deepseek-harness-session-id` 和 `x-deepseek-harness-user-id`。插件贡献字段时，接收方按每个字段的名称和版本处理。即使没有任何扩展，基础请求也能使用。缺少某字段表示该项扩展未应用于本次请求。

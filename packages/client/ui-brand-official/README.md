@@ -29,7 +29,7 @@ No additional setup is required for the home animation. The `official` profile a
 
 ### Choosing the profile
 
-With `DSH_CLIENT_BUILD_PROFILE=official`, the sidebar shows the Deepsleek shark and wordmark. Other profiles keep the shark mark and the localized local-build label supplied by the shell. Every profile uses the same shield on the conversation home page. Its hover effect respects the reduced-motion preference.
+Every build profile shows the Deepsleek shark and wordmark in the sidebar and uses the same shield on the conversation home page. Its hover effect respects the reduced-motion preference.
 
 ### Home feedback
 

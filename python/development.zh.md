@@ -111,4 +111,4 @@ pip install \
 
 选择要检查的代码版本，手动运行 [Release (Python)](../.github/workflows/python-release.yml)。工作流会构建全部六个 wheel 包，在 Linux 上用 Python 3.10 和 3.14 测试安装，检查文件名、元数据和[各项目的文件大小上限](../scripts/build-python-release.py)，并将 wheel 包与 `SHA256SUMS` 作为 `python-release-<wheel-version>` 产物保留七天。
 
-[GitLab 流水线](../.gitlab-ci.yml)会在 `python-v<repository-version>` 标签与根目录的 `package.json` 版本匹配时构建并验证同一组 wheel 包。两个工作流都不会发布软件包。Deepsleek 通过本仓库提供 SDK 和运行时源码。
+该工作流不会发布软件包。Deepsleek 通过本仓库提供 SDK 和运行时源码。

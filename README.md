@@ -10,10 +10,6 @@ It is built on an **everything-is-a-plugin** architecture and powered by [Cordis
 
 Documentation: [https://github.com/ordinarybob/Deepsleek/tree/main/docs](https://github.com/ordinarybob/Deepsleek/tree/main/docs)
 
-## Developer preview
-
-Deepsleek is in _developer preview_ and iterating rapidly. **Expect compatibility-breaking changes.**
-
 Review the [safety notice](SAFETY.md) before running the project.
 
 ## Run
@@ -56,18 +52,6 @@ Start with the [development guide](docs/development.md) and [architecture docume
 `pnpm run dev:web` builds and serves the Web UI in one terminal. It rebuilds the Web client bundles when you edit the source. `make help` lists the matching Make targets for Web and Desktop. The development guide's application commands section has the full command table.
 
 For agents, follow [AGENTS.md](AGENTS.md).
-
-## Citation
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={Deepsleek: Everything is a Plugin},
-  author={ordinarybob},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/ordinarybob/Deepsleek}},
-}
-```
 
 ## License
 

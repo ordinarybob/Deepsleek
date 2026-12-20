@@ -81,7 +81,7 @@
 
 #### 使用桌面端的辅助程序
 
-1. 安装已签名的 Windows x64 版 Deepsleek 桌面端，在安装目录的 `resources\app.asar.unpacked` 下找到 `dsh-cua-windows.exe`。请将它保留在原目录中，以便加载配套的运行时文件。
+1. 安装 Windows x64 版 Deepsleek 桌面端（若启用了智能应用控制，请使用已签名构建），在安装目录的 `resources\app.asar.unpacked` 下找到 `dsh-cua-windows.exe`。请将它保留在原目录中，以便加载配套的运行时文件。
 2. 打开 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（DSH 主目录默认为 `~/.dsh`）。请将 `<profile>` 替换为开启自动电脑操作的配置名称，例如 `desktop` 或 `web`。
 3. 将 `helperPath` 设为辅助程序的绝对路径。如果已有 `cua-windows` 条目，只需在其 `config` 中添加 `helperPath`，保留其他设置。否则，请添加以下条目，并将示例路径替换为实际路径：
 

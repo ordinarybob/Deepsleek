@@ -315,7 +315,7 @@ interface LlmImageRequestPricing {
 
 ## `AppIdentity`：应用归属
 
-每个适配器都通过 `attributionHeaders(identity?)` 发送[公开应用标识](../../packages/llm/llm/src/attribution.ts)。该函数只设置标准 `User-Agent` 标头，省略 OpenRouter 特有的标头。默认 `APP_IDENTITY` 从包 manifest（元数据清单）获取版本。CLI 和 Desktop 默认发送 `deepseek-harness/<version> (+<url>)`。启动器不会在标头中附加 profile 名。`APP_IDENTITY.suffix` 在每次使用时读取 `DSH_USER_AGENT_SUFFIX`。显式设置时，`userAgent()` 会在注释后追加该 RFC 9110 产品标记。无效的标记会使请求失败。应用标识不得包含密钥、本地路径、Session id、用户标识或任何请求特有的数据。请求携带 Session id 时，DeepSeek 适配器会通过单独的 `x-deepseek-harness-session-id` 标头发送该值，以保持会话连续性。
+每个适配器都通过 `attributionHeaders(identity?)` 发送[公开应用标识](../../packages/llm/llm/src/attribution.ts)。该函数只设置标准 `User-Agent` 标头，省略 OpenRouter 特有的标头。默认 `APP_IDENTITY` 从包 manifest（元数据清单）获取版本。CLI 和 Desktop 默认发送 `deepsleek/<version> (+<url>)`。启动器不会在标头中附加 profile 名。`APP_IDENTITY.suffix` 在每次使用时读取 `DSH_USER_AGENT_SUFFIX`。显式设置时，`userAgent()` 会在注释后追加该 RFC 9110 产品标记。无效的标记会使请求失败。应用标识不得包含密钥、本地路径、Session id、用户标识或任何请求特有的数据。DeepSeek 适配器会省略 `x-deepseek-harness-session-id`。
 
 ```ts type-equiv
 /**

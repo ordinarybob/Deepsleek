@@ -19,9 +19,9 @@ Claude Code、Cursor、VS Code 等应用可以借助 Deepsleek（DSH）内置的
 ## 安装 `dsh` 命令
 
 1. 安装[打包好的 Deepsleek 桌面端](../../../apps/desktop/packaging/README.zh.md)。Deepsleek 不通过 npm 发布命令行工具。
-2. 打开应用并在 macOS 的 **DeepSeek Harness** 菜单或 Windows 的**应用**菜单中选择**管理 dsh 命令…**。点击**安装**，如需管理员认证，请按提示完成。
+2. 打开应用并在 macOS 的 **Deepsleek** 菜单或 Windows 的**应用**菜单中选择**管理 dsh 命令…**。点击**安装**，如需管理员认证，请按提示完成。
 
-   ![macOS 的“DeepSeek Harness”菜单和 Windows 的“应用”菜单中的“管理 dsh 命令”](computer-use-install-dsh.zh.png)
+   ![macOS 的“Deepsleek”菜单和 Windows 的“应用”菜单中的“管理 dsh 命令”](computer-use-install-dsh.zh.png)
 
 3. 打开新的终端窗口，检查安装结果：
    - **macOS**：运行 `which dsh`，记下输出的绝对路径（通常为 `/usr/local/bin/dsh`）。

@@ -81,7 +81,7 @@ If Smart App Control blocks the locally compiled helper, you have three options:
 
 #### Use the signed Desktop helper
 
-1. Install a signed Windows x64 build of Deepsleek Desktop and locate `dsh-cua-windows.exe` under `resources\app.asar.unpacked` in the installation directory. Leave it in place alongside its runtime files.
+1. Install a Windows x64 build of Deepsleek Desktop (signed if Smart App Control is enabled) and locate `dsh-cua-windows.exe` under `resources\app.asar.unpacked` in the installation directory. Leave it in place alongside its runtime files.
 2. Open `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (`DSH_HOME` defaults to `~/.dsh`). Replace `<profile>` with the profile where you enabled computer use, such as `desktop` or `web`.
 3. Set `helperPath` to the executable's absolute path. If you already have a `cua-windows` entry, add only `helperPath` to its `config` and keep the other settings. Otherwise, add this entry with your actual path:
 

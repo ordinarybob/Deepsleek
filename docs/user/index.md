@@ -9,3 +9,5 @@ head:
 # Deepsleek
 
 English | [中文](index.zh.md)
+
+Start with the [Web UI guide](guide/index.md).
