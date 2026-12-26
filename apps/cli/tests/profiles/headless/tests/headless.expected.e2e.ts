@@ -303,24 +303,23 @@ async function persistedLogs(cwd: string, root: string = join(cwd, '.sessions'))
 
 describe('headless stream-json snapshots', () => {
 
-  it('preserves Auto through shutdown and requires its integration when reopening', async () => {
+  it('keeps Auto across shutdown and a restart without its reviewer until the user switches modes', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'headless-auto-shutdown-'))
     const options = {
       cwd,
       binScript: dshBinScript,
       configPath: autoShutdownOverlayPath,
       tsconfigPath,
-      env: { DSH_TELEMETRY_DISABLED: '1' },
     }
     const args = ['headless', '--patch', autoShutdownOverlayPath]
     let sessionId = ''
     try {
-      for (const wake of [1, 2]) {
+      for (const wake of [1, 2, 3]) {
         const result = await runLoaderSmoke({
           ...options,
           label: `Auto shutdown wake ${wake}`,
           binArgs: [
-            ...args, '--patch', autoIntegrationPath, '--json',
+            ...args, ...wake < 3 ? ['--patch', autoIntegrationPath] : [], '--json',
             ...wake === 1 ? ['--permission-mode', 'auto'] : ['--session-id', sessionId],
             'Record this wake without calling tools.',
           ],
@@ -342,32 +341,11 @@ describe('headless stream-json snapshots', () => {
           type: 'final', sessionId, reason: { kind: 'completed' }, text: 'AUTO_SHUTDOWN_OK',
         })
       }
-      const beforeRejectedRestore = (await persistedLogs(cwd, join(cwd, '.dsh', 'sessions')))[0]!.content
-      const unavailable = await runLoaderSmoke({
-        ...options,
-        label: 'Auto restore without its integration',
-        expectedExitCode: 1,
-        binArgs: [...args, '--json', '--session-id', sessionId, '--permission-mode', 'read-only', 'Continue.'],
-      })
-      expect(unavailable.stderr).toContain('cannot restore preset "auto" without its active integration')
-      expect(parseJsonl(unavailable.stdout).some(event => event.type === 'final')).toBe(false)
-      const afterRejectedRestore = (await persistedLogs(cwd, join(cwd, '.dsh', 'sessions')))[0]!.content
-      expect(afterRejectedRestore.startsWith(beforeRejectedRestore)).toBe(true)
-      // Restore records its seed boundary before live publication validates the saved permission.
-      const appended = parseJsonl(afterRejectedRestore.slice(beforeRejectedRestore.length))
-      expect(appended).toHaveLength(1)
-      const { time, ...marker } = appended[0]!
-      expect(typeof time).toBe('number')
-      expect(marker).toEqual({
-        type: 'session/end-seed',
-        seq: parseJsonl(beforeRejectedRestore).length - 1,
-        data: {},
-      })
       await runLoaderSmoke({
         ...options,
-        label: 'Change restored Auto to Read only with its integration',
+        label: 'Change restored Auto to Read only without its integration',
         binArgs: [
-          ...args, '--patch', autoIntegrationPath, '--json',
+          ...args, '--json',
           '--session-id', sessionId, '--permission-mode', 'read-only', 'Continue.',
         ],
         inspect: async () => {
@@ -375,7 +353,7 @@ describe('headless stream-json snapshots', () => {
           const restored = parseJsonl(log.content)
           expect(restored.filter(event => event.type === 'permission/preset').at(-1)?.data)
             .toEqual({ preset: 'read-only' })
-          expect(restored.filter(event => event.type === 'turn/end')).toHaveLength(3)
+          expect(restored.filter(event => event.type === 'turn/end')).toHaveLength(4)
         },
       })
     } finally {
@@ -397,7 +375,6 @@ describe('headless stream-json snapshots', () => {
       env: {
         ...REPLAY_CREDENTIAL_ENV,
         DSH_PERMISSION_MODE: 'danger-full-access',
-        DSH_TELEMETRY_DISABLED: '1',
         NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
       },
       inspect: async (cwd) => {
@@ -437,7 +414,6 @@ describe('headless stream-json snapshots', () => {
       tsconfigPath,
       env: {
         DSH_PERMISSION_MODE: 'danger-full-access',
-        DSH_TELEMETRY_DISABLED: '1',
         NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
       },
       inspect: async (cwd) => {
@@ -475,7 +451,6 @@ describe('headless stream-json snapshots', () => {
       tsconfigPath,
       expectedExitCode: 1,
       env: {
-        DSH_TELEMETRY_DISABLED: '1',
         NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
       },
     })
@@ -493,7 +468,6 @@ describe('headless stream-json snapshots', () => {
     const secondTask = 'Continue from the first wake of the resume proof.'
     const env = {
       DSH_PERMISSION_MODE: 'danger-full-access',
-      DSH_TELEMETRY_DISABLED: '1',
       NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
     }
     const cwd = await mkdtemp(join(tmpdir(), 'headless-session-resume-'))
@@ -557,7 +531,7 @@ describe('headless stream-json snapshots', () => {
         '--permission-mode', 'auto', '--approval-policy', 'never', '--json', 'Run the CLI probe.',
       ],
       tsconfigPath,
-      env: { DSH_AUTO_REVIEW_TEST_MODE: mode, DSH_TELEMETRY_DISABLED: '1' },
+      env: { DSH_AUTO_REVIEW_TEST_MODE: mode },
       inspect: async (cwd) => {
         const logs = await persistedLogs(cwd, join(cwd, '.dsh', 'sessions'))
         expect(logs).toHaveLength(1)
@@ -592,7 +566,7 @@ describe('headless stream-json snapshots', () => {
       label: 'headless absent Auto integration', tempDirPrefix: 'headless-auto-absent-',
       binScript: dshBinScript, configPath: headlessOverlayPath,
       binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, '--permission-mode', 'auto', '--json', 'Do it.'],
-      tsconfigPath, expectedExitCode: 1, env: { DSH_TELEMETRY_DISABLED: '1' },
+      tsconfigPath, expectedExitCode: 1,
     })
     const events = parseJsonl(result.stdout)
     expect(events).toHaveLength(1)
@@ -607,17 +581,25 @@ describe('headless stream-json snapshots', () => {
       const first = await runLoaderSmoke({
         label: 'headless Auto denied wake', cwd, binScript: dshBinScript, configPath: autoReviewOverlayPath,
         binArgs: [...args, '--permission-mode', 'auto', '--approval-policy', 'never', 'Run the CLI probe.'], tsconfigPath,
-        env: { DSH_AUTO_REVIEW_TEST_MODE: 'deny', DSH_TELEMETRY_DISABLED: '1' },
+        env: { DSH_AUTO_REVIEW_TEST_MODE: 'deny' },
       })
       const sessionId = parseJsonl(first.stdout)[0]?.sessionId
       if (typeof sessionId !== 'string') throw new Error('missing Auto Session identity')
       expect(parseJsonl(first.stdout).find(event => event.type === 'tool_result')).toMatchObject({
         error: { code: 'AUTO_REVIEW_DENIED' },
       })
-      const second = await runLoaderSmoke({
+      const unreviewed = await runLoaderSmoke({
+        label: 'headless Auto wake without the reviewer', cwd, binScript: dshBinScript, configPath: headlessOverlayPath,
+        binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, '--json', '--session-id', sessionId, 'Retry the CLI probe.'],
+        tsconfigPath,
+      })
+      const refused = parseJsonl(unreviewed.stdout).find(event => event.type === 'tool_result')
+      expect(refused?.status).toBe('error')
+      expect(refused?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
+      const reviewed = await runLoaderSmoke({
         label: 'headless Auto authorized wake', cwd, binScript: dshBinScript, configPath: autoReviewOverlayPath,
         binArgs: [...args, '--session-id', sessionId, 'I authorize the exact CLI probe. Retry it.'], tsconfigPath,
-        env: { DSH_AUTO_REVIEW_TEST_MODE: 'allow', DSH_TELEMETRY_DISABLED: '1' },
+        env: { DSH_AUTO_REVIEW_TEST_MODE: 'allow' },
         inspect: async (directory) => {
           const logs = await persistedLogs(directory, join(directory, '.dsh', 'sessions'))
           expect(logs).toHaveLength(1)
@@ -625,17 +607,24 @@ describe('headless stream-json snapshots', () => {
           const sources = events.filter(event => event.type === 'user/message')
             .map(event => (event.data as { source: { kind: string } }).source)
             .filter(source => source.kind === 'user')
-          expect(sources).toEqual([{ kind: 'user' }, { kind: 'user' }])
+          expect(sources).toEqual([{ kind: 'user' }, { kind: 'user' }, { kind: 'user' }])
           expect(events.filter(event => event.type === 'permission/preset').at(-1)?.data).toEqual({ preset: 'auto' })
-          expect(events.some(event => event.type === 'approval/asked')).toBe(false)
+          expect(events.filter(event => event.type === 'approval/policy').at(-1)?.data).toEqual({ policy: 'never' })
+          // Only the wake without a reviewer asks for approval. The saved policy rejects it without prompting.
+          const decisions = events.filter(event => event.type === 'approval/asked' || event.type === 'approval/decided')
+          expect(decisions).toMatchObject([
+            { type: 'approval/asked' },
+            { type: 'approval/decided', data: { outcome: 'rejected' } },
+          ])
+          expect(decisions[0]).toHaveProperty('data.reason', expect.stringContaining('Auto review is not running'))
         },
       })
-      expect(parseJsonl(second.stdout).at(-1)).toMatchObject({
+      expect(parseJsonl(reviewed.stdout).at(-1)).toMatchObject({
         type: 'final', sessionId, reason: { kind: 'completed' },
         text: 'CLI tool round trip complete: CLI_TOOL_ROUND_TRIP',
       })
     } finally { await rm(cwd, { recursive: true, force: true }) }
-  }, LOADER_SMOKE_TEST_TIMEOUT_MS * 2)
+  }, LOADER_SMOKE_TEST_TIMEOUT_MS * 3)
 
   it('prints a terminal model failure through the product headless profile command', async () => {
     const result = await runLoaderSmoke({
@@ -648,7 +637,6 @@ describe('headless stream-json snapshots', () => {
       expectedExitCode: 1,
       env: {
         DSH_CLI_MOCK_FAILURE: '1',
-        DSH_TELEMETRY_DISABLED: '1',
         NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
       },
     })
@@ -672,7 +660,6 @@ describe('headless stream-json snapshots', () => {
       tsconfigPath,
       env: {
         DSH_PERMISSION_MODE: 'danger-full-access',
-        DSH_TELEMETRY_DISABLED: '1',
         NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
       },
     })

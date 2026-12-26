@@ -17,13 +17,13 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'cua-windows-selection-'))
   onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
   const run = {
-    id: 123, run_attempt: 2, path: '.github/workflows/release-publish.yml', event: 'workflow_dispatch',
+    id: 123, run_attempt: 2, path: '.github/workflows/release-package.yml', event: 'workflow_dispatch',
     head_sha: commit, status: 'completed', conclusion: 'failure',
     repository: { full_name: repository }, head_repository: { full_name: repository },
   }
   const signing = { name: signStep, conclusion: 'success' }
   const producer = { name: jobName, run_attempt: 1, conclusion: 'success', steps: [signing] }
-  const jobs = [producer, { name: 'Publish to npm', run_attempt: 2, conclusion: 'failure', steps: [] }]
+  const jobs = [producer, { name: 'Pack npm tarballs', run_attempt: 2, conclusion: 'failure', steps: [] }]
   const artifact = { id: 456, name: artifactName, size_in_bytes: 4096, expired: false }
   const artifacts = [artifact]
   const preload = join(root, 'github.mjs')
@@ -31,7 +31,7 @@ function fixture() {
 const data = JSON.parse(readFileSync('data.json', 'utf8'))
 globalThis.fetch = async input => {
   const { pathname, searchParams } = new URL(input)
-  if (pathname === '/repos/${repository}/actions/workflows/release-publish.yml/runs') {
+  if (pathname === '/repos/${repository}/actions/workflows/release-package.yml/runs') {
     if (process.env.CUA_WINDOWS_RUN_ID || searchParams.get('head_sha') !== '${commit}'
       || searchParams.get('event') !== 'workflow_dispatch' || searchParams.get('status') !== 'completed') return new Response(null, { status: 400 })
     return Response.json({ workflow_runs: process.env.GITHUB_RUN_ID === '123' ? [] : [{ id: 123 }] })

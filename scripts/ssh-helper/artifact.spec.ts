@@ -1,31 +1,44 @@
-import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { chmod, cp, link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { create as createTar } from 'tar'
 import { expect, it, onTestFinished } from 'vitest'
-import { artifactManifestSchema, fileDigest, payloadFiles, SSH_HELPER_TARGETS, verifyPayload } from './artifact.ts'
+import { artifactManifestSchema, fileDigest, payloadFiles, preparePayloadFiles, SSH_HELPER_TARGETS, verifyPayload } from './artifact.ts'
 import { macosDeploymentVersions } from './native.ts'
 import { extractHelper } from '../verify-ssh-helper-artifact.ts'
 import { prepareSshRelease } from './release.ts'
+import primaryLock from '../primary-runtime/lock.json' with { type: 'json' }
 
-async function fixture() {
+async function fixture(mask = 0o022) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-helper-archive-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const payload = join(root, 'dsh-ssh-helper')
   await mkdir(join(payload, 'native/system'), { recursive: true })
   await writeFile(join(payload, 'dsh-ssh-helper'), 'fixture executable')
   await writeFile(join(payload, 'native/system/package.json'), '{}')
+  // Model the builder's file modes without changing the test process's umask.
+  if (process.platform !== 'win32') {
+    await chmod(join(payload, 'dsh-ssh-helper'), 0o777 & ~mask)
+    await chmod(join(payload, 'native/system/package.json'), 0o666 & ~mask)
+  }
   const metadata = {
     format: 1, version: '1.0.0', commit: 'a'.repeat(40), dirty: false,
     target: 'node24-linux-x64', protocol: 2, nodeVersion: 'v24.1.0',
-    files: await Promise.all((await payloadFiles(payload)).map(async path => ({
-      path, sha256: await fileDigest(join(payload, path)), mode: (await lstat(join(payload, path))).mode & 0o777,
-    }))),
+    files: await preparePayloadFiles(payload),
   }
   const save = async () => { await writeFile(join(payload, 'manifest.json'), JSON.stringify(metadata)) }
   await save()
   return { root, payload, metadata, save }
 }
+
+it('pins pkg to the shared Node release while keeping the public SSH target', () => {
+  const plan = execFileSync(process.execPath, [
+    '--import', 'tsx/esm', 'scripts/build-exe-for-ssh-helper.ts', '--dry-run', '--target=node24-macos-arm64',
+  ], { cwd: join(import.meta.dirname, '../..'), encoding: 'utf8' })
+  expect(plan).toContain('SSH helper node24-macos-arm64:')
+  expect(plan).toContain(`pkg --sea --targets node${primaryLock.nodeVersion}-macos-arm64`)
+})
 
 it('validates the exact unpacked inventory and rejects altered bytes', async () => {
   const test = await fixture()
@@ -55,8 +68,16 @@ it.each(['../outside', '/absolute', 'a/../b', 'a\\b', 'a//b'])('rejects unsafe m
 
 it.skipIf(process.platform === 'win32')('rejects links before extracting an archive', async () => {
   const test = await fixture()
-  await symlink('/etc/passwd', join(test.payload, 'outside'))
+  const alias = join(test.root, 'alias')
+  await symlink(test.payload, alias)
+  await expect(preparePayloadFiles(alias)).rejects.toThrow('staging root')
+  const source = join(test.root, 'source')
+  await writeFile(source, 'source')
+  await chmod(source, 0o664)
+  await symlink(source, join(test.payload, 'outside'))
   await expect(payloadFiles(test.payload)).rejects.toThrow('symbolic link')
+  await expect(preparePayloadFiles(test.payload)).rejects.toThrow('symbolic link')
+  expect((await lstat(source)).mode & 0o777).toBe(0o664)
   const archive = join(test.root, 'linked.tar.gz')
   await createTar({ cwd: test.root, file: archive, gzip: true }, ['dsh-ssh-helper'])
   const extracted = join(test.root, 'unpack')
@@ -64,8 +85,19 @@ it.skipIf(process.platform === 'win32')('rejects links before extracting an arch
   await expect(extractHelper(archive, extracted)).rejects.toThrow('Invalid SSH helper archive entry')
 })
 
-it('extracts and verifies a portable archive in a new directory', async () => {
+it.skipIf(process.platform === 'win32')('leaves a hard-linked source untouched during staging', async () => {
   const test = await fixture()
+  const source = join(test.root, 'source')
+  await writeFile(source, 'source')
+  await chmod(source, 0o664)
+  await link(source, join(test.payload, 'linked'))
+  await expect(preparePayloadFiles(test.payload)).rejects.toThrow('hard link')
+  expect((await lstat(source)).mode & 0o777).toBe(0o664)
+})
+
+it.each(['0002', '0022'])('extracts and verifies a portable archive built with umask %s', async (mask) => {
+  const test = await fixture(Number.parseInt(mask, 8))
+  if (process.platform !== 'win32') expect(test.metadata.files.map(file => file.mode)).toEqual([0o755, 0o644])
   const archive = join(test.root, 'helper.tar.gz')
   await createTar({ cwd: test.root, file: archive, gzip: true, portable: true }, ['dsh-ssh-helper'])
   const extracted = join(test.root, 'relocated')
@@ -74,6 +106,10 @@ it('extracts and verifies a portable archive in a new directory', async () => {
   expect(dirname(directory)).toBe(extracted)
   expect(await verifyPayload(directory)).toEqual(test.metadata)
   expect(await readFile(join(directory, 'dsh-ssh-helper'), 'utf8')).toBe('fixture executable')
+  if (process.platform !== 'win32') {
+    await chmod(join(directory, 'dsh-ssh-helper'), 0o775)
+    await expect(verifyPayload(directory)).rejects.toThrow('permissions differ')
+  }
 })
 
 it('reads minimum macOS versions without accepting a linked library version as the OS version', () => {

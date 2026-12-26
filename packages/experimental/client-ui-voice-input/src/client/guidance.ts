@@ -4,13 +4,8 @@ import type { SpeechProviderView } from '@deepseek-ai/dsh-experimental-speech-to
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
 
-/**
- * What a click on the microphone shows instead of recording.
- * `install`: download the selected local model; `install-or-sign-in`: automatic selection fell back to an unprepared local
- * model while signing in would enable cloud recognition; `sign-in`: the selected cloud provider needs a DeepSeek account;
- * `unavailable`: readiness is unknown, progressing or failed.
- */
-export type VoiceGuidance = 'install' | 'install-or-sign-in' | 'sign-in' | 'unavailable'
+/** What a click on the microphone shows in place of recording. */
+export type VoiceGuidance = 'install' | 'credentials' | 'unavailable'
 
 /**
  * Find the provider the saved selection resolves to.
@@ -40,9 +35,6 @@ export function canRecord(provider: SpeechProviderView | undefined): boolean {
   return phase === 'ready' || phase === 'standby' || phase === 'waking'
 }
 
-/** `sign-in-required` is the only reason a provider is `unavailable`. */
-const needsSignIn = (provider: SpeechProviderView): boolean => provider.preparation.phase === 'unavailable'
-
 /**
  * Choose the guidance a microphone click shows instead of recording.
  * @param catalog - latest Host catalog.
@@ -53,10 +45,8 @@ export function voiceGuidance(catalog: SpeechCatalog | null, connected: boolean)
   const provider = selectedProvider(catalog)
   if (!connected || catalog === null || provider === undefined) return 'unavailable'
   if (canRecord(provider)) return null
-  if (provider.location === 'cloud' && needsSignIn(provider)) return 'sign-in'
-  if (provider.location !== 'host-local' || provider.preparation.phase !== 'unprepared') return 'unavailable'
-  const signInWouldHelp = catalog.selection.mode === 'auto' && catalog.providers.some(row => row.location === 'cloud' && needsSignIn(row))
-  return signInWouldHelp ? 'install-or-sign-in' : 'install'
+  if (provider.location === 'cloud' && provider.preparation.phase === 'unavailable') return 'credentials'
+  return provider.location === 'host-local' && provider.preparation.phase === 'unprepared' ? 'install' : 'unavailable'
 }
 
 /**

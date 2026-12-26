@@ -21,8 +21,8 @@
   en: 8a9578bbc700c0bf
   zh: 8ee46e5ef1cf3972
 /agent-note-keep-cleanup-dependencies-usable-until-consumers-finish/p0-findings/authorization-loses-required-observation-or-an-accepted-credential-write:
-  en: 0532e871788d6ef7
-  zh: 75131f43216bd05f
+  en: 8f7837d916969e05
+  zh: 27b0fefe6a067731
 /agent-note-keep-cleanup-dependencies-usable-until-consumers-finish/p0-findings/ssh-disables-cleanup-requests-before-dependent-process-cleanup-finishes:
   en: 85fb2b564bc40230
   zh: 97c3e794124f8044
@@ -30,14 +30,14 @@
   en: faa50d48dca589c5
   zh: a9e651ccff96ae31
 /agent-note-keep-cleanup-dependencies-usable-until-consumers-finish/scope-and-existing-decisions:
-  en: 5f5383609a382aca
-  zh: 246666e68c844226
+  en: 25487f186a5e2a01
+  zh: fdd7a7d1067f2e58
 /agent-note-keep-cleanup-dependencies-usable-until-consumers-finish/alternatives-considered:
   en: 383a83fd09d3fe0d
   zh: cf55505415b6f197
 /agent-note-keep-cleanup-dependencies-usable-until-consumers-finish/acceptance-criteria:
-  en: 57057426039f75f4
-  zh: 16dbf1d3ca83783a
+  en: 7e5e82e044b95ae9
+  zh: 0ce00be2b4a50ff7
 /agent-note-keep-cleanup-dependencies-usable-until-consumers-finish/risks:
   en: 4520eb132dfe9032
   zh: 55b01317ecea3d31

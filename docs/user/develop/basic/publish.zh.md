@@ -8,12 +8,12 @@
 
 ## 两个概念，两种 manifest
 
-安装机制建立在两个概念之上。二者都由一份 `package.json` 描述，但它们在 `dsh` 键下携带的 manifest（元数据清单）种类不同，回答的问题也不同：
+插件安装机制在 `package.json` 的 `dsh` 键下使用两种不同的 manifest（元数据清单）：
 
-- **组合包**是附带一个配置层的 npm 包。它的 manifest 声明 `dsh.bundle`，回答的是"这个包贡献什么？"：一个插入或覆盖插件行的 patch 文件。
-- **profile** 是位于 `$DSH_HOME/profiles/<name>` 下、描述一份可启动组合的目录。它的 manifest 声明 `dsh.profile`，回答的是"这套配置由哪些组合包按什么顺序组成？"。
+- **组合包**是附带配置层的 npm 包。其 manifest 声明 `dsh.bundle`，指向用于插入或覆盖插件行的 patch 文件。
+- **profile** 是位于 `$DSH_HOME/profiles/<name>` 下、定义可运行组合的目录。其 manifest 声明 `dsh.profile`，按顺序列出构成该环境的组合包。
 
-组合包是你编写并分发的东西；profile 是用户用 `dsh --profile <name>` 启动的东西。没有东西同时是两者。
+你编写并分发组合包。用户用 `dsh --profile <name>` 启动 profile。没有任何东西既是组合包又是 profile。
 
 ### 组合包 manifest
 
@@ -158,18 +158,20 @@ dsh --profile demo
 
 遇到 `--help` 时，提供方不会发布该服务，所以这些行不会激活。Loader 只挂载一次组合，等待每一行的普通注入，再基于其已注入的上下文求值该行的 `!!js` 配置。
 
-## 从 GitHub 安装：构建脚本这道坎
+<a id="从-github-安装构建脚本这道坎"></a>
 
-发布到注册表不是必须的——用户可以直接从 git 托管安装：
+## 从 GitHub 安装
+
+你不必发布到注册表。用户可以直接从 Git 托管服务安装：
 
 ```sh
 dsh plugin --profile demo add github:you/hello-plugin
 ```
 
-但 git 安装拉取的是**源码，不是构建产物**：没有任何环节运行你的 `build` 脚本，因此 TypeScript 包到手时没有 `lib/` 输出，加载会失败。必须两边各做一件事：
+Git 安装拉取的是**源码文件，不是构建产物**。没有任何环节运行你的 `build` 脚本，因此 TypeScript 包到手时没有 `lib/` 输出，加载会失败。作者和用户必须各做一件事：
 
-- **作者**提供一个 `prepare` 脚本——pnpm 在 git 安装后运行它——从源码构建出发布入口，且必须自包含：不能假设仅开发环境才有的上下文，例如旁边有一份 monorepo checkout。专用的 tsdown 配置可以直接转译 `src/`，不用项目引用，也不做类型检查。
-- **用户**为构建授权。pnpm ≥10 在得到显式允许之前拒绝运行 git 依赖的 `prepare` 脚本，所以第一次 `add` 会失败；`dsh` 会指出修法——把 pnpm 打印的确切包键复制进该 profile 的 `pnpm-workspace.yaml`：
+- **作者**：提供一个 `prepare` 脚本。pnpm 在 Git 安装后运行它。该脚本必须独立地从源码构建出发布入口。它不能依赖仅开发环境才有的上下文，例如旁边的一份 monorepo checkout。单独的 tsdown 配置可以直接转译 `src/`，不用项目引用，也不做类型检查。
+- **用户**：允许构建。在你允许之前，pnpm ≥10 拒绝运行 Git 依赖的 `prepare` 脚本，所以第一次 `add` 会失败。`dsh` 会说明修法：把 pnpm 打印的确切包键复制进该 profile 的 `pnpm-workspace.yaml`：
 
   ```yaml
   allowBuilds:
@@ -178,12 +180,12 @@ dsh plugin --profile demo add github:you/hello-plugin
 
   然后重新执行 `add`。
 
-请把这项授权视为**允许该包的代码在安装时于你的机器上执行**，且不在 agent 运行的任何沙箱之内。只对源码可信的包授权，并锁定 commit（`github:you/hello-plugin#<sha>`），让后续推送无法悄悄改变实际运行的内容。
+把包加入 `allowBuilds` **会让它的代码在安装时于你的机器上运行**，且不在任何 agent 沙箱之内。只允许源码可信的包。锁定一个 commit（`github:you/hello-plugin#<sha>`），让后续推送无法悄悄改变实际运行的代码。
 
-如果不想让用户做这项授权，就改为分发构建产物——以下两种形式都不需要任何构建权限：
+如果你不想让用户把你的包加入 `allowBuilds`，就分发构建产物。这样用户不需要任何构建权限：
 
-- **发布到 npm**，在 `pnpm publish` 时构建好 `lib/`；`dsh plugin add your-package` 安装的就是预构建代码。
-- **交付 tarball**：用 `pnpm pack` 打包；用户执行 `dsh plugin add ./hello-plugin-0.1.0.tgz`。
+- **发布到 npm**：在 `pnpm publish` 时构建好 `lib/`；`dsh plugin add your-package` 安装的就是预构建代码。
+- **分发 tarball**：用 `pnpm pack` 打包；用户执行 `dsh plugin add ./hello-plugin-0.1.0.tgz`。
 
 ## 下一步
 

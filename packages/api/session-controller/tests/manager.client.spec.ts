@@ -616,9 +616,10 @@ describe('list lifecycle', () => {
     const titleFrame = (title: string, seq: number) => {
       manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'title', val: title }], seq })
     }
-    titleFrame('Newest', 4)
+    titleFrame('First', 4)
     titleFrame('Stale', 3)
-    titleFrame('Equal', 4)
+    // The ordered control stream may republish at an unchanged seq; the later frame wins.
+    titleFrame('Newest', 4)
     remote.session.list.mockResolvedValue(ok({
       items: [summary(S1), summary(S2, { updatedAt: 200 })] as never[],
     }))

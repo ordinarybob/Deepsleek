@@ -15,7 +15,7 @@ import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-p
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TerminalSessionService, { TerminalBackendCleanupError, type TerminalSessionId } from '@deepseek-ai/dsh-terminal'
 import type { TerminalSendRequest, TerminalWaitReason } from '@deepseek-ai/dsh-terminal'
-import { BashTerminalBackend, PWSH_PROMPT_SETUP } from '@deepseek-ai/dsh-terminal-bash'
+import { BashTerminalBackend, PWSH_BOOTSTRAP, PWSH_BOOTSTRAP_ARGS, PWSH_PROMPT_SETUP } from '@deepseek-ai/dsh-terminal-bash'
 import { ENCODING_PREAMBLE } from '@deepseek-ai/dsh-pwsh-local'
 import * as ptyLocal from '@deepseek-ai/dsh-terminal-bash'
 import type { ResolvedConfig } from '@deepseek-ai/dsh-terminal-bash/src/config.ts'
@@ -301,7 +301,7 @@ describe('BashTerminalBackend startup rollback', () => {
       cwd: '/work',
       graceMs: 10,
       env: {
-        TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat', PS1: 'dsh> ', BASH_SILENCE_DEPRECATION_WARNING: '1',
+        TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat', PS1: 'dsh> ', BASH_SILENCE_DEPRECATION_WARNING: '1', HISTFILE: '',
         PROMPT_COMMAND: 'printf "\\033]133;D;%s\\007" "$?"; PS1=\'dsh> \'',
         DSH_SHELL: '1', DSH_SESSION_ID: 'agent', DSH_PTY_SESSION_ID: 'pty-1',
       },
@@ -335,7 +335,7 @@ describe('BashTerminalBackend startup rollback', () => {
       spawnTerminal,
       () => session,
     )
-    const owner = await agent(ctx, '/session-workspace')
+    const owner = await agent(ctx, resolve('/session-workspace'))
     setSandboxMode(owner.session, 'workspace-write')
     expect(await backend.spawn(spec(owner))).toBe(session)
 
@@ -448,7 +448,7 @@ describe('BashTerminalBackend startup rollback', () => {
     await session.close('test complete')
   })
 
-  it('bootstraps a pwsh dialect through the prompt function and scrubs bash-only env', async () => {
+  it('bootstraps a pwsh dialect through startup arguments, types nothing, and scrubs bash-only env', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     await ctx.plugin(EmptySandbox)
@@ -457,13 +457,13 @@ describe('BashTerminalBackend startup rollback', () => {
     await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: '/workspace' })
     let spawned: SubprocessTerminalSpawnSpec | undefined
     let sent: TerminalSendRequest | undefined
-    const session = {
+    const session = Object.assign(stubLocalSession(), {
       motd: '',
       startSend: (request: TerminalSendRequest) => {
         sent = request
         return {
           done: Promise.resolve({
-            viewport: 'setup-echo dsh> ', waitReason: 'stdin_read' as const,
+            viewport: 'dsh> ', waitReason: 'stdin_read' as const,
             sessionStatus: { kind: 'running' as const }, truncated: false,
           }),
           readOutput: () => ({ delta: '', truncated: false }),
@@ -471,21 +471,41 @@ describe('BashTerminalBackend startup rollback', () => {
         }
       },
       read: () => ({ text: '', totalLines: 0, lineBegin: 0, lineEnd: 0, truncated: false }),
-    } as unknown as LocalPtySession
+    })
     const backend = new BashTerminalBackend(
       ctx,
-      { ...config(), shellDialect: 'pwsh', shellPath: 'pwsh' },
+      { ...config(), shellDialect: 'pwsh', shellPath: 'pwsh', shellArgs: ['-NoLogo', '-NoProfile'] },
       async (spec) => { spawned = spec; return terminalHandle() },
       () => session,
     )
     expect(await backend.spawn(spec(await agent(ctx)))).toBe(session)
-    expect(sent).toMatchObject({ text: ENCODING_PREAMBLE + PWSH_PROMPT_SETUP, submit: true })
-    expect(session.motd).toBe('setup-echo dsh> ')
+    // Typed setup would be echoed and accepted by PSReadLine as a history line.
+    expect(sent).toMatchObject({ text: '', submit: false })
+    expect(session.motd).toBe('dsh> ')
+    expect(spawned?.argv).toEqual(['pwsh', '-NoLogo', '-NoProfile', ...PWSH_BOOTSTRAP_ARGS])
+    expect(PWSH_BOOTSTRAP_ARGS.slice(0, 2)).toEqual(['-NoExit', '-EncodedCommand'])
+    expect(Buffer.from(PWSH_BOOTSTRAP_ARGS[2] ?? '', 'base64').toString('utf16le')).toBe(PWSH_BOOTSTRAP)
     expect(spawned?.env).toMatchObject({
       TERM: 'dumb', NO_COLOR: '1', DSH_SHELL: '1', DSH_SESSION_ID: 'agent', DSH_PTY_SESSION_ID: 'pty-1',
     })
     expect(spawned?.env?.PS1).toBeUndefined()
     expect(spawned?.env?.PROMPT_COMMAND).toBeUndefined()
+  })
+
+  it('detaches PSReadLine from the user history before the first prompt', () => {
+    expect(PWSH_BOOTSTRAP.startsWith(ENCODING_PREAMBLE)).toBe(true)
+    expect(PWSH_BOOTSTRAP).toContain(PWSH_PROMPT_SETUP)
+    // History options precede every prompt definition, so they are in force when
+    // PSReadLine first reads history at its first ReadLine.
+    const options = PWSH_BOOTSTRAP.indexOf('Set-PSReadLineOption @o')
+    expect(options).toBeGreaterThan(0)
+    expect(options).toBeLessThan(PWSH_BOOTSTRAP.indexOf('function prompt'))
+    expect(PWSH_BOOTSTRAP).toContain("HistorySaveStyle = 'SaveNothing'")
+    expect(PWSH_BOOTSTRAP).toContain("HistorySavePath = Join-Path ([IO.Path]::GetTempPath()) ('dsh-pwsh-history-' + [guid]::NewGuid() + '.txt')")
+    expect(PWSH_BOOTSTRAP).toContain("$o.PredictionSource = 'None'")
+    // The one-shot first prompt clears the recorded bootstrap command before
+    // PSReadLine seeds its recall list from Get-History.
+    expect(PWSH_BOOTSTRAP).toMatch(/function prompt \{ Clear-History; \$\{function:global:prompt\} = \$global:__dshPrompt;/)
   })
 
   it('keeps waiting for stdin_read when the first settled output only echoes the prompt literal', async () => {

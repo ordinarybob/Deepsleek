@@ -210,6 +210,14 @@ describe('the shipped dsh-doc skill', () => {
     expect(JSON.parse(readFileSync(join(root, 'apps/cli/package.json'), 'utf8'))).toMatchObject({ name: '@deepseek-ai/dsh' })
     expect(statSync(join(root, 'pnpm-workspace.yaml')).isFile()).toBe(true)
     expect(statSync(join(root, 'docs/user/index.md')).isFile()).toBe(true)
+    for (const [reference, file] of [
+      ['locate-docs.md', 'user/guide/index.md'],
+      ['locate-docs.md', 'user/guide/providers.md'],
+      ['upgrading.md', 'upgrade-guide/v0.3.0-rc.3/pristine-profiles/guide.md'],
+    ] as const) {
+      expect(readFileSync(join(skill, 'references', reference), 'utf8'), reference).toContain(`\`${file}\``)
+      expect(statSync(join(root, 'docs', file)).isFile(), file).toBe(true)
+    }
     expect(statSync(join(root, 'packages/README.md')).isFile()).toBe(true)
   })
 

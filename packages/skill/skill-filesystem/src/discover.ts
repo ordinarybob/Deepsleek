@@ -10,7 +10,7 @@
  */
 
 import type * as nodePath from 'node:path'
-import type { FileSystem } from '@deepseek-ai/dsh-fs'
+import type { FileSystem, FsDirEntry } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
 
 /** Skill sources produced by filesystem root discovery. */
@@ -43,6 +43,8 @@ export interface SkillDiscoveryRequest {
 export interface SkillDiscoveryHost {
   /** `FileSystem`-aligned file operations on the target host. */
   readonly files: SkillDiscoveryFiles
+  /** Local listings can isolate a denied child when the filesystem maps the same directory. */
+  readonly listLocalNames?: (path: string) => Promise<string[] | undefined>
   /** Path utilities for the target platform. */
   readonly path: typeof nodePath
   /** Base working directory for resolving relative `projectCwd`. */
@@ -140,6 +142,11 @@ export async function scanSkillRoots(
     return code === 'ENOENT' || code === 'ENOTDIR' || code === 'FS_NOT_FOUND' || code === 'FS_NOT_DIRECTORY'
   }
 
+  const isDenied = (error: unknown): boolean => {
+    const code = codeOf(error)
+    return code === 'EACCES' || code === 'EPERM' || code === 'FS_PERMISSION_DENIED'
+  }
+
   const messageOf = (error: unknown): string => {
     if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') {
       return error.message
@@ -212,17 +219,52 @@ export async function scanSkillRoots(
       return true
     }
 
-    try {
-      let listed
+    const warn = (locatorPath: string, message: string): boolean =>
+      admitEntry({ kind: 'warning', locatorPath, message }, locatorPath.length + message.length + ENTRY_OVERHEAD_UNITS)
+
+    const listRoot = async (): Promise<FsDirEntry[]> => {
+      const rootTarget = await host.files.resolve(spec.path, resolveOptions)
       try {
-        const rootTarget = await host.files.resolve(spec.path, resolveOptions)
-        listed = await host.files.listDir(rootTarget, host.signal)
+        return await host.files.listDir(rootTarget, host.signal)
       } catch (error) {
-        if (isAbsent(error)) {
-          roots.push({ source: spec.source, path: spec.path, entries })
-          continue
+        host.signal?.throwIfAborted()
+        const listNames = host.listLocalNames
+        if (!isDenied(error) || listNames === undefined) throw error
+        // listDir also stats each child. Retry only a local directory with a known
+        // host mapping, leaving all resolution and reads with the same provider.
+        const names = await listNames(spec.path)
+        if (names === undefined) throw error
+        const listed: FsDirEntry[] = []
+        for (const name of names) {
+          host.signal?.throwIfAborted()
+          const path = host.path.join(spec.path, name)
+          try {
+            const target = await host.files.resolve(path, resolveOptions)
+            const info = await host.files.stat(target, host.signal)
+            if (info !== undefined) listed.push({ name, target, type: info.type })
+          } catch (childError) {
+            host.signal?.throwIfAborted()
+            if (isAbsent(childError)) continue
+            if (!isDenied(childError)) throw childError
+            if (!warn(path, `permission denied: ${messageOf(childError)}`)) break
+          }
         }
-        throw error
+        return listed
+      }
+    }
+
+    try {
+      let listed: FsDirEntry[]
+      try {
+        listed = await listRoot()
+      } catch (error) {
+        host.signal?.throwIfAborted()
+        if (isDenied(error) && host.listLocalNames !== undefined) {
+          warn(spec.path, `permission denied: ${messageOf(error)}`)
+        } else if (!isAbsent(error)) {
+          throw error
+        }
+        listed = []
       }
 
       const sorted = [...listed].sort((a, b) => a.name.localeCompare(b.name))
@@ -239,53 +281,34 @@ export async function scanSkillRoots(
         if (locator === undefined) continue
         const { path: locatorPath, directory } = locator
 
-        let target
         try {
-          target = await host.files.resolve(locatorPath, resolveOptions)
+          const target = await host.files.resolve(locatorPath, resolveOptions)
+          host.signal?.throwIfAborted()
+          const info = await host.files.stat(target, host.signal)
+          if (info === undefined || info.type !== 'file') continue
+          if (maxUnits !== undefined && info.size !== undefined) {
+            const remainingUnits = Math.max(0, maxUnits - usedUnits)
+            if (info.size > remainingUnits) {
+              rootError = `cannot read "${locatorPath}": ${info.size} bytes exceeds the ${remainingUnits}-byte limit`
+              break
+            }
+          }
+          const resolvedPath = host.files.processPath(target)
+          const content = await host.files.readText(target, host.signal)
+          host.signal?.throwIfAborted()
+          const fileUnits = locatorPath.length + directory.length + resolvedPath.length + content.length + ENTRY_OVERHEAD_UNITS
+          if (!admitEntry({ kind: 'file', locatorPath, directory, resolvedPath, content }, fileUnits)) break
         } catch (error) {
           host.signal?.throwIfAborted()
           if (isAbsent(error)) continue
-          throw error
-        }
-        host.signal?.throwIfAborted()
-
-        let info
-        try {
-          info = await host.files.stat(target, host.signal)
-        } catch (error) {
-          host.signal?.throwIfAborted()
-          if (isAbsent(error)) continue
-          throw error
-        }
-        if (info === undefined || info.type !== 'file') continue
-
-        if (maxUnits !== undefined && info.size !== undefined) {
-          const remainingUnits = Math.max(0, maxUnits - usedUnits)
-          if (info.size > remainingUnits) {
-            rootError = `cannot read "${locatorPath}": ${info.size} bytes exceeds the ${remainingUnits}-byte limit`
-            break
+          if (isDenied(error)) {
+            if (!warn(locatorPath, `permission denied: ${messageOf(error)}`)) break
+          } else if (codeOf(error) === 'FS_NOT_TEXT') {
+            if (!warn(locatorPath, `failed to read text file at ${locatorPath}: ${messageOf(error)}`)) break
+          } else {
+            throw error
           }
         }
-
-        const resolvedPath = host.files.processPath(target)
-        let content: string
-        try {
-          content = await host.files.readText(target, host.signal)
-        } catch (error) {
-          host.signal?.throwIfAborted()
-          if (isAbsent(error)) continue
-          if (codeOf(error) === 'FS_NOT_TEXT') {
-            const warningMessage = `failed to read text file at ${target.displayPath}: ${messageOf(error)}`
-            const warningUnits = locatorPath.length + warningMessage.length + ENTRY_OVERHEAD_UNITS
-            if (!admitEntry({ kind: 'warning', locatorPath, message: warningMessage }, warningUnits)) break
-            continue
-          }
-          throw error
-        }
-        host.signal?.throwIfAborted()
-
-        const fileUnits = locatorPath.length + directory.length + resolvedPath.length + content.length + ENTRY_OVERHEAD_UNITS
-        if (!admitEntry({ kind: 'file', locatorPath, directory, resolvedPath, content }, fileUnits)) break
       }
 
       if (rootError !== undefined) {

@@ -7,7 +7,7 @@ import { execa } from 'execa'
 import { expect, it } from 'vitest'
 import { runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
 import { parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
-import { officeCalls, officeModelPatches, officeToolPatches } from './real-office.ts'
+import { officeCalls, officeModelConfigured, officeModelPatches, officeToolPatches } from './real-office.ts'
 
 const repo = fileURLToPath(new URL('../../../../../', import.meta.url))
 const assetRoot = fileURLToPath(new URL('../../assets/', import.meta.url))
@@ -64,7 +64,7 @@ export function registerVisualIntentCases(selected: readonly DocumentFormat[]): 
       : [],
   ])
 
-  it.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime).each(cases)('$format $kind $intent visual intent', async ({ format, kind, task, seed, verify, intent, suffix }) => {
+  it.skipIf(!officeModelConfigured || !runtime).each(cases)('$format $kind $intent visual intent', async ({ format, kind, task, seed, verify, intent, suffix }) => {
     const controlRoot = await mkdtemp(join(tmpdir(), 'dsh-office-control-test-'))
     try {
       const previewRoot = join(controlRoot, 'tmp')
@@ -79,7 +79,6 @@ export function registerVisualIntentCases(selected: readonly DocumentFormat[]): 
           `In input.${format}, ${task}; save result.${format}. ${suffix} Respond briefly in English.`],
         env: { DSH_PRIMARY_RUNTIME: runtime, DSH_PERMISSION_MODE: 'danger-full-access',
           DSH_HOME: join(controlRoot, 'home'), DSH_AGENTS_HOME: join(controlRoot, 'agents'),
-          DSH_TELEMETRY_DISABLED: '1',
           TMPDIR: previewRoot, TMP: previewRoot, TEMP: previewRoot,
           HTTP_PROXY: process.env.DSH_OFFICE_TEST_PROXY, HTTPS_PROXY: process.env.DSH_OFFICE_TEST_PROXY },
         async prepare(cwd) {

@@ -10,7 +10,7 @@ The [stored credential precedence](2026-10-09-stored-credential-precedence.md) d
 
 ## Decision
 
-The shipped headless bundle disables the base `credentials`, `authorization` and `deepseek-account` rows. API-key adapters already support compositions without the credentials service and resolve through the launch snapshot: process environment, invocation-directory `.env`, then Harness-home `.env`. The profile does not read, migrate, write or delete `.credentials.yaml`. Dependent authorization and account rows are disabled explicitly so ordinary jobs do not emit pending-service warnings.
+The shipped headless bundle disables the base `credentials` and `authorization` rows together. API keys resolve from the process environment, the invocation directory's `.env` and then the Harness home's `.env`. The [DeepSeek-compatible route](2026-11-10-deepseek-request-authentication.md) accepts its destination only from trusted settings, the process environment or the Harness home. The profile leaves `.credentials.yaml` untouched. Disabling authorization avoids a pending dependency on the missing store.
 
 This partially supersedes the per-run override policy in stored credential precedence for the shipped headless profile. Other profiles and an explicitly restored headless store retain stored-first resolution. The headless [README](../../../../packages/bundle/headless/README.md#credentials) owns the restoration patch.
 
@@ -18,13 +18,13 @@ This partially supersedes the per-run override policy in stored credential prece
 
 **Put the environment first in every profile.** It prevents a GUI save from replacing a key left in the launching environment and restores inconsistent reference and provider-record precedence.
 
-**Disable only the credentials row.** It achieves environment selection but leaves authorization and the account provider pending, producing warnings on every launch.
+**Disable only the credentials row.** Authorization would wait for the missing store and warn on every launch.
 
 **Add a second precedence mode to the store.** It introduces configuration and record-handling policy into the shared provider when existing adapter fallbacks and profile overrides already supply the required behavior.
 
 ## Consequences
 
-- Headless ignores saved API keys, provider records and grants. A provider requiring stored sign-in or the DeepSeek account route fails until the user restores stored authentication; restoring it also restores saved-first precedence.
+- Headless ignores saved API keys, provider records and grants. A provider requiring a saved sign-in needs the store and its authorization consumer restored. This also restores saved-first precedence.
 - Environment and external provider credential chains remain available. Sessions, settings and tools stay composed; omission of the store does not deny filesystem reads by tools.
 - Web, SDK and ACP retain the credential store. Their authentication, login and refresh implementations are unchanged.
 - Profile-level process tests cover all three environment layers, named and native pi-ai authentication, missing keys, ignored malformed storage, restoration and preservation of the document. Existing headless transcripts and real-model workspace tests cover the remaining composition.

@@ -36,19 +36,23 @@ describe('resolveLinuxNodePtyAddon', () => {
 })
 
 describe('resolveWindowsNodePtyAddons', () => {
-  it('requires both ConPTY addons from the x64 prebuild', () => {
+  it('requires both ConPTY addons and the matching runtime from the x64 prebuild', () => {
     const root = temporaryPackage()
     const conpty = createAddon(root, 'prebuilds', 'win32-x64', 'conpty.node')
     const consoleList = createAddon(root, 'prebuilds', 'win32-x64', 'conpty_console_list.node')
+    createAddon(root, 'prebuilds', 'win32-x64', 'conpty', 'conpty.dll')
+    expect(() => resolveWindowsNodePtyAddons(root, 'x64')).toThrow(join('conpty', 'OpenConsole.exe'))
+    createAddon(root, 'prebuilds', 'win32-x64', 'conpty', 'OpenConsole.exe')
 
     expect(resolveWindowsNodePtyAddons(root, 'x64')).toEqual([conpty, consoleList])
   })
 
-  it('names every missing Windows addon', () => {
+  it('names every missing Windows file', () => {
     const root = temporaryPackage()
-
+    const missing = ['conpty.node', 'conpty_console_list.node', 'conpty/conpty.dll', 'conpty/OpenConsole.exe']
+      .map(file => join(root, 'prebuilds', 'win32-x64', file))
     expect(() => resolveWindowsNodePtyAddons(root, 'x64')).toThrow(
-      `Windows node-pty addons are missing: ${join(root, 'prebuilds', 'win32-x64', 'conpty.node')}, ${join(root, 'prebuilds', 'win32-x64', 'conpty_console_list.node')}`,
+      `Windows node-pty files are missing: ${missing.join(', ')}`,
     )
   })
 })

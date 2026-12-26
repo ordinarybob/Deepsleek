@@ -37,10 +37,10 @@ describe('reference submission', () => {
     const mirror = vi.fn()
     const first = new SessionInputShell({
       actx: {} as Context,
+      persistDraft: (draft) => { mirror(draft.text) },
       defaultSink: vi.fn(),
       commandAttachments,
     })
-    first.bindDraftPersistence((draft) => { mirror(draft.text) })
     first.setDraft('@res')
     expect(first.insertReference({
       source: 'reference',
@@ -310,9 +310,9 @@ it('captures click and Enter submission intent before async admission, excluding
 })
 
 
-it.each(['capture', 'report'])('analytics %s failure does not interrupt a message', async (stage) => {
+it.each(['capture', 'report'])('submission observer %s failure does not interrupt a message', async (stage) => {
   const sink = vi.fn(async (): Promise<SubmitOutcome> => ({ kind: 'success' }))
-  const fail = () => { throw new Error('analytics unavailable') }
+  const fail = () => { throw new Error('observer unavailable') }
   const shell = new SessionInputShell({ actx: {} as Context, defaultSink: sink, commandAttachments,
     ...stage === 'capture' ? { submissionState: fail } : { messageSubmitted: fail } })
   try {

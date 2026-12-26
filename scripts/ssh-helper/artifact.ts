@@ -1,6 +1,6 @@
 /** Versioned archive metadata and file integrity checks for SSH helper releases. */
 import { createHash } from 'node:crypto'
-import { lstat, readFile, readdir } from 'node:fs/promises'
+import { chmod, lstat, readFile, readdir } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { z } from 'zod'
 
@@ -64,6 +64,30 @@ export async function payloadFiles(root: string): Promise<string[]> {
  */
 export async function fileDigest(path: string): Promise<string> {
   return createHash('sha256').update(await readFile(path)).digest('hex')
+}
+
+/**
+ * Apply portable tar permissions before recording each staged file. Portable
+ * archives grant owner read/write and remove group and other write bits.
+ * @param root - private staging directory containing only owned copies.
+ * @returns the manifest inventory in path order, with executable bits preserved.
+ */
+export async function preparePayloadFiles(root: string): Promise<ArtifactManifest['files']> {
+  if (!(await lstat(root)).isDirectory()) throw new Error('SSH helper staging root must be a directory')
+  const files: ArtifactManifest['files'] = []
+  for (const path of await payloadFiles(root)) {
+    const file = join(root, path)
+    const stat = await lstat(file)
+    if (stat.nlink !== 1) throw new Error(`SSH helper staged file has a hard link: ${path}`)
+    let mode = stat.mode & 0o777
+    const portable = (mode | 0o600) & ~0o022
+    if (mode !== portable) {
+      await chmod(file, portable)
+      mode = (await lstat(file)).mode & 0o777
+    }
+    files.push({ path, sha256: await fileDigest(file), mode })
+  }
+  return files
 }
 
 /**

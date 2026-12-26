@@ -44,6 +44,15 @@ async function collect(audio: AsyncIterable<Uint8Array>): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+it('starts without a selection and never sends text to an unselected provider', async () => {
+  const { tts } = await mounted({})
+  expect(tts.snapshot()).toEqual({ providers: [] })
+  tts.register(provider())
+  expect(tts.snapshot()).not.toHaveProperty('selected')
+  expect(() => tts.resolve({ text: 'hi' })).toThrow('No speech synthesis provider is configured')
+  await expect(tts.configure({ voice: 'high' })).rejects.toMatchObject({ code: 'service-unavailable' })
+})
+
 it('registers a provider once, reports it ready by default, and withdraws it idempotently', async () => {
   const { tts } = await registry()
   expect(tts.snapshot()).toEqual({ providers: [], selected: id })

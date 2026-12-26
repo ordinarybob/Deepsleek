@@ -1,15 +1,15 @@
 /**
- * Render the install icons of the Web application from the official
+ * Render the install icons of the Web application from the Deepsleek
  * application tile.
  *
- * This script rasterizes the official application tile
+ * This script rasterizes the Deepsleek application tile
  * (`apps/desktop/resources/icon.svg`) into the committed PNGs under `public/`.
- * The bare favicon has no background, and its edge-to-edge fins can be cropped
+ * The bare favicon has no background, and its shield can be cropped
  * by a launcher mask. The tile's drop shadow belongs to a desktop window, so
  * every install variant crops it. The generic 192px and 512px icons have
  * transparent rounded corners matching the macOS tile. Safari prefers the
  * linked Apple touch icon, which stays square for system masking. The maskable
- * variant scales the whale inside the platform's safe zone while retaining
+ * variant scales the shark inside the platform's safe zone while retaining
  * the tile's own gradient to the edges, so no platform mask meets a seam.
  *
  * The committed PNGs are the output; rerun
@@ -49,8 +49,8 @@ const RENDER_SCALE = 4
 
 /**
  * Fraction of a maskable icon the artwork keeps: the platform may crop the
- * border outside it. The tile's own ink reaches 0.461 of its edge from the
- * centre, so 0.868 is the largest scale a circular mask still shows whole;
+ * border outside it. The shark reaches about 0.433 of the tile edge from
+ * its centre, so scaling it by 0.82 leaves room inside the 0.4 safe radius.
  * `pwa-manifest.e2e.ts` checks the committed artwork against that circle.
  */
 export const MASKABLE_ARTWORK_SCALE = 0.82
@@ -65,10 +65,10 @@ const SOURCE_ROOT = /^<svg[^>]*>/u
 const SOURCE_DEFINITIONS = /<defs(?:\s[^>]*)?>/u
 
 /** The tile group's drop shadow; stripped because a launcher icon has no window around it. */
-const TILE_SHADOW_GROUP = '<g filter="url(#filter0_d_1637_371)">'
+const TILE_SHADOW_GROUP = '<g filter="url(#tile-shadow)">'
 
-/** The whale group inside the tile; the only element a maskable icon scales. */
-const TILE_ARTWORK_GROUP = '<g filter="url(#filter1_ddi_1637_371)">'
+/** The shark artwork reference inside the tile; the only element a maskable icon scales. */
+const TILE_ARTWORK = '<use href="#mark-full"/>'
 
 /** One committed install icon: the manifest or link member it serves and its edge in pixels. */
 export interface AppIconVariant {
@@ -111,7 +111,7 @@ function reparent(source: string, tileGroup = '<g>'): string {
   const root = SOURCE_ROOT.exec(trimmed)
   if (root === null) throw new Error('app icons: the tile source has no root element')
   if (!trimmed.includes(TILE_SHADOW_GROUP)) throw new Error('app icons: the tile source has no shadowed tile group')
-  if (!trimmed.includes(TILE_ARTWORK_GROUP)) throw new Error('app icons: the tile source has no artwork group')
+  if (!trimmed.includes(TILE_ARTWORK)) throw new Error('app icons: the tile source has no artwork reference')
   if (!SOURCE_DEFINITIONS.test(trimmed)) throw new Error('app icons: the tile source has no definitions element')
   return `${croppedRoot()}${trimmed.slice(root[0].length).replace(TILE_SHADOW_GROUP, tileGroup)}`
 }
@@ -141,15 +141,15 @@ export function roundedDocument(source: string): string {
 /**
  * Rewrite the tile source into a maskable icon. The tile keeps its own gradient
  * and extent, so the icon's border is the real tile rather than an extension;
- * only the whale scales into the safe zone a platform mask may crop.
+ * only the shark scales into the safe zone a platform mask may crop.
  * @param source - complete `icon.svg` document.
  * @returns an SVG document whose artwork survives a circular mask whole.
  */
 export function maskableDocument(source: string): string {
   const relocated = reparent(source)
   return relocated.replace(
-    TILE_ARTWORK_GROUP,
-    `${TILE_ARTWORK_GROUP.slice(0, -1)} transform="${aboutCenter(MASKABLE_ARTWORK_SCALE)}">`,
+    TILE_ARTWORK,
+    `<g transform="${aboutCenter(MASKABLE_ARTWORK_SCALE)}">${TILE_ARTWORK}</g>`,
   )
 }
 

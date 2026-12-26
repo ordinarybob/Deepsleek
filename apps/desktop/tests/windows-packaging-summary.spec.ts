@@ -13,21 +13,21 @@ it('separates workflow identity, requested source, and resolved build version', 
     GITHUB_WORKFLOW_REF: 'repo/.github/workflows/windows-package.yml@refs/heads/master',
     GITHUB_WORKFLOW_SHA: 'workflow-sha', PACKAGE_INPUT_VERSION_MODE: 'default',
     PACKAGE_VERSION: '0.2.2-rc.1.20261110.1.1', PACKAGE_SIGNING: 'signed',
-    DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
+    DSH_PACKAGING_PRESET: 'test',
   })
   expect(summary).toContain('| 源码 ref | <code>feature/windows</code> |')
   expect(summary).toContain('| 检出源码 SHA | <code>source-sha</code> |')
   expect(summary).toContain('| 工作流 SHA | <code>workflow-sha</code> |')
   expect(summary).toContain('| 版本模式 | <code>default</code> |')
   expect(summary).toContain('| 解析后的版本号 | <code>0.2.2-rc.1.20261110.1.1</code> |')
-  expect(summary).toContain('不代表构建、签名或发布成功')
+  expect(summary).toContain('不代表构建或签名成功')
 })
 
-it('retains unresolved and machine-default labels after an earlier failure', () => {
+it('retains unresolved labels after an earlier failure', () => {
   const summary = windowsPackagingSummary({ PACKAGE_SOURCE_REF: 'bad-source' })
   expect(summary).toContain('| 检出源码 SHA | 尚未取得 |')
   expect(summary).toContain('| 解析后的版本号 | 尚未解析成功 |')
-  expect(summary).toContain('使用机器默认值（本摘要不读取）')
+  expect(summary).toContain('| 安装器压缩等级 | 未提供 |')
   expect(summary).toContain('| 缓存命名空间 | 共享缓存 |')
 })
 

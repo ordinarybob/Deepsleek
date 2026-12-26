@@ -19,7 +19,7 @@ pnpm review 123 --fetch
 pnpm review 123 --fetch --reviewers reviewers.json
 pnpm review 123 --with-stack --fetch -o review-123.html
 pnpm review --stack 456 --fetch
-pnpm review 123 --base origin/master --head HEAD
+pnpm review 123 --base origin/main --head HEAD
 ```
 
 A PR number loads only that PR. The explicit `--single` flag has the same effect. Add `--with-stack` to analyze all layers and open the requested member. Use `--stack` with a stack number to start at the bottom. Stack discovery can scan many GitHub pages. Each layer uses its own merge base.
@@ -55,30 +55,6 @@ File groups assign one role per path. Interface filters can overlap. **Public AP
 An **Incomplete analysis** banner identifies affected sections. Inspect the full patch when a source cannot be mapped. A zero means no matches in the inputs examined. Binary files show metadata only.
 
 Git output over 256 MiB per command stops generation. A revision over 4,096 source files or 32 MiB of compiler inputs skips source analysis on both sides. Substitutions skip pairs over 4,096 characters or 256 token edits. The report flags these skips and non-UTF-8 input. For network calls from Node, `REVIEW_NETWORK_TIMEOUT_MS` defaults to 120000.
-
-## Run from GitHub Actions
-
-GitHub refreshes the report when you open, reopen, push to or retarget a PR. A rebase or force push produces one report for the new head. Drafts and individual stack layers are eligible. Title and description edits do not publish a report. Publication is advisory.
-
-Automatic runs start when the PR head includes the merge of #10803. Rebase older branches to opt in. Existing PRs receive no backfill. Set the repository variable `REVIEW_WORKBENCH_MODE` to `off` to pause automatic runs. Leave it unset or set it to `report` to enable them.
-
-[GitHub skips ordinary PR workflows on merge conflicts](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). This pilot also leaves fork and Dependabot PRs for manual publication because GitHub can restrict the PR token to read-only access. Other same-repository bots follow the normal eligibility check.
-
-For these PRs, failed uploads or paused automation, open **Actions → Review workbench → Run workflow** on the default branch and enter one open PR number. The PR head must contain the generator. Review the proposed generator and its dependencies before dispatching a manual run.
-
-```sh
-gh workflow run review-workbench.yml -f pull_number=123
-```
-
-By default, a separate job uses a GitHub App token with read access to the contents of `deepseek-harness-check` to load its current review areas. It matches all changed paths to explicitly named reviewers, without applying approval exemptions or including wildcard suggestions. The job shares only the paths and matching GitHub logins in a one-day Actions artifact. If lookup fails, the workflow reports the failure and attempts to publish the full comparison without reviewer filters.
-
-The [workflow](../../.github/workflows/review-workbench.yml) runs the generator from the exact PR head with read-only permissions. Each comparison covers one PR. If the generator is missing from an eligible head, generation fails. Review changes to the generator before relying on the report. The resulting report reflects the PR author's code.
-
-Open the Actions run summary to see the report link after verification. The generation summary shows the changed file count, HTML size in bytes, generation time and number of analysis notices. Generation time excludes checkout, installation and publication.
-
-A separate runner uses the default-branch publisher to check the PR head, base branch name, merge base and diff totals. Manual and automatic writes queue per PR. An unrelated advance of the base branch is allowed when all four still match. The publisher checks the artifact ID, associated commit and exact HTML on read-back. These checks do not establish the accuracy of the analysis. The workflow requests one day of retention for its intermediate Actions artifact.
-
-A partial analysis publishes with a warning and fails the run. A closed PR, changed comparison or invalid preview detected before writing prevents upload. After a write failure, check the PR before retrying. The workflow does not block merging.
 
 ## Publish from the CLI
 

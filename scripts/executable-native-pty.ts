@@ -23,7 +23,7 @@ export function resolveLinuxNodePtyAddon(
 }
 
 /**
- * Require both node-pty addons used by the Windows ConPTY backend.
+ * Require both Windows node-pty addons and their matching ConPTY runtime.
  * @param packageDirectory - staged node-pty package directory.
  * @param arch - Windows target architecture.
  * @returns the existing addon paths in load order.
@@ -37,9 +37,13 @@ export function resolveWindowsNodePtyAddons(
     join(directory, 'conpty.node'),
     join(directory, 'conpty_console_list.node'),
   ]
-  const missing = addons.filter(path => !existsSync(path))
+  const missing = [
+    ...addons,
+    join(directory, 'conpty', 'conpty.dll'),
+    join(directory, 'conpty', 'OpenConsole.exe'),
+  ].filter(path => !existsSync(path))
   if (missing.length > 0) {
-    throw new Error(`executable-native-pty: Windows node-pty addons are missing: ${missing.join(', ')}.`)
+    throw new Error(`executable-native-pty: Windows node-pty files are missing: ${missing.join(', ')}.`)
   }
   return addons
 }

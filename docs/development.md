@@ -13,7 +13,7 @@ The setup tutorial takes a new contributor from prerequisites to a checked check
 - Corepack-enabled pnpm. The repo pins `pnpm@11.28.5` in `package.json`; run `corepack enable` if `pnpm --version` does not resolve through Corepack.
 - Git 2.26 or newer; hook setup enables Git's worktree-specific configuration extension.
 - For the Computer Use helper, install Apple Command Line Tools with Swift 6 and Python 3 on macOS, or the .NET 10 SDK on Windows. To build without Computer Use, see [helper selection](#cua-helper-build).
-- Optional: a DeepSeek API key for the Web, headless, and ACP automation demos and real-API e2e tests.
+- For Web, headless and ACP automation demos or live API tests, configure a compatible model endpoint and its API key.
 
 ### Windows and WSL 2
 
@@ -137,7 +137,7 @@ By default, `pnpm run build` and `build:artifacts` embed the root package versio
 
 `pnpm run dev:web` runs `build:artifacts` first (`--skip-build` reuses existing artifacts). Set `DSH_BUILD_CLIENT_PROFILE=official` to use the official profile for both the initial build and subsequent client rebuilds. Watchers share one snapshot of the version, Git state and resolved profile for the session. They rewrite client artifacts, so `dev:web` does not validate the complete-build record.
 
-`pnpm run build --profile local` explicitly selects local client branding, preserves repository version, commit and dirty metadata, and discards inherited client title and other public overrides. `build:official` retains its exact official values. [Desktop packaging](../apps/desktop/packaging/README.md#configuration-and-local-builds) selects the profile for each signing mode.
+`pnpm run build --profile local` explicitly selects local client branding, preserves repository version, commit and dirty metadata, and discards inherited client title and other public overrides. `build:official` retains its exact official values. [Desktop packaging](../apps/desktop/packaging/README.md#configuration-and-local-builds) always uses `build:official`, including for unsigned builds.
 
 Static analysis and tests resolve workspace imports through the base `paths` map to `src` and must pass on a clean tree; gates that consume built `lib/` output declare that dependency explicitly. Generated Host-for-Client Remote declarations are the deliberate exception: the public `typecheck`, `lint`, and `doc-typecheck` commands generate them first, while internal `*:contracts-ready` scripts assume that an invoking public command or scheduler gate already depends on the Typert contract-generation pass or the complete build.
 
@@ -153,14 +153,14 @@ pnpm run build
 
 ### Environment variables
 
-The real DeepSeek adapter and key-backed agent demos read credentials from the environment or from a gitignored `.env` at the repo root:
+For live DeepSeek Messages requests, set both variables in the launching shell or in `$DSH_HOME/.env`. Replace the example endpoint and key with your own values.
 
 ```sh
-DEEPSEEK_API_KEY=sk-...
-DEEPSEEK_BASE_URL=https://... # optional
+export DEEPSEEK_BASE_URL=https://gateway.example/anthropic
+export DEEPSEEK_API_KEY=sk-...
 ```
 
-`DEEPSEEK_BASE_URL` is optional and defaults to the public API. The e2e and Web Vitest configurations, and the snapshot configuration when `DSH_SNAPSHOT=record`, load the root `.env` themselves; `pnpm dsh` and `pnpm run demo:ptc` launched from the repository root read it as a project `.env`, which may not set `DEEPSEEK_BASE_URL`, so export that variable or put it in `$DSH_HOME/.env` for those launches. Never commit real credentials. The real-API e2e suites self-skip when `DEEPSEEK_API_KEY` is not set.
+The CLI rejects `DEEPSEEK_BASE_URL` in the project `.env` so a checkout cannot choose the destination of your key. The e2e and Web Vitest configurations and snapshot recording (`DSH_SNAPSHOT=record`) can load a gitignored repository `.env` for test runs. The pi-ai and Codex Chat Completions tests use `DEEPSEEK_PI_BASE_URL` for their API root. Live tests require the corresponding endpoint and key. Ordinary snapshot replay needs neither. Never commit credentials.
 
 ### Git integrations
 
@@ -196,7 +196,7 @@ Each master push runs independently, so checks for different pushes can run in p
 
 For pull requests, require `windows checks passed` in branch protection. Both `windows-coverage` shards must succeed, and `windows-coverage-report` must confirm that every file meets its threshold. Neither the shards nor the report need separate branch protection rules. Failures in Windows observational steps do not block the pull request.
 
-[CI standby](../.github/workflows/ci-standby.yml) checks the self-hosted pools twice daily, independently of pushes. The credential-free dependency-layout and dsh/vendor pack rehearsals use the self-hosted Linux pool only with `DSH_CI_FAILOVER_LINUX=selfhosted` on trusted master pushes or same-repository, non-fork, non-Dependabot pull requests. Manual rehearsals and publication stay hosted. See the [failover runbook](../.agents/notes/implemented/process/2026-07-26-ci-failover-runbook.md) for routing and capacity limits.
+The credential-free dependency-layout and dsh/vendor pack rehearsals use the self-hosted Linux pool only with `DSH_CI_FAILOVER_LINUX=selfhosted` on trusted master pushes or same-repository, non-fork, non-Dependabot pull requests. Manual rehearsals and publication stay hosted. See the [failover runbook](../.agents/notes/implemented/process/2026-07-26-ci-failover-runbook.md) for routing and capacity limits.
 
 ### Daily commands
 
@@ -210,7 +210,7 @@ Run the repository build separately before using these source-checkout demos:
 pnpm run build
 ```
 
-The one-shot Headless coding agent needs `DEEPSEEK_API_KEY` in the environment or repo-root `.env`:
+After configuring `DEEPSEEK_BASE_URL` and `DEEPSEEK_API_KEY`, run one Headless coding task.
 
 ```sh
 pnpm dsh --profile headless "summarize this workspace"

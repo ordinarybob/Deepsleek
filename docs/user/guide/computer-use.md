@@ -2,7 +2,7 @@
 
 English | [中文](computer-use.zh.md)
 
-Computer use lets the agent follow your instructions to complete tasks in desktop apps on macOS and Windows. Based on what is visible in the app window, the model decides where to click, what to type, or when to scroll; DeepSeek Harness (DSH) runs each action on your computer and returns the results so the model can choose the next step.
+Computer use lets the agent follow your instructions to complete tasks in desktop apps on macOS and Windows. Based on what is visible in the app window, the model decides where to click, what to type, or when to scroll; Deepsleek (DSH) runs each action on your computer and returns the results so the model can choose the next step.
 
 To expose computer use to external apps such as Claude Code, Cursor, or VS Code, see [Computer use MCP](./computer-use-mcp.md).
 
@@ -57,7 +57,7 @@ On the **Computer use** plugin page, **Preferences** lets you adjust three switc
 <a id="building-from-source-permissions-and-security"></a>
 ## Building from source: permissions and security
 
-If you run DSH from source, build the helper before startup. `pnpm run build` includes it on macOS and Windows. To rebuild just the helper, run `pnpm run build:native-cua` at the repository root, then restart DSH. The DSH Desktop app already ships a signed helper.
+If you run DSH from source, build the helper before startup. `pnpm run build` includes it on macOS and Windows. To rebuild just the helper, run `pnpm run build:native-cua` at the repository root, then restart DSH. Local Desktop builds can also be unsigned. Check which [packaging mode](../../../apps/desktop/packaging/README.md) you used.
 
 ### macOS
 
@@ -81,7 +81,7 @@ If Smart App Control blocks the locally compiled helper, you have three options:
 
 #### Use the signed Desktop helper
 
-1. Install the Windows x64 DSH Desktop app and locate `dsh-cua-windows.exe` under `resources\app.asar.unpacked` in the installation directory. Leave it in place alongside its runtime files.
+1. Install a Windows x64 build of Deepsleek Desktop (signed if Smart App Control is enabled) and locate `dsh-cua-windows.exe` under `resources\app.asar.unpacked` in the installation directory. Leave it in place alongside its runtime files.
 2. Open `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (`DSH_HOME` defaults to `~/.dsh`). Replace `<profile>` with the profile where you enabled computer use, such as `desktop` or `web`.
 3. Set `helperPath` to the executable's absolute path. If you already have a `cua-windows` entry, add only `helperPath` to its `config` and keep the other settings. Otherwise, add this entry with your actual path:
 
@@ -96,7 +96,7 @@ If Smart App Control blocks the locally compiled helper, you have three options:
 <a id="limitations"></a>
 ## Limitations
 
-- Computer use supports macOS 14 or later and Windows 11 x64. The Windows npm package ships the x64 helper. To use that package on Windows ARM64, set `helperPath` to an ARM64 build (see the [Windows provider guide](../../../packages/computer-use/cua-windows/README.md#setup)). WSL is not supported.
+- Computer use supports macOS 14 or later and Windows 11 x64. The Windows x64 Desktop package includes the helper. Windows ARM64 requires building the helper and setting `helperPath` (see the [Windows provider guide](../../../packages/computer-use/cua-windows/README.md#setup)). WSL is not supported.
 - Some system apps on macOS and Windows do not support computer use. On Windows, apps running with elevated privileges (such as administrator) cannot be controlled from a standard user session.
 - A locked screen on macOS or Windows, or a User Account Control (UAC) prompt on Windows, blocks the agent. Unlock your computer or respond to the prompt to continue.
 

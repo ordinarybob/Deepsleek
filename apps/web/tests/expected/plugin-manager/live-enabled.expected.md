@@ -15,7 +15,6 @@
   - button "终端"
   - heading "实验性" [level=2]
   - button "语音输入"
-  - button "语音朗读"
   - button "自定义插件索引"
   - button "自动授权审查"
   - button "变更请求与工作树"

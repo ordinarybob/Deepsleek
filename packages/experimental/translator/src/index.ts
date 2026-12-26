@@ -65,11 +65,11 @@ export default class Translator extends Service {
         ...standard,
         validate(value: unknown) {
           if (typeof value === 'object' && value !== null && 'provider' in value
-            && (value.provider === 'deepseek-account' || value.provider === 'deepseek-official')) {
+            && value.provider === 'deepseek-official') {
             return { issues: [{
               path: ['provider'],
               message: 'Set provider to llm. In the auxiliary-model-translation entry, '
-                + `set config.model.provider to ${value.provider}, config.model.model to deepseek-flash and config.reasoningEffort to 'off'.`,
+                + 'set config.model.provider to deepseek-official, config.model.model to deepseek-flash and config.reasoningEffort to \'off\'.',
             }] }
           }
           return standard.validate(value)

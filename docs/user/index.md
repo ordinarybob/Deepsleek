@@ -6,6 +6,8 @@ head:
       content: 0; url=./guide/quickstart
 ---
 
-# DeepSeek Harness
+# Deepsleek
 
 English | [中文](index.zh.md)
+
+Start with the [Web UI guide](guide/index.md).

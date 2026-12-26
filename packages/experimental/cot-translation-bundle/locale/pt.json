@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Tradução automática de raciocínio",
-    "description": "Traduz as linhas “Pense” expandidas para o idioma que você escolher enquanto o agente as escreve, e “Ver original” volta ao texto original.",
+    "description": "Traduz as linhas “Pense” expandidas para o idioma escolhido enquanto o agente as escreve, e “Ver original” volta ao texto original. Envia o texto ao Microsoft Bing por padrão, ou ao Google se selecionado nas configurações.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -669,7 +669,7 @@ function PackageMoreMenu({ t, busy, onUninstall }: {
  */
 function PackageDetail({
   pkg, t, resolveText, busy, rowBusy, configured, configure, sections, renderSlot, renderFactory, versions, document,
-  section, onSection, returnCrumb, onBack, onSetEnabled, onUninstall, onUpdate, onSetRowEnabled, onEnsureVersions,
+  section, onSection, returnCrumb, onBack, onSetEnabled, onUninstall, onUpdate, onSetRowEnabled,
   onCheckVersions, onUpdateVersion,
 }: {
   readonly pkg: PackageView
@@ -701,8 +701,6 @@ function PackageDetail({
   readonly onUninstall: () => void
   readonly onUpdate: () => void
   readonly onSetRowEnabled: (row: PackageRow, enabled: boolean) => void
-  /** Check a package's versions unless a check already started. */
-  readonly onEnsureVersions: (packageName: string) => void
   readonly onCheckVersions: () => void
   /** Ask before installing one listed newer version. */
   readonly onUpdateVersion: (version: string) => void
@@ -713,11 +711,14 @@ function PackageDetail({
   const subject: PluginsSubject = { kind: 'bundle', pkg: packageRef(pkg) }
   const tabsId = useId()
   const documentKey = bundleDetailKey(document.name, document.version, document.language)
+  const detailState = document.details[documentKey]
   useEffect(() => {
-    document.load(document.name, document.version, document.language, document.fromNpm)
-  }, [documentKey, document.details])
+    if (!document.fromNpm) document.load(document.name, document.version, document.language, false)
+  }, [documentKey, document.details, document.fromNpm])
   const canUseOfficialPreview = pkg.official || CONNECTOR_BUNDLES.some(bundle => bundle === pkg.name)
-  const officialPreview = canUseOfficialPreview ? officialPreviewFile(pkg.name, document.language) : undefined
+  const allowOfficialPreview = !document.fromNpm || detailState?.status === 'ready'
+  const officialPreview = canUseOfficialPreview && allowOfficialPreview
+    ? officialPreviewFile(pkg.name, document.language) : undefined
   const officialPreviewSrc = officialPreview === undefined
     ? undefined
     : document.image(pkg.name, OFFICIAL_PREVIEW_DOCUMENT, officialPreview, document.fromNpm)
@@ -908,7 +909,7 @@ function PackageDetail({
         >
           <section className={`${css.detailSection} ${css.versionInformation}`} data-plugin-versions>
             <VersionSection
-              pkg={pkg} check={versions} t={t} busy={busy} onEnsure={onEnsureVersions} onCheck={onCheckVersions} onUpdate={onUpdateVersion}
+              pkg={pkg} check={versions} t={t} busy={busy} onCheck={onCheckVersions} onUpdate={onUpdateVersion}
             />
             <PackageFacts pkg={pkg} t={t} />
           </section>
@@ -1812,21 +1813,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const openPkg = view.kind === 'package' || view.kind === 'row'
     ? listedByName.get(view.name)
     : activeSectionPkg
+  const detailVersion = openPkg?.availability === 'missing' ? openPkg.installTarget?.version : openPkg?.version
   const openItem = view.kind === 'item' ? ledger.items.find(item => item.id === view.id) : undefined
   const openRow = view.kind === 'row' && openPkg !== undefined ? openPkg.rows.find(row => row.rowId === view.rowId) : undefined
   const openSection = view.kind === 'section' && activeSection !== undefined && activeSectionPkg === undefined
     ? { sectionId: activeSection.id, entryId: view.entryId }
     : undefined
-
-  // Trigger initial version checks for unselected installed registry plugins so pending-update dots appear promptly.
-  useEffect(() => {
-    if (!loaded || state.status !== 'ready' || state.install.open) return
-    for (const pkg of mine) {
-      if (pkg.name !== openPkg?.name && pkg.installed && pkg.update === 'registry' && state.versions[pkg.name] === undefined) {
-        props.ensureVersions(pkg.name)
-      }
-    }
-  }, [loaded, state.status, state.install.open, state.versions, mine, openPkg?.name, props.ensureVersions])
 
   const contributedTab = onInstalled ? undefined : tabs.find(item => item.id === tab)
   const tabPage = view.kind === 'tabPage' && view.tab === tab ? view.page : undefined
@@ -2099,7 +2091,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         returnCrumb={returnTab !== undefined}
         document={{
           name: openPkg.name,
-          version: openPkg.version,
+          version: detailVersion,
           fromNpm: openPkg.availability === 'missing',
           language,
           details: bundleDetails,
@@ -2114,7 +2106,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         onUpdate={onOpenPkgUpdate}
         onSetRowEnabled={setRowEnabled}
         versions={state.versions[openPkg.name]}
-        onEnsureVersions={props.ensureVersions}
         onCheckVersions={onOpenPkgCheckVersions}
         onUpdateVersion={onOpenPkgUpdateVersion}
       />

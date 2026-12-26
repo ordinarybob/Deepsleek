@@ -117,7 +117,7 @@ function parseContent(content: string): unknown {
 function reporter(endpoint: string, overrides: Partial<SessionLogOptions> = {}) {
   const onFailure = vi.fn()
   const sender = ctx.otel.createSessionLogReporter({
-    scope: { name: '@deepseek-ai/dsh-session-telemetry-otel', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
+    scope: { name: 'session-consumer', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
     exporter: { url: endpoint, timeoutMillis: 1000 }, resourceAttributes: { 'service.name': 'session-test' },
     processor: { scheduledDelayMillis: 60000 }, onFailure, ...overrides,
   })
@@ -138,7 +138,7 @@ it('preserves full nested events without truncation or ambient headers and retai
   expect(target.captures[0]!.headers).not.toHaveProperty('authorization')
   expect(target.captures[0]!.headers).not.toHaveProperty('x-channel')
   expect(target.captures[0]!.body.resourceLogs[0]!.scopeLogs[0]).toMatchObject({
-    scope: { name: '@deepseek-ai/dsh-session-telemetry-otel', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
+    scope: { name: 'session-consumer', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
   })
 })
 
@@ -223,6 +223,33 @@ it('measures each record once instead of serializing the full candidate batch', 
   expect(contents(target.captures).map(parseContent)).toEqual(records.map(r=>r.event))
   expect(serialize.mock.calls.every(([records])=>records.length===1)).toBe(true)
   expect(serialize).toHaveBeenCalledTimes(records.length+target.captures.length)
+})
+
+it('flushes a partial batch on the first record’s deadline without waiting for shutdown', async () => {
+  vi.useFakeTimers()
+  const transport = await import('../src/transport.ts')
+  const send = vi.fn<import('@opentelemetry/sdk-logs').LogRecordExporter['export']>((_records, callback) => {
+    callback({ code: 0 })
+  })
+  vi.spyOn(transport, 'createLogExporter').mockReturnValue({
+    export: send, forceFlush: async () => {}, shutdown: async () => {},
+  })
+  const { sender, onFailure } = reporter('http://collector.test/logs', {
+    processor: { maxExportBatchSize: 3, scheduledDelayMillis: 100 },
+  })
+  reportRecord(sender, sessionRecord('first'))
+  await vi.advanceTimersByTimeAsync(99)
+  reportRecord(sender, sessionRecord('second', 1))
+  expect(send).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send.mock.calls[0]![0]).toMatchObject([
+    { attributes: { 'delivery.through_seq': 0 } },
+    { attributes: { 'delivery.through_seq': 1 } },
+  ])
+  await sender.shutdown()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(onFailure).not.toHaveBeenCalled()
 })
 
 it('keeps one transport slot across multiple byte batches and times each request independently', async () => {

@@ -107,8 +107,12 @@ try {
   assert.deepEqual(result.value, { value: 'bridge', env: [], executable: hello.executable, cwd: root })
   assert(result.output.filter(block => block.type === 'text').map(block => block.text).join('').includes('worker-output'))
   assert.equal(await ctx.fs.readText(await ctx.fs.resolve(`${root}/ptc.txt`)), 'embedded')
+  // Scoped programs resolve bare imports from the empty workspace. Probe the helper's own bundled addon.
+  const flock = scoped
+    ? '(await import("node:module")).createRequire(process.pkg.entrypoint)("@deepseek-ai/node-addon-system/flock")'
+    : 'await import("@deepseek-ai/node-addon-system/flock")'
   const locked = await runtime.run(runtime.resolve({
-    program: 'const fs=await import("node:fs"); const {tryLockExclusive}=await import("@deepseek-ai/node-addon-system/flock"); const fd=fs.openSync("native-lock","w"); let lock; try { await tryLockExclusive(fd); lock="locked" } finally { fs.closeSync(fd) } '
+    program: `const fs=await import("node:fs"); const {tryLockExclusive}=${flock}; const fd=fs.openSync("native-lock","w"); let lock; try { await tryLockExclusive(fd); lock="locked" } finally { fs.closeSync(fd) } `
       + complete('lock'),
     bindings: [], cwd: root, sandboxPolicy: policy, stateOwner,
   }))

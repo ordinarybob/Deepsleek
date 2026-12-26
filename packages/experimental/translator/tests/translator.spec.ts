@@ -58,12 +58,12 @@ const googlePayload = [[['你好', 'Hello', null, null], ['，世界。', 'world
 const bingPayload = [{ translations: [{ text: '你好，世界。', to: 'zh-Hans' }] }]
 
 describe('anonymous translator', () => {
-  it.each(['deepseek-account', 'deepseek-official'])('explains how to keep %s billing when migrating a profile', (provider) => {
-    expect(Translator.Config['~standard'].validate({ provider })).toMatchObject({
+  it('explains how to keep deepseek-official billing when migrating a profile', () => {
+    expect(Translator.Config['~standard'].validate({ provider: 'deepseek-official' })).toMatchObject({
       issues: [{
         path: ['provider'],
         message: 'Set provider to llm. In the auxiliary-model-translation entry, '
-          + `set config.model.provider to ${provider}, config.model.model to deepseek-flash and config.reasoningEffort to 'off'.`,
+          + 'set config.model.provider to deepseek-official, config.model.model to deepseek-flash and config.reasoningEffort to \'off\'.',
       }],
     })
   })

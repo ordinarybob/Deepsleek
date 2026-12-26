@@ -30,8 +30,8 @@
 Usage: dsh [--profile] <name> [options] [app-args...]
        dsh plugin --profile <name> <pnpm-args...>
 
-dsh: boot a DeepSeek Harness profile — an ordered stack of plugin-bundle patch
-layers under your own overrides.
+dsh: boot a Deepsleek profile — an ordered stack of plugin-bundle patch layers
+under your own overrides.
 
 Arguments:
   args                           arguments for the booted profile's app (see:
@@ -55,10 +55,10 @@ Examples:
   dsh rescue --from-default-profile web
                                             recreate rescue from the shipped web template, then boot it
   dsh headless "run the tests"              answer one task, print the result, and exit
-  dsh tui --patch ./extra.yml               boot a custom profile with one extra overlay
-  dsh tui --resume <session>                arguments after the launcher flags reach the app
+  dsh web --patch ./extra.yml               boot a profile with one extra overlay
+  dsh headless --resume <session>           arguments after the launcher flags reach the app
   dsh web --help                            the web app's own flags and help
-  dsh plugin --profile tui add <package>    install a plugin into the tui profile
+  dsh plugin --profile web add <package>    install a plugin into the web profile
 
 ```
 
@@ -109,7 +109,7 @@ Example:
 ```text
 Usage: dsh --profile cua-mcp [options]
 
-Serve DeepSeek Harness Computer Use to an MCP client over stdio.
+Serve Deepsleek Computer Use to an MCP client over stdio.
 
 Options:
   -h, --help  display help for command
@@ -166,7 +166,7 @@ Examples:
 ```text
 Usage: dsh --profile sdk [options]
 
-Serve DeepSeek Harness SDK clients over stdio JSON-RPC.
+Serve Deepsleek SDK clients over stdio JSON-RPC.
 
 Options:
   -h, --help  show this help
@@ -184,7 +184,7 @@ Example:
 ```text
 Usage: dsh --profile sdk-minimal [options]
 
-Serve DeepSeek Harness SDK clients over stdio JSON-RPC.
+Serve Deepsleek SDK clients over stdio JSON-RPC.
 
 Options:
   -h, --help  show this help
@@ -202,7 +202,7 @@ Example:
 ```text
 Usage: dsh --profile sdk-preset [options]
 
-Serve DeepSeek Harness SDK clients over stdio JSON-RPC.
+Serve Deepsleek SDK clients over stdio JSON-RPC.
 
 Options:
   -h, --help  show this help
@@ -220,7 +220,7 @@ Example:
 ```text
 Usage: dsh --profile web [options]
 
-Serve the DeepSeek Harness browser UI.
+Serve the Deepsleek browser UI.
 
 Options:
   --host <host>                  bind address: one concrete IPv4 or IPv6 literal

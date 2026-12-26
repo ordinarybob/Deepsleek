@@ -1,28 +1,32 @@
 # Locate documentation and sources
 
-Answer for the running installation, not an unrelated checkout in the current working directory. Keep lookups read-only and cite the files and version used. The Host file-read tool can read Desktop's `app.asar`; use offset and limit for long files.
+Identify the running installation before using any checkout. Keep lookups read-only and cite files and versions. The Host file-read tool can read Desktop's `app.asar`. Use offsets and limits for long files.
 
 ## Identify the installation
 
-These runtime facts are not necessarily in model context. Print only the needed variables: in bash, `printf '%s\n' "$DSH_PROFILE" "$DSH_INSTALL_DIR" "$DSH_NODE_EXECUTABLE"`; in PowerShell, `$env:DSH_PROFILE; $env:DSH_INSTALL_DIR; $env:DSH_NODE_EXECUTABLE`. Keep the loaded skill's reported Base directory. `DSH_PROFILE=desktop` identifies the Desktop profile, including development launches; `web` can run from npm or source. Profile and distribution are not one-to-one: verify ASAR or checkout markers below. `DSH_PROFILE_DIR` holds the user's profile and added plugins, not the DSH installation root. Standard and Creator are agent modes, not installation layouts.
+Print only the needed variables. In bash use `printf '%s\n' "$DSH_PROFILE" "$DSH_INSTALL_DIR" "$DSH_NODE_EXECUTABLE"`. In PowerShell use `$env:DSH_PROFILE; $env:DSH_INSTALL_DIR; $env:DSH_NODE_EXECUTABLE`. Keep the loaded skill's Base directory. Check ASAR or source markers even for `DSH_PROFILE=desktop` (includes development launches) or `web` (installed or source). `DSH_PROFILE_DIR` is for the user's profile and plugins. Standard and Creator identify agent modes.
 
-When `cordis_inspect` is available, its Host `Runtime` provider's `getVersion` returns the running DSH version. Verify that `DSH_INSTALL_DIR/package.json` names `@deepseek-ai/dsh`; its `version` identifies the running CLI package. Copies of `@deepseek-ai/dsh` under the profile's `node_modules` may be stale and do not identify the running version. Resolve symlinks before comparing directories. Missing variables alone do not establish that there is no profile or no source. Use the loaded skill's location or an inspected package directory to verify a candidate; if none is verifiable, report what remains unlocated. Do not change the profile to obtain tools.
+Use `cordis_inspect` on Host `Runtime.getVersion` if available. Check `DSH_INSTALL_DIR/package.json` for `@deepseek-ai/dsh` and its version. A copy in the profile's `node_modules` may be stale. Resolve symlinks before comparing directories. If variables are missing, check the loaded skill's location or an inspected package directory and report any unverified facts. Never change profiles to obtain tools.
+
+## Find the right guide
+
+Under the verified `docs/`, read `user/guide/index.md` for setup and `user/guide/providers.md` for models. `user/index.md` is a redirect. The DeepSeek API card requires a Messages endpoint and key. Check settings or the presence of `DEEPSEEK_BASE_URL` and `DEEPSEEK_API_KEY` without printing secrets. The CLI rejects that URL variable in a project `.env`. Other providers have separate requirements.
 
 ## Source checkout
 
 A source launch normally points `DSH_INSTALL_DIR` at `<root>/apps/cli`. Verify `<root>/pnpm-workspace.yaml`, `<root>/package.json` with name `@deepseek-ai/dsh-root`, and `<root>/apps/cli/package.json` with name `@deepseek-ai/dsh`. The loaded skill may instead locate the candidate root: its real directory is `<root>/packages/preset/agent-preset/skills/dsh-doc`, five parents below the root. Verify the same markers; a matching working-directory name is not evidence of the running installation.
 
-Read `<root>/docs/user/index.md` for user documentation and `<root>/docs/upgrade-guide/` for migration guides. The checkout's `apps/cli/docs` need not exist. Use `<root>/packages/README.md` to find the owning group, then `<root>/packages/<group>/<directory>/package.json` to verify the package name. Read that package's `README.md` and the owning file under `src/`; do not assume every package resolves from `apps/cli/node_modules`. Use the verified CLI manifest's version and identify the checkout used.
+Read user guides under `<root>/docs/user/guide/` and migration guides under `<root>/docs/upgrade-guide/`. The checkout's `apps/cli/docs` need not exist. Use `<root>/packages/README.md` to find the owning group, then `<root>/packages/<group>/<directory>/package.json` to verify the package name. Read that package's `README.md` and the owning file under `src/`; do not assume every package resolves from `apps/cli/node_modules`. Use the verified CLI manifest's version and identify the checkout used.
 
-## npm installation
+## Installed CLI package
 
-For an installed package layout outside an ASAR, verify the CLI manifest at `DSH_INSTALL_DIR` and its packaged `docs/`; do not infer npm installation merely because checkout markers are absent. Read `DSH_INSTALL_DIR/docs/user/index.md` and `DSH_INSTALL_DIR/docs/upgrade-guide/README.md`, the generated index for this installed version's guides.
+Outside ASAR, verify the CLI manifest and `docs/` under `DSH_INSTALL_DIR`. Do not infer npm installation from missing checkout markers alone. The migration index is `docs/upgrade-guide/README.md`. Links outside `docs/` refer to the source checkout. Use the installed CLI README for launch commands.
 
-Resolve a shipped package's exported `package.json` from this installation anchor with the runtime command below. Read its `README.md`, then the owning file under `src/` when present; `lib/` contains built code. A configuration-only bundle may instead expose its patch files. Do not resolve from the shell's cwd or assume a global npm prefix. A package unavailable from this anchor may be a user-added plugin: use Inspect's package directory when available rather than guessing another installation's files.
+Resolve a shipped package's exported `package.json` from this installation using the command below. Read its `README.md`, then `src/` where present. `lib/` contains built code. Some bundles expose only patches. Do not resolve against the current directory or assume a global npm path. For a user-added plugin, check Inspect's package directory if available.
 
 ## Desktop
 
-For the packaged Desktop app, confirm that the installation or loaded skill path lies inside `app.asar` and the indicated runtime reports `process.versions.electron`. A Desktop development launch with verified checkout markers uses the source route above. Inside the archive, `DSH_INSTALL_DIR` still names the CLI package directory. Read its manifest, `docs/user/index.md`, and `docs/upgrade-guide/README.md` through the Host file-read tool. Resolve other packages from the same anchor and read their README and `src/` through that tool.
+For the packaged Desktop app, confirm that the installation or loaded skill path lies inside `app.asar` and the indicated runtime reports `process.versions.electron`. A Desktop development launch with verified checkout markers uses the source route above. Inside the archive, `DSH_INSTALL_DIR` still names the CLI package directory. Read its manifest, `docs/user/guide/index.md`, and `docs/upgrade-guide/README.md` through the Host file-read tool. Resolve other packages from the same anchor and read their README and `src/` through that tool.
 
 Native grep/glob, `ls`, `cat`, and a Node executable chosen from `PATH` cannot traverse ASAR files. Do not unpack the app to answer a question. For directory listing or bounded search, use `DSH_NODE_EXECUTABLE`, the running Electron executable, with `ELECTRON_RUN_AS_NODE=1` as below. It supplies ASAR-aware filesystem reads; an ordinary Node runtime ignores that environment setting.
 

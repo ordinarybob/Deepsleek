@@ -10,7 +10,7 @@ Read the applicable references and check the proposed or existing plugin against
 
 ## Enable a shipped plugin
 
-A shipped bundle can resolve a plugin row and leave it `disabled`. The row id and its reason are in the shipped patch, `packages/bundle/*/cordis.patch.yml` in a source checkout. Write a workspace bundle whose patch overrides that row with `disabled: false` and inserts the Host rows it depends on; a source checkout's `apps/cli/config/examples/<feature>/cordis.yml` lists them for opt-in features. Packages shipped with dsh resolve from the dsh installation, so the bundle declares no dependencies on them. Install it with `install_bundle`.
+A shipped bundle can resolve a plugin row and leave it `disabled`. The row id and its reason are in the shipped patch, `packages/bundle/*/cordis.patch.yml` in a source checkout. Write a workspace bundle whose patch overrides that row with `disabled: false` and inserts any missing Host dependencies. See `apps/cli/config/examples/session-control.overlay.yml` in the checkout for a Web example. Packages shipped with dsh resolve from the dsh installation, so the bundle declares no dependencies on them. Install it with `install_bundle`.
 
 ## Deliver a working plugin first
 
@@ -23,4 +23,4 @@ A shipped bundle can resolve a plugin row and leave it `disabled`. The row id an
 
 ## Profile facts
 
-`DSH_PROFILE` (profile name) and `DSH_PROFILE_DIR` (its directory, whose `node_modules` holds only profile-installed bundles) are set in every shell call of a profile-launched Harness and absent when the Harness was booted without a profile. Bash reads them as `$DSH_PROFILE`; PowerShell reads them as `$env:DSH_PROFILE`. With `dsh` on the PATH, `dsh --profile "$DSH_PROFILE" --dump-config` prints the composed profile. Bundled packages resolve from the dsh installation and profile-installed bundles from the profile, so never guess a package path from `$DSH_PROFILE_DIR`.
+A profile launch sets `DSH_PROFILE` (name) and `DSH_PROFILE_DIR` (directory) in shell calls. Verify the running installation as `references/locate-docs.md` describes. For a CLI profile, `dsh --profile <name> --dump-config` prints the composed profile. Substitute its actual name and use `pnpm dsh` from a source checkout. Keep the output private. The CLI rejects `desktop` here. Use `cordis_inspect` with Host `Config.listConfigs` for live Desktop entries when available. Bundled packages resolve from the installation, user-installed bundles from the profile.

@@ -64,6 +64,8 @@ describe('parseModelListing', () => {
     [{ other: { min_version: '9.0.0' } }, { kind: 'none' }],
     [{ [APP_IDENTITY.product]: {} }, { kind: 'none' }],
     [{ [APP_IDENTITY.product]: { min_version: '0.2.0-alpha.1' } }, { kind: 'min-version', version: '0.2.0-alpha.1' }],
+    [{ 'deepseek-harness': { min_version: '0.2.0-alpha.1' } }, { kind: 'min-version', version: '0.2.0-alpha.1' }],
+    [{ [APP_IDENTITY.product]: { min_version: '0.3.0' }, 'deepseek-harness': { min_version: '0.2.0' } }, { kind: 'min-version', version: '0.3.0' }],
     ['0.2.0', { kind: 'invalid' }],
     [{ [APP_IDENTITY.product]: '0.2.0' }, { kind: 'invalid' }],
     [{ [APP_IDENTITY.product]: { min_version: 2 } }, { kind: 'invalid' }],
@@ -143,6 +145,25 @@ describe('parseModelListing', () => {
   it('reads badges only from client_metadata', () => {
     const badge = { text: '1017' }
     expect(only({ ...MESSAGES, badge, client_requirements: { [APP_IDENTITY.product]: { badge } } })).not.toHaveProperty('badge')
+  })
+
+  it('falls back to upstream deepseek-harness metadata while preferring APP_IDENTITY.product', () => {
+    expect(only({ ...MESSAGES, client_metadata: { 'deepseek-harness': { badge: { text: 'New', tone: 'info' } } } })?.badge)
+      .toEqual({ kind: 'badge', badge: { text: 'New', tone: 'info' } })
+    expect(only({
+      ...MESSAGES,
+      client_metadata: {
+        [APP_IDENTITY.product]: { badge: { text: 'Own', tone: 'success' } },
+        'deepseek-harness': { badge: { text: 'Upstream', tone: 'info' } },
+      },
+    })?.badge).toEqual({ kind: 'badge', badge: { text: 'Own', tone: 'success' } })
+    expect(only({
+      ...MESSAGES,
+      client_metadata: {
+        [APP_IDENTITY.product]: null,
+        'deepseek-harness': { badge: { text: 'Upstream', tone: 'info' } },
+      },
+    })).not.toHaveProperty('badge')
   })
 
   it.each([

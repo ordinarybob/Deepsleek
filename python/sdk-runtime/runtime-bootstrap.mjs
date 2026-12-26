@@ -10,6 +10,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'win' : process.platform
 const resourceDirectory = join(isSea() ? dirname(process.execPath) : dirname(dirname(fileURLToPath(import.meta.url))), `${platform}-${process.arch}`)
+// The kernel cannot execute landlock-run inside the SEA snapshot. The Node carrier
+// already resolves the package on disk through its installed dependencies.
+if (isSea() && platform === 'linux') {
+  const platformPackage = `@deepseek-ai/node-addon-system-linux-${process.arch}/package.json`
+  const url = pathToFileURL(join(resourceDirectory, 'native/system/package.json')).href
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === platformPackage) return { url, shortCircuit: true }
+      return nextResolve(specifier, context)
+    },
+  })
+}
+
 let downloads
 let cache
 if (existsSync(join(resourceDirectory, 'downloads.json'))) {
@@ -69,11 +82,39 @@ if (office !== undefined) {
   })
 }
 
+function tryResolveHelper(resolve) {
+  try { return resolve() }
+  catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND' || error?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return undefined
+    throw error
+  }
+}
+
+/**
+ * A packaged child started with process.execPath re-enters this dispatcher.
+ * Only import known helper URLs, never a script or expression supplied by argv.
+ */
+function bundledHelper(entry) {
+  if (!entry || !isAbsolute(entry)) return
+  const urls = []
+  const push = (url) => { if (url !== undefined) urls.push(url) }
+  push(tryResolveHelper(() => new URL('./browser-opener.mjs', import.meta.resolve('@deepseek-ai/dsh-web-app/package.json')).href))
+  if (process.platform === 'win32') push(tryResolveHelper(() => import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner')))
+  if (process.send && process.env.DSH_DIALOG_TITLE) {
+    push(tryResolveHelper(() => import.meta.resolve('@deepseek-ai/dsh-host-directory-picker-native/worker')))
+  }
+  if (process.send && process.env.LIVESHARE_TUNNEL_MODE === 'gateway') {
+    push(tryResolveHelper(() => new URL('./owner-gateway/cli.js', import.meta.resolve('@deepseek-ai/dsh-experimental-liveshare')).href))
+  }
+  if (process.env.DSH_SPEECH_TOKEN) {
+    push(tryResolveHelper(() => import.meta.resolve('@deepseek-ai/dsh-experimental-speech-to-text-sensevoice/worker')))
+  }
+  return urls.find(url => fileURLToPath(url) === entry)
+}
+
 const selectorName = 'DSH_SUBPROCESS_RUNNER'
 const selection = process.env[selectorName]
-const aclRunner = process.platform === 'win32'
-  ? fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
-  : undefined
+const helper = bundledHelper(process.argv[2])
 
 const resource = process.env.DSH_RUNTIME_DOWNLOAD
 if (resource !== undefined) {
@@ -81,9 +122,9 @@ if (resource !== undefined) {
   if (resource !== 'office' && resource !== 'primary') throw new Error('DSH_RUNTIME_DOWNLOAD must select office or primary')
   const path = await downloadResource(resource)
   console.log(JSON.stringify(path))
-} else if (aclRunner !== undefined && process.argv[2] === aclRunner) {
+} else if (helper !== undefined) {
   process.argv.splice(1, 1)
-  await import('@deepseek-ai/dsh-sandbox-windows-acl/runner')
+  await import(helper)
 } else if (process.env.DSH_PTC_RUNTIME_NODE === '1') {
   Reflect.deleteProperty(process.env, 'DSH_PTC_RUNTIME_NODE')
   await import('@deepseek-ai/dsh-ptc-runtime-node/process')

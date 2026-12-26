@@ -173,12 +173,12 @@ it('validates preference codes while providing volatile Bing and automatic langu
   expect(() => CotTranslationController.Config({ targetLanguage: 'invalid language' })).toThrow()
 })
 
-it.each(['deepseek-account', 'deepseek-official'])('explains how to retain %s as the translation provider', (provider) => {
-  expect(CotTranslationController.Config['~standard'].validate({ provider })).toMatchObject({
+it('explains how to retain deepseek-official as the translation provider', () => {
+  expect(CotTranslationController.Config['~standard'].validate({ provider: 'deepseek-official' })).toMatchObject({
     issues: [{
       path: ['provider'],
       message: 'Set provider to llm. In the auxiliary-model-translation entry, '
-        + `set config.model.provider to ${provider}, config.model.model to deepseek-flash and config.reasoningEffort to 'off'.`,
+        + 'set config.model.provider to deepseek-official, config.model.model to deepseek-flash and config.reasoningEffort to \'off\'.',
     }],
   })
 })

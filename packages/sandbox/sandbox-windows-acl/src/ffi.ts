@@ -4,6 +4,8 @@ import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import {
   ERROR_INSUFFICIENT_BUFFER,
   Win32Error,
+  allocPtrSlot,
+  allocUint32,
   extendWin32ProcessBindings,
   isNullPtr,
   throwLastError,
@@ -82,6 +84,17 @@ export interface Win32Bindings extends Win32ProcessBindings {
     descriptor: NativePtr,
   ): number
   getTempPathW(length: number, buffer: Buffer): number
+  getVolumePathNameW(fileName: string, volumePathName: Buffer, length: number): number
+  getVolumeInformationW(
+    rootPathName: string,
+    volumeName: null,
+    volumeNameSize: number,
+    serialNumber: null,
+    maximumComponentLength: null,
+    fileSystemFlags: Buffer,
+    fileSystemName: null,
+    fileSystemNameSize: number,
+  ): number
   setEnvironmentVariableW(name: string, value: string): number
   setConsoleCtrlHandler(handler: null, add: number): number
   createFileW(
@@ -155,6 +168,34 @@ export function allocBytes(length: number): NativePtr {
  */
 export function allocOverlapped(): NativePtr {
   return allocBytes(32)
+}
+
+interface TemporarySlots extends Disposable {
+  pointer(): NativePtr
+  uint32(): NativePtr
+  overlapped(): NativePtr
+}
+
+/**
+ * Keep the temporary Koffi allocations for one synchronous Win32 operation.
+ * Pointers written into the slots retain their own Win32 lifetimes.
+ * @returns a scope that releases its storage on return or throw.
+ */
+export function temporarySlots(): TemporarySlots {
+  const slots: NativePtr[] = []
+  function track(slot: NativePtr): NativePtr {
+    slots.push(slot)
+    return slot
+  }
+  return {
+    pointer: () => track(allocPtrSlot()),
+    uint32: () => track(allocUint32()),
+    overlapped: () => track(allocOverlapped()),
+    [Symbol.dispose]() {
+      for (const slot of slots) requireKoffi().free(slot)
+      slots.length = 0
+    },
+  }
 }
 
 /**
@@ -263,6 +304,10 @@ function bindings(): Win32Bindings {
       'str16', 'int', 'uint32', PPVOID, PPVOID, PPVOID, PPVOID, PPVOID,
     ]),
     getTempPathW: bind(kernel32, 'GetTempPathW', 'uint32', ['uint32', PVOID]),
+    getVolumePathNameW: bind(kernel32, 'GetVolumePathNameW', 'int', ['str16', PVOID, 'uint32']),
+    getVolumeInformationW: bind(kernel32, 'GetVolumeInformationW', 'int', [
+      'str16', PVOID, 'uint32', PVOID, PVOID, PVOID, PVOID, 'uint32',
+    ]),
     setEnvironmentVariableW: bind(kernel32, 'SetEnvironmentVariableW', 'int', ['str16', 'str16']),
     setConsoleCtrlHandler: bind(kernel32, 'SetConsoleCtrlHandler', 'int', [PVOID, 'int']),
     createFileW: bind(kernel32, 'CreateFileW', PVOID, [

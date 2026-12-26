@@ -43,13 +43,6 @@ export const remoteDefaultResponses: RemoteTable = {
     'web/listProviders': ok({ search: [], fetch: [] }),
     // ui-permission-presets `PermissionCatalogDirectory` on its first read for a connection generation.
     'permissionPresets/catalog': ok({ options: [] }),
-    // ui-settings-account refreshes details after a stored-grant snapshot.
-    'account/getProfile': ok(null),
-    'account/getBalance': ok(null),
-    // ui-settings-account bonus notice read and acknowledgement at signing in.
-    'account/getNotifications': ok(null),
-    'account/getNotificationContent': ok(null),
-    'account/reportNotificationEvent': ok(true),
     // cua reads which native Computer Use providers the Host enabled, on every Host and connection.
     'pluginInventory/list': ok({ entries: [] }),
   },
@@ -59,15 +52,11 @@ export const remoteDefaultResponses: RemoteTable = {
     'session/follow',
   ],
   stream: {
-    // Product analytics observes the Host policy at boot. Tests opt into reporting explicitly.
-    'productAnalytics/watchPolicy': openStream([false]),
     // Device Hub keeps each authenticated page present until its transport closes.
     'deviceHub/presence': openStream([{ hostId: '5964e2cf-4718-499e-ba65-ca4bfba61c33', recognition: null }]),
     'sessionStatus/follow': openStream([{ type: 'baseline', items: [] }]),
     // api-session-controller client `apply`: the control stream's opening baseline, then open.
     'session/control': openStream([{ type: 'baseline', value: { projections: {} } }]),
-    // ui-settings-account shares the account snapshot across settings and the sidebar menu.
-    'account/watch': openStream([{ type: 'snapshot', state: { status: 'signed-out', attempt: null, links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' } } }]),
     // api-workspace-controller client `apply`: the follow stream's opening baseline, then open.
     'workspace/follow': openStream([{
       type: 'baseline', value: { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [] },

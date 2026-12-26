@@ -1,17 +1,12 @@
 # Pack the vendored framework sequence: the nine rescoped Cordis packages under
 # vendor/, each on its own version line. This sequence releases independently of
 # dsh and of the native packages.
-#
-# Pack runs without credentials on every pull request and master push.
-# Publication is a manual workflow_dispatch of release-vendor-publish.yml from a
-# vendor-* tag; a vendor release can carry several versions, so each package has
-# its own tag.
 name: Release (vendor)
 
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +18,6 @@ concurrency:
 
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
-  DSH_TELEMETRY_DISABLED: '1'
   # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
   DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
@@ -31,20 +25,17 @@ jobs:
   pack:
     name: Pack npm tarballs
     # Persistent runners accept only trusted, credential-free rehearsals.
-    # Outside pull requests the build also runs the Host aggregate check, which
-    # needs more memory than a standard runner has.
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
-        && github.repository == 'deepseek-harness/deepseek-harness'
+        && github.repository == 'ordinarybob/Deepsleek'
         && github.actor != 'dependabot[bot]'
-        && ((github.event_name == 'push' && github.ref == 'refs/heads/master')
+        && ((github.event_name == 'push' && github.ref == 'refs/heads/main')
           || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && github.event.pull_request.head.repo.fork == false
             && github.event.pull_request.user.login != 'dependabot[bot]'))
         && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
-        || github.event_name == 'pull_request' && 'ubuntu-24.04'
-        || 'dsh-ubuntu-24-04-8core' }}
+        || 'ubuntu-24.04' }}
     steps:
       # Complete history: the release scripts read tags.
       - uses: actions/checkout@v7.0.1
@@ -95,8 +86,6 @@ jobs:
       - name: Build
         run: ${{ github.event_name == 'pull_request' && 'pnpm exec tsx scripts/compile-referenced-projects.ts host-libraries' || 'pnpm run build:lib:host' }}
 
-      # Concurrency bounds pnpm's scheduler; the recorded publish order, not the
-      # packing order, drives publication.
       - name: Pack release tarballs
         run: pnpm run release:pack --family vendor --out dist/npm-vendor --concurrency 8
 

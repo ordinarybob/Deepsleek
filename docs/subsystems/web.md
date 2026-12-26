@@ -2,7 +2,7 @@
 
 English | [中文](web.zh.md)
 
-The web access seam — a [capability seam](../glossary.md#capability-seam) that spans **two operations** (search and fetch) on one `ctx.web` service, split across packages: Service Definition ([dsh-web](../../packages/web/web), `ctx.web` + the provider registries), Service Providers ([dsh-web-search-deepseek](../../packages/web/web-search-deepseek), [dsh-web-deepseek-api](../../packages/web/web-deepseek-api), [dsh-web-fetch-http](../../packages/web/web-fetch-http)), and Consumer ([dsh-tool-web](../../packages/web/tool-web), the `web_search`/`web_fetch` tool schemas). Web is **one optional capability**, not part of the agent-loop spine — so its vocabulary lives here, not in [core.md](core.md). A search-provider swap does not change how the model asks for a query, and a fetch-provider swap does not change how the model asks for a URL.
+[Web access](../../packages/web/web) is an optional [capability seam](../glossary.md#capability-seam). `ctx.web` keeps separate registries for search and fetch. The base bundle configures [HTTP fetch](../../packages/web/web-fetch-http) and leaves search unconfigured. Plugins such as [Exa](../../packages/web/web-search-exa) and [Perplexity](../../packages/web/web-search-perplexity) can supply search. The [tool plugin](../../packages/web/tool-web) owns the `web_search` and `web_fetch` schemas independently of the selected providers.
 
 Source: [`packages/web/web/src/types.ts`](../../packages/web/web/src/types.ts)
 
@@ -26,15 +26,14 @@ interface WebSearchRequest {
   /**
    * Upper bound on returned sources; the seam truncates to it. Omitted = no
    * bound. `dsh-tool-web` always sets it. A provider whose API supports a
-   * result-count control (the DeepSeek Search API's `count`) should apply it
+   * result-count control should apply it
    * at the request layer as a cost/latency optimization; the seam enforces the
    * bound regardless.
    */
   readonly maxResults?: number
   /**
-   * Provider route id of the model request this search serves. While no search
-   * provider is configured, the seam selects with it, as `searchReady()` selects
-   * with its argument. Omitted = the search serves no model request.
+   * Provider route id of the model request this search serves. The selected
+   * search provider may use it for authentication. Omitted = no model request.
    */
   readonly llmProvider?: string
 }
@@ -43,8 +42,7 @@ interface WebSearchRequest {
 ```ts type-equiv
 /**
  * Normalized search outcome. `content` is optional provider-generated answer
- * text or summary (DeepSeek returns none; a provider whose API generates an
- * answer returns it here).
+ * text or summary, when the provider generates one.
  * `sources[]` is the portable citation shape. `truncated` is set by the seam
  * when it cut `sources[]` down to `maxResults`.
  */
@@ -129,11 +127,11 @@ type WebFetchBody =
 
 ## Provider availability
 
-A provider's `available(): boolean` is a cheap LOCAL check (credential presence, parseable config) and **must not make network calls**. It is an input to execution-time selection, not a health system: `search()`/`fetch()` read it to pick a usable provider, and a selection failure surfaces as the structured `WebError` the caller routes on — which carries the branchable detail (the missing id or ambiguous candidate set) in its code and message. Registration, unlike availability, is observable before an operation runs: `listProviders()` returns every registered search and fetch provider by `id`, optional `title`, and optional localized `description`, and the payload-free `web/providers-changed` event fires after each registration or disposal; availability still shows only when an operation runs.
+`available()` checks local configuration without making network calls. `listProviders()` includes every registered provider in registration order with its id, optional title and optional localized description. `providers()` reports each id and its local availability, sorted by id for each operation. Neither method returns credentials. The payload-free `web/providers-changed` event fires after a registration or disposal.
 
-A search or fetch provider may also implement `ready(llmProvider): Promise<boolean>`, a configuration-only check that must not make network calls: it answers whether an operation made for a model request on that chat route has a credential to send. `searchReady(llmProvider?)` and `fetchReady(llmProvider?)` ask only the provider that `search()` or `fetch()` would select, treat a provider without `ready()` as ready, and answer true when selection fails, because the operation reports that failure as a `WebError`. Readiness is not a selection input; `dsh-tool-web` offers `web_search` and `web_fetch` to an Agent only while readiness answers true for its route and checks again when the route, a credential, or the registered providers change, so a model step that starts after a false answer neither declares nor dispatches the tool. The DeepSeek Search and Fetch API providers use the route to choose between the account token and the API key, as the [web-deepseek-api authentication](../../packages/web/web-deepseek-api/README.md#authentication) section describes.
+A provider can implement `ready(llmProvider)` to check whether it has credentials for a model route without contacting a server. `searchReady()` and `fetchReady()` ask only the selected provider. If it reports `false`, the tool plugin withholds that tool for the route. The plugin checks again when routes, credentials or provider registrations change. A missing `ready()` method counts as ready. If selection itself fails, the operation reports the corresponding `WebError` when called.
 
-Selection never depends on registration, config, or HMR order: a capability has an explicit provider id (config `searchProvider`/`fetchProvider`, or the matching env var feeding the same field), or auto-selects when exactly one usable provider is registered; multiple usable providers with no configured id is `WEB_PROVIDER_AMBIGUOUS`, not first-wins. One fixed preference precedes that rule for search: with no configured id, a search runs `deepseek-official` (DeepSeek Messages search, which has no per-search charge) for a model request on the `deepseek-official` or `deepseek-account` route, and `deepseek-search-api` on every other route and outside a model request, whenever that provider is registered and usable. `searchReady(llmProvider)` selects the same provider as a search whose request carries that `llmProvider`. Each operation reads the configured id when it runs, so a saved settings change applies to the next search or fetch without remounting `ctx.web`.
+For each call, `searchProvider` or `fetchProvider` takes precedence over `DSH_WEB_SEARCH_PROVIDER` or `DSH_WEB_FETCH_PROVIDER`. When no id is set, the service selects the only available provider for that operation. With none it reports `WEB_PROVIDER_UNAVAILABLE`, and with several it reports `WEB_PROVIDER_AMBIGUOUS`. A configured id must be registered and available. Changing the chat model does not change this selection.
 
 ## Fetch network policy
 
@@ -161,14 +159,13 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.web` — `WebRuntime`
 
-The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders`).
+The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders` and `providers`).
 
 Selection semantics (resolved at execution time, never order-dependent):
 
 - A configured id that is registered and `available()` → that provider.
 - A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.
 - A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.
-- No search id configured, and the provider assigned to the route of the model request the search serves is usable → that provider: `deepseek-official` (Messages search) on the `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other route and outside a model request.
 - No id configured, exactly one registered usable provider → that provider.
 - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
 - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
@@ -200,6 +197,12 @@ registerFetchProvider(provider: WebFetchProvider): () => void
  * @returns detached `{ id, title, description }` entries per capability, in registration order.
  */
 @Remote listProviders(): WebProviderList
+
+/**
+ * List provider ids and local availability for clients that use Deepsleek's provider status view.
+ * @returns one list per capability, sorted by id. No credentials or settings are included.
+ */
+@Remote providers(): WebProviderAvailabilityList
 
 /**
  * Run one search through the selected provider. Resolves the provider at call

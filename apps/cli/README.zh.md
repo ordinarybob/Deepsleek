@@ -42,7 +42,7 @@ profile 目录包含一个 `package.json`（记录树外插件依赖，以及 pr
 
 ## 可选覆盖层
 
-`config/examples/` 交付 GitHub 评审 webhook、记忆 MCP 服务器、Web profile 中的[跨 Session 消息](../../docs/user/session-control.zh.md)与运行时 Cordis 工具的可选覆盖层。它们绝不属于默认 profile；设置与安全说明由[用户指南](../../docs/user/guide/index.zh.md)和[开发实战指南](../../docs/user/develop/practice/index.zh.md)负责。
+源码中的 `config/examples/` 提供[记忆 MCP 服务器](../../docs/user/guide/mcp-memory.zh.md)、Web profile 中的[跨 Session 消息](../../docs/user/session-control.zh.md)、团队模式和编程式工具调用的可选覆盖层。[GitHub 评审 webhook](../../docs/user/guide/github-review.zh.md) 示例位于可选的 `@deepseek-ai/dsh-webhook-github` 包中。设置和安全说明见[用户指南](../../docs/user/guide/index.zh.md)和[开发实战指南](../../docs/user/develop/practice/index.zh.md)。
 
 ## 安装包内容
 
@@ -54,7 +54,7 @@ profile 目录包含一个 `package.json`（记录树外插件依赖，以及 pr
 
 生产运行需要已构建的包与前端产物。请在仓库根目录单独运行 `pnpm run build`，然后使用 `pnpm dsh <args...>` 运行 TypeScript 入口并转发所有参数；模块解析约定以[源码执行参考](reference/README.zh.md#source-execution)为准。
 
-`@deepseek-ai/dsh/profile-boot` 导出向 Desktop Host 提供共享 profile 生命周期。已解析的应用 profile 为运行时包解析指定自己的安装锚点，同时沿用 Harness home patch、代理环境、遥测开关、patch 热重载和有界关闭。
+`@deepseek-ai/dsh/profile-boot` 导出向 Desktop Host 提供共享 profile 生命周期。已解析的应用 profile 为运行时包解析指定自己的安装锚点，同时沿用 Harness home patch、代理环境、patch 热重载和有界关闭。
 
 打包安装通过同一个 `runCli()` 入口传入包管理器可执行文件。Desktop 载体还会启用其已初始化 profile 的插件操作；npm 启动不传入这些选项。安装包提供的包管理环境仅用于插件包操作；调用目录、普通 profile 选择与 agent shell 的 PATH 保留 CLI 语义。
 

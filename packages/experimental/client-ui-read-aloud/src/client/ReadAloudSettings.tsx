@@ -1,13 +1,10 @@
-/**
- * Bundle details: the voice preference with its audition, what keeps the read-aloud control hidden, how reading is
- * billed, which languages are read, and where the service is documented.
- */
+/** Voice preference, sample playback and the availability of the configured speech provider. */
 import { useCallback, useEffect, useId, useState } from 'react'
-import { Button, IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReadAloudStatus } from '@deepseek-ai/dsh-read-aloud/types'
-import type { NS, ReadAloudKey } from './locales.ts'
+import type { NS } from './locales.ts'
 import { ReadControl } from './ReadControl.tsx'
 import type { ReaderState, ReadingNotice, SampleTarget } from './reader.ts'
 import css from './ReadAloud.module.css'
@@ -17,11 +14,7 @@ export interface ReadAloudSettingsInjected {
   hooks: {
     readAloudStatus: HostObservable<ReadAloudStatus>
     reader: HostObservable<ReaderState>
-    /** Whether the account sign-in service is present; the sign-in action is offered only while it is. */
-    accountSignIn: HostObservable<boolean>
   }
-  /** Open the DeepSeek account sign-in. */
-  signIn: () => void
   /**
    * Save the voice that later readings use.
    * @param voice - one of the voices the status lists.
@@ -45,8 +38,6 @@ export interface ReadAloudSettingsInjected {
 /** Props of the bundle details section. */
 export type ReadAloudSettingsProps = InjectFace<ReadAloudSettingsInjected> & PropsLocale<typeof NS>
 
-/** Display names of the voices this Client knows; another id is shown as written. */
-const VOICE_NAMES: ReadonlyMap<string, ReadAloudKey> = new Map<string, ReadAloudKey>([['stella', 'voice.stella'], ['tide', 'voice.tide']])
 /** Audition failures that a sign-in, another API key, or a restored balance resolves; any other is a service failure. */
 const CREDENTIAL: ReadonlySet<ReadingNotice> = new Set<ReadingNotice>(['sign-in-required', 'api-key-invalid', 'quota-exceeded'])
 /** A failure names what to check, so it stays longer than the default three seconds. */
@@ -74,15 +65,14 @@ function SampleNoticeToast({ notice, t, dismiss }: {
  * Render the read-aloud section of the bundle's details.
  * @param props - the injected state hooks and verbs, and the translator.
  * @returns the voice preference while the Host reports voices, the availability line while the control is hidden, then
- * the billing and language notes with the guide link.
+ * a description of the text sent to the provider.
  */
 export function ReadAloudSettings(props: ReadAloudSettingsProps) {
-  const { useReadAloudStatus, useReader, useAccountSignIn, signIn, configure, toggleSample, stopSample, dismissSampleNotice, t } = props
+  const { useReadAloudStatus, useReader, configure, toggleSample, stopSample, dismissSampleNotice, t } = props
   const state = useReadAloudStatus(status => status.state)
   const synthesis = useReadAloudStatus(status => status.synthesis)
   const phase = useReader(reader => reader.sample?.phase)
   const notice = useReader(reader => reader.sampleNotice)
-  const canSignIn = useAccountSignIn(present => present)
   const [saving, setSaving] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
   const field = useId()
@@ -107,21 +97,14 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
   }, [synthesis, t, toggleSample])
   return (
     <div className={css.settings}>
-      {state === 'sign-in-required' && (
-        <p className={css.status} role="status">
-          <span>{t('settings.signInRequired')}</span>
-          {canSignIn && <Button size="sm" onClick={signIn}>{t('settings.signIn')}</Button>}
-        </p>
+      {state !== 'ready' && (
+        <p className={css.status} role="status">{t(state === 'sign-in-required' ? 'notice.sign-in-required' : 'settings.unavailable')}</p>
       )}
-      {state === 'unavailable' && <p className={css.status} role="status">{t('settings.unavailable')}</p>}
       {synthesis !== undefined && (
         <div className={css.voice}>
           <label htmlFor={field}>{t('settings.voice')}</label>
           <select id={field} value={synthesis.voice} disabled={saving} onChange={(event) => { void choose(event.target.value) }}>
-            {synthesis.voices.map((voice) => {
-              const name = VOICE_NAMES.get(voice)
-              return <option key={voice} value={voice}>{name === undefined ? voice : t(name)}</option>
-            })}
+            {synthesis.voices.map(voice => <option key={voice} value={voice}>{voice}</option>)}
           </select>
           <ReadControl
             phase={phase}
@@ -133,11 +116,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
           {unsaved && <p className={css.voiceError} role="alert">{t('settings.voiceFailed')}</p>}
         </div>
       )}
-      <p className={css.billing}>
-        <span>{t('settings.billing')}</span>
-        <span>{t('settings.languages')}</span>
-        <a className={css.link} href={t('settings.guideUrl')} target="_blank" rel="noopener noreferrer">{t('settings.guide')}</a>
-      </p>
+      {synthesis !== undefined && <p className={css.usage}>{t('settings.usage')}</p>}
       {notice !== null && (
         <SampleNoticeToast key={notice.seq} notice={notice} t={t} dismiss={dismissSampleNotice} />
       )}

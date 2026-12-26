@@ -36,7 +36,6 @@
     "src"
   ],
   "license": "MIT",
-  "dependencies": {},
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
   },
@@ -60,8 +59,7 @@
     "@testing-library/react": "^16.3.3",
     "@deepseek-ai/dsh-api-gateway": "workspace:*",
     "@deepseek-ai/dsh-client-store": "workspace:*",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": "workspace:*",
-    "@deepseek-ai/dsh-client-ui-settings-account": "workspace:*"
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "workspace:*"
   },
   "dsh": {
     "client": {
@@ -72,8 +70,7 @@
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-api-gateway",
-        "@deepseek-ai/dsh-client-ui-plugin-manager",
-        "@deepseek-ai/dsh-client-ui-settings-account"
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
       ],
       "platform": "web",
       "external": [

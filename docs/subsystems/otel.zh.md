@@ -4,9 +4,9 @@
 
 [OTel 插件](../../packages/telemetry/otel/README.zh.md) 注册 `ctx.otel`，作为独立普通事件通道和 Session 日志通道的共享工厂，并持有缓存的执行环境快照。它持有传输、SDK 聚合与本地 shell 与沙箱探测缓存。业务调用方注入服务，显式提供传输、resource 和 scope 选项，并负责返回通道的关闭。
 
-UI 反馈通过现有 Remote API 到达 Session 反馈服务。记录反馈后，Session 适配器才获得规范日志前缀的捕获授权，完成脱敏后通过 OTel 通道上报。普通产品调用方通过产品适配器提交选定字段。共享服务没有自动身份或采集策略：快照调用只读取本地事实并启动自身的有界探测，通道之间不共享队列或请求。
+Deepsleek 的默认配置不加载此插件。自定义配置必须明确选择要发送的事件、授权方式、脱敏规则和目标地址。执行环境快照只读取本地信息，所用探测均有时间限制。
 
-[产品适配器](../../packages/host/product-telemetry-otel/README.zh.md) 和 [Session 适配器](../../packages/session/session-telemetry-otel/README.zh.md) 保留各自部署配置及销毁期限。通道关闭后调用方不得复用。只挂载 OTel 服务不会分配 provider、transport 或探测。
+通道各自维护队列和请求。创建通道的插件负责在卸载时将其关闭，关闭后不可复用。只挂载 OTel 服务不会创建提供方、传输实例或探测任务。
 
 ## 执行环境快照
 

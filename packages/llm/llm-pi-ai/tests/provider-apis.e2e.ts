@@ -27,12 +27,11 @@ interface ProviderCase {
   headers?: Record<string, string>
 }
 
-const openAIBaseURL = process.env.DSH_PI_AI_OPENAI_BASE_URL
-const azureOpenAIKey = process.env.AZURE_OPENAI_API_KEY
-// Strictly ANTHROPIC_*: the DeepSeek endpoint does not serve the anthropic-messages
-// protocol, so falling back to DEEPSEEK_API_KEY turns the keyless skip into a 404.
-const anthropicApiKey = process.env.ANTHROPIC_API_KEY
-const anthropicBaseURL = process.env.DSH_PI_AI_ANTHROPIC_BASE_URL
+const openAIBaseURL = process.env.DSH_PI_AI_OPENAI_BASE_URL?.trim()
+const azureOpenAIKey = process.env.AZURE_OPENAI_API_KEY?.trim()
+// Keep each provider's credential paired with its own configured endpoint.
+const anthropicApiKey = process.env.ANTHROPIC_API_KEY?.trim()
+const anthropicBaseURL = process.env.DSH_PI_AI_ANTHROPIC_BASE_URL?.trim()
 
 const providerCases: ProviderCase[] = [
   {
@@ -168,7 +167,7 @@ const lookupTool: ToolSchema = {
 }
 
 for (const profile of providerCases) {
-  describe.skipIf(profile.apiKey === undefined)(
+  describe.skipIf(!profile.apiKey || !profile.baseURL)(
     `llm-pi-ai ${profile.provider} e2e (${profile.api})`,
     () => {
       it('streams text with usage and native replay metadata', async () => {

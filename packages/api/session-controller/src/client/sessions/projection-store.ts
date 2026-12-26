@@ -44,9 +44,10 @@ interface Channel {
 }
 
 /**
- * Keeps a stable observable per key, including absent keys. Within one connection, ignore stale
- * or repeated frames. A baseline removes all cached values but preserves newer Host updates.
- * Use subscribeAny for consumers that rebuild the Session list.
+ * Keeps a stable observable per key, including absent keys. Within one connection, sequenced writes
+ * ignore stale or repeated watermarks, while live control-stream frames at the row's own watermark
+ * still replace it when an input outside the log changes. A baseline removes all cached values but
+ * preserves newer Host updates. Use subscribeAny for consumers that rebuild the Session list.
  */
 export class ProjectionValueStore {
   private readonly rows = new Map<string, Row>()
@@ -110,7 +111,7 @@ export class ProjectionValueStore {
   }
 
   /**
-   * Apply one finished value from the Session control stream.
+   * Apply one finished Host-sequenced value.
    * @param key - projection key.
    * @param value - whole value computed by the host unit.
    * @param seq - the unit's watermark at emission.
@@ -120,6 +121,22 @@ export class ProjectionValueStore {
     // higher seq wins among sequenced rows; replays and stale frames drop. A
     // cached row has no comparable seq and always yields.
     if (row?.kind === 'sequenced' && seq <= row.seq) return
+    this.rows.set(key, { kind: 'sequenced', value, seq })
+    this.changed(key)
+  }
+
+  /**
+   * Apply one live frame from the Session control stream. The stream is
+   * ordered, so a frame at the row's own watermark replaces it: the Host
+   * republishes a view at an unchanged watermark when an input outside the
+   * log (such as the permission catalog) changes. A lower watermark drops.
+   * @param key - projection key.
+   * @param value - whole value computed by the host unit.
+   * @param seq - the unit's watermark at emission.
+   */
+  applyFrame(key: string, value: unknown, seq: SessionSeqCursor): void {
+    const row = this.rows.get(key)
+    if (row?.kind === 'sequenced' && seq < row.seq) return
     this.rows.set(key, { kind: 'sequenced', value, seq })
     this.changed(key)
   }

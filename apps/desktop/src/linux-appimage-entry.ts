@@ -8,7 +8,7 @@ import { access, lstat, mkdir, readFile, readlink, rename, symlink, unlink } fro
 import { dirname, isAbsolute, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
-const owned = 'X-DeepSeek-Harness-Managed=true'
+const owned = 'X-Deepsleek-Managed=true'
 
 /**
  * Point the per-user launch symlink at the running AppImage and refresh GIO's list of URI handlers.
@@ -23,7 +23,7 @@ export async function installLinuxAppImageEntry(dataHome: string, image: string,
   },
 ): Promise<void> {
   const launch = await updateLaunch(dataHome, image)
-  const entry = join(dataHome, 'applications', 'deepseek-harness.desktop')
+  const entry = join(dataHome, 'applications', 'deepsleek.desktop')
   const info = await lstat(entry).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
     throw error
@@ -33,11 +33,11 @@ export async function installLinuxAppImageEntry(dataHome: string, image: string,
   if (previous !== undefined && !previous.split('\n').includes(owned)) return
   const executable = launch.replace(/["$`\\]/gu, '\\$&').replaceAll('\\', '\\\\').replaceAll('%', '%%')
   const execLine = `Exec=/usr/bin/env -- "${executable}" %u`
-  const template = await readFile(join(resources, '..', 'deepseek-harness.desktop'), 'utf8')
+  const template = await readFile(join(resources, '..', 'deepsleek.desktop'), 'utf8')
   if (!/^Exec=.+$/mu.test(template)) {
     throw /* plain-error: The packaged desktop template must declare its Exec command. */ new Error('AppImage desktop entry is missing Exec')
   }
-  const iconPath = join(dataHome, 'pixmaps/deepseek-harness.png')
+  const iconPath = join(dataHome, 'pixmaps/deepsleek.png')
   const iconValue = iconPath.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll('\r', '\\r').replaceAll('\t', '\\t')
   // GIO resolves the first Exec token before expanding %% in launcher paths.
   const content = template.replace(/^Icon=.+$/mu, () => `Icon=${iconValue}`).replace(/^Exec=.+$/mu, () => `${execLine}\n${owned}`)
@@ -50,7 +50,7 @@ async function updateLaunch(dataHome: string, image: string): Promise<string> {
   if (!isAbsolute(image) || /[\r\n\0]/u.test(image)) {
     throw /* plain-error: The AppImage runtime supplies an absolute executable path representable in Exec. */ new TypeError('Invalid AppImage path for desktop registration')
   }
-  const launch = join(dataHome, 'deepseek-harness', 'launch')
+  const launch = join(dataHome, 'deepsleek', 'launch')
   if (!isAbsolute(dataHome) || /[\r\n\0]/u.test(dataHome)) {
     throw /* plain-error: The desktop entry requires an absolute, single-line executable path. */ new TypeError('Invalid XDG data path for desktop registration')
   }
@@ -70,12 +70,11 @@ async function updateLaunch(dataHome: string, image: string): Promise<string> {
 }
 
 /**
- * Adopt a same-build move only after the original path disappears. The updater reads APPIMAGE
- * again at install time, even when the download finished before the move.
+ * Adopt a same-build move only after the original path disappears.
  * @param dataHome - Private launcher data root.
  * @param version - Full build version of the running instance.
  * @param data - Untrusted second-instance payload.
- * @param environment - Main process environment shared with the updater and command worker.
+ * @param environment - Main process environment shared with the command worker.
  */
 export async function adoptMovedAppImage(dataHome: string, version: string, data: unknown, environment: NodeJS.ProcessEnv): Promise<void> {
   const current = environment.APPIMAGE

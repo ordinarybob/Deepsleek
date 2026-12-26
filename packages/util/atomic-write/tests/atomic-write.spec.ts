@@ -217,6 +217,37 @@ describe('writeFileAtomic', () => {
     await expect(writeFileAtomic(target, 'new', { mode: 0o600 })).rejects.toMatchObject({ code: 'EPERM' })
     expect(state.renameAttempts).toBe(1)
   })
+
+  it('prepareTemp runs on the still-empty temp sibling before the content lands, then the rename commits', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'secret.yaml')
+    await writeFile(target, 'old')
+    const seen: Array<{ temp: string; size: number; target: string; sharedOpen: string }> = []
+    await writeFileAtomic(target, 'new', {
+      mode: 0o600,
+      prepareTemp: async (temp) => {
+        // Windows opens the temp without sharing: nobody else can hold it open from before the callback.
+        const sharedOpen = await readFile(temp).then(() => 'opened', (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'failed')
+        seen.push({ temp, size: (await stat(temp)).size, target: await readFile(target, 'utf8'), sharedOpen })
+      },
+    })
+    expect(seen).toHaveLength(1)
+    expect(dirname(seen[0]?.temp ?? '')).toBe(dir)
+    expect(seen[0]).toMatchObject({ size: 0, target: 'old', sharedOpen: process.platform === 'win32' ? 'EBUSY' : 'opened' })
+    expect(await readFile(target, 'utf8')).toBe('new')
+  })
+
+  it('a throwing prepareTemp aborts the write: no temp sibling, target untouched', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'secret.yaml')
+    await writeFile(target, 'old')
+    await expect(writeFileAtomic(target, 'new', {
+      mode: 0o600,
+      prepareTemp: () => { throw new Error('label refused') },
+    })).rejects.toThrow('label refused')
+    expect(await readFile(target, 'utf8')).toBe('old')
+    expect((await readdir(dir)).filter(entry => entry.includes('.tmp'))).toEqual([])
+  })
 })
 
 describe('withFileLock', () => {

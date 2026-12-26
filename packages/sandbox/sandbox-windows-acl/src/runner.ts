@@ -1,8 +1,9 @@
 /**
  * Runs the command with a restricted token and inherited stdio. A supplied SID pair leaves grant
- * management to the caller. Otherwise workspace-write owns a private child of the temp root. Set TMP and
- * TEMP before spawning because an explicit environment block fails through koffi. Mirror the child exit
- * code or report runner failures with the windows-acl-run prefix and exit 127.
+ * management to the caller. Otherwise workspace-write owns a private child of the temp root. Repeatable
+ * `--deny-read` paths are labeled Medium no-read-up before spawn. Set TMP and TEMP before spawning
+ * because an explicit environment block fails through koffi. Mirror the child exit code or report
+ * runner failures with the windows-acl-run prefix and exit 127.
  * @see [The confinement runner](../README.md#the-confinement-runner)
  * @module @deepseek-ai/dsh-sandbox-windows-acl/runner
  */
@@ -12,7 +13,7 @@ import { closeSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { win32 } from './ffi.ts'
-import { AclSandbox, assertTempRootOutsideWorkspace } from './index.ts'
+import { AclSandbox, assertReadDeniedPathsDisjoint, assertTempRootOutsideWorkspace } from './index.ts'
 import { tempWriteSid, workspaceWriteSid } from './workspace-sid.ts'
 
 const RUNNER_SIGNATURE = 'windows-acl-run'
@@ -32,6 +33,7 @@ interface ParsedArgs {
   mode: 'read-only' | 'workspace-write'
   writeSid: string | undefined
   tempWriteSid: string | undefined
+  readDeniedPaths: string[]
   command: string
   args: string[]
 }
@@ -42,6 +44,7 @@ function parseArgs(raw: string[]): ParsedArgs {
   let mode: string | undefined
   let writeSid: string | undefined
   let parsedTempWriteSid: string | undefined
+  const readDeniedPaths: string[] = []
   let index = 0
   for (; index < raw.length; index++) {
     const token = raw[index]
@@ -58,6 +61,7 @@ function parseArgs(raw: string[]): ParsedArgs {
       case '--mode': mode = value; break
       case '--write-sid': writeSid = value; break
       case '--temp-write-sid': parsedTempWriteSid = value; break
+      case '--deny-read': readDeniedPaths.push(value); break
       default: fail(`unknown argument: ${token}`)
     }
   }
@@ -67,7 +71,7 @@ function parseArgs(raw: string[]): ParsedArgs {
   const argv = raw.slice(index)
   const command = argv[0]
   if (command === undefined) fail('missing command after --')
-  return { workspace, temp, mode, writeSid, tempWriteSid: parsedTempWriteSid, command, args: argv.slice(1) }
+  return { workspace, temp, mode, writeSid, tempWriteSid: parsedTempWriteSid, readDeniedPaths, command, args: argv.slice(1) }
 }
 
 function requireDirectory(label: string, path: string): void {
@@ -92,6 +96,14 @@ async function main(): Promise<number> {
   }
   if (parsed.mode === 'workspace-write') {
     assertTempRootOutsideWorkspace(parsed.workspace, parsed.temp)
+  }
+  try {
+    assertReadDeniedPathsDisjoint(parsed.readDeniedPaths, [
+      { name: 'workspace', path: parsed.workspace },
+      { name: 'temp folder', path: parsed.temp },
+    ])
+  } catch (error) {
+    fail((error as Error).message)
   }
 
   const api = await win32()
@@ -129,6 +141,7 @@ async function main(): Promise<number> {
       ...writeSid === undefined ? {} : { writeSid },
       ...privateTempSid === undefined ? {} : { tempWriteSid: privateTempSid },
       manageDacls: !seamManaged,
+      readDeniedPaths: parsed.readDeniedPaths,
     })
     await sandbox.init()
     initialized = true

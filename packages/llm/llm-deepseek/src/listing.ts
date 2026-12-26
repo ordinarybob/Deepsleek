@@ -61,13 +61,13 @@ export interface ListingEntry {
   readonly id: string
   /** Display name, when the entry declares a non-empty one. */
   readonly name?: string
-  /** Requirement declared under `client_requirements[APP_IDENTITY.product]`. */
+  /** Requirement declared under `client_requirements[APP_IDENTITY.product]` (or upstream `deepseek-harness`). */
   readonly requirement: ClientRequirement
   /** Declared capabilities. */
   readonly capabilities: ListedCapabilities
   /**
-   * Selector badge declared under `client_metadata[APP_IDENTITY.product].badge`; absent when the
-   * entry declares none, and never a reason to hide the entry.
+   * Selector badge declared under `client_metadata[APP_IDENTITY.product].badge` (or upstream
+   * `deepseek-harness`); absent when the entry declares none, and never a reason to hide the entry.
    */
   readonly badge?: ListedBadge
 }
@@ -100,13 +100,27 @@ function capacity(value: unknown): number | undefined | false {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : false
 }
 
+/** Official `/models` key published by upstream DeepSeek endpoints for harness-compatible clients. */
+const UPSTREAM_LISTING_PRODUCT = 'deepseek-harness'
+
+/** Select this client's entry from `client_requirements` / `client_metadata`, preferring `APP_IDENTITY.product` over upstream's key. */
+function selectProductEntry(record: Fields): { readonly key: string; readonly value: unknown } | undefined {
+  if (Object.hasOwn(record, APP_IDENTITY.product) && record[APP_IDENTITY.product] !== undefined) {
+    return { key: APP_IDENTITY.product, value: record[APP_IDENTITY.product] }
+  }
+  if (Object.hasOwn(record, UPSTREAM_LISTING_PRODUCT) && record[UPSTREAM_LISTING_PRODUCT] !== undefined) {
+    return { key: UPSTREAM_LISTING_PRODUCT, value: record[UPSTREAM_LISTING_PRODUCT] }
+  }
+  return undefined
+}
+
 function requirementOf(entry: Fields): ClientRequirement {
   if (entry.client_requirements === undefined) return { kind: 'none' }
   const requirements = fieldsOf(entry.client_requirements)
   if (requirements === undefined) return { kind: 'invalid' }
-  const declared = requirements[APP_IDENTITY.product]
-  if (declared === undefined) return { kind: 'none' }
-  const own = fieldsOf(declared)
+  const selected = selectProductEntry(requirements)
+  if (selected === undefined) return { kind: 'none' }
+  const own = fieldsOf(selected.value)
   if (own === undefined) return { kind: 'invalid' }
   if (own.min_version === undefined) return { kind: 'none' }
   return typeof own.min_version === 'string' && own.min_version.length > 0
@@ -139,9 +153,6 @@ function localizedBadgeText(value: unknown): LlmModelBadge['text'] | undefined {
   return en === undefined ? undefined : { ...translations, en }
 }
 
-/** This client's entry in a listing entry's `client_metadata`, as diagnostics name it. */
-const OWN_METADATA = `client_metadata["${APP_IDENTITY.product}"]`
-
 /** An optional object field: `undefined` when absent or `null`, `false` when it is not an object. */
 function optionalFields(value: unknown): Fields | undefined | false {
   return value === undefined || value === null ? undefined : fieldsOf(value) ?? false
@@ -151,16 +162,20 @@ function badgeOf(entry: Fields): ListedBadge | undefined {
   // `null` at any level declares no badge, like an absent field; this build ships none to fall back on.
   const metadata = optionalFields(entry.client_metadata)
   if (metadata === false) return { kind: 'invalid', reason: 'client_metadata is not an object' }
-  const own = optionalFields(metadata?.[APP_IDENTITY.product])
-  if (own === false) return { kind: 'invalid', reason: `${OWN_METADATA} is not an object` }
+  if (metadata === undefined) return undefined
+  const selected = selectProductEntry(metadata)
+  if (selected === undefined) return undefined
+  const ownMetadata = `client_metadata["${selected.key}"]`
+  const own = optionalFields(selected.value)
+  if (own === false) return { kind: 'invalid', reason: `${ownMetadata} is not an object` }
   const declared = optionalFields(own?.badge)
-  if (declared === false) return { kind: 'invalid', reason: `${OWN_METADATA}.badge is not an object` }
+  if (declared === false) return { kind: 'invalid', reason: `${ownMetadata}.badge is not an object` }
   if (declared === undefined) return undefined
   const text = localizedBadgeText(declared.text)
   if (text === undefined) {
     return {
       kind: 'invalid',
-      reason: `${OWN_METADATA}.badge.text is not a string or an object of lowercase language ids including "en", `
+      reason: `${ownMetadata}.badge.text is not a string or an object of lowercase language ids including "en", `
         + `each text 1 to ${MAX_BADGE_TEXT_LENGTH} characters on one line`,
     }
   }

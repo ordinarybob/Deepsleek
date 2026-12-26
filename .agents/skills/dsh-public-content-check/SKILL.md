@@ -94,7 +94,7 @@ Applies to example prompts, test strings, placeholder text, and the content of d
 This skill identifies the following and stops. Tell the requester and name the matter; do not decide it.
 
 - **Licenses and attribution.** The generated [third-party notices](../../../THIRD_PARTY_NOTICES.md) list declared dependencies. Code or assets copied into the tree need the requester's decision.
-- **Brand assets and marks.** The [brand guidelines](../../../BRAND_GUIDELINES.md) own the use of this project's brand assets. Using another owner's mark needs the requester's decision.
+- **Brand assets and marks.** Project brand rules govern the use of this project's brand assets. Using another owner's mark needs the requester's decision.
 - **Security defects.** How much a commit message, comment, or test may state about a defect before a fixed release is available.
 - **Legal statements.** Privacy policies, terms, and regulatory statements.
 

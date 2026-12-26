@@ -9,20 +9,76 @@
  * whose per-test lock file is removed in cleanup.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import koffi from 'koffi'
 
 import { buildExplicitAccess, grantWrite, lockFilePath, revokeWrite, withPathLock } from '../src/acl.ts'
-import { AclSandbox } from '../src/index.ts'
+import { AclSandbox, assertReadDeniedPathsDisjoint, denyConfinedRead, denyConfinedReadTree, volumeKeepsLabels } from '../src/index.ts'
 import { createRestrictedToken, makeWellKnownSid } from '../src/token.ts'
 import { allocOverlapped, allocPtrSlot, decodePtr, isInvalidHandle, isNullPtr, win32 } from '../src/ffi.ts'
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import * as abi from '../src/win32-abi.ts'
 
 const isWin32 = process.platform === 'win32'
+
+/**
+ * Give a temp test file the DACL a second NTFS drive gives new files:
+ * Authenticated Users Modify, nothing inherited. The owner keeps only its
+ * implicit READ_CONTROL and WRITE_DAC, so it lacks WRITE_OWNER and may not
+ * change the file's label; Modify still lets the test delete the file.
+ * @param file - the temp file to restrict.
+ */
+function modifyOnlyAcl(file: string): void {
+  const result = spawnSync('icacls', [file, '/inheritance:r', '/grant:r', '*S-1-5-11:(M)'], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`icacls failed: ${result.stdout}${result.stderr}`)
+}
+
+/**
+ * Deny Authenticated Users (so the test user) listing a temp test folder
+ * (FILE_LIST_DIRECTORY); its label stays settable. Undo with {@link allowListing}
+ * before the folder is removed.
+ * @param folder - the temp folder to make unlistable.
+ */
+function denyListing(folder: string): void {
+  const result = spawnSync('icacls', [folder, '/deny', '*S-1-5-11:(RD)'], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`icacls failed: ${result.stdout}${result.stderr}`)
+}
+
+/**
+ * Remove the deny entry {@link denyListing} added.
+ * @param folder - the temp folder to make listable again.
+ */
+function allowListing(folder: string): void {
+  const result = spawnSync('icacls', [folder, '/remove:d', '*S-1-5-11'], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(`icacls failed: ${result.stdout}${result.stderr}`)
+}
+
+/**
+ * Child-side probe for the execute-mapped read: open the file for FILE_EXECUTE
+ * only, map it as a PAGE_EXECUTE section, and print the mapped bytes. A label
+ * without no-execute-up lets every step pass and the content leak.
+ */
+const EXECUTE_MAPPED_READ = [
+  'const koffi = require(process.argv[1]); const file = process.argv[2];',
+  'const k = koffi.load("kernel32.dll"); const n = koffi.load("ntdll.dll");',
+  'const CreateFileW = k.func("intptr __stdcall CreateFileW(str16, uint32, uint32, void*, uint32, uint32, void*)");',
+  'const NtCreateSection = n.func("int32 __stdcall NtCreateSection(_Out_ intptr* h, uint32, void*, void*, uint32, uint32, intptr)");',
+  'const NtMapViewOfSection = n.func("int32 __stdcall NtMapViewOfSection(intptr, intptr, _Inout_ void** base, uintptr, uintptr, void*, _Inout_ uintptr* view, uint32, uint32, uint32)");',
+  'const h = CreateFileW(file, 0x20 | 0x100000, 7, null, 3, 0, null);', // FILE_EXECUTE | SYNCHRONIZE, OPEN_EXISTING
+  'if (h === -1) { console.log("EXEC-OPEN: DENIED"); process.exit(0) }',
+  'const section = [0];',
+  'const created = NtCreateSection(section, 0x1 | 0x4 | 0x8, null, null, 0x10, 0x8000000, h);', // PAGE_EXECUTE, SEC_COMMIT
+  'if (created !== 0) { console.log("SECTION: FAILED"); process.exit(0) }',
+  'const base = [null]; const view = [0];',
+  'const mapped = NtMapViewOfSection(section[0], -1, base, 0, 0, null, view, 2, 0, 0x10);',
+  'if (mapped !== 0) { console.log("MAP: FAILED"); process.exit(0) }',
+  'console.log("EXEC-READ: " + Buffer.from(koffi.decode(base[0], koffi.array("uint8", 6))).toString("latin1"));',
+].join(' ')
 
 /** FILE_READ_DATA (winnt.h line ~5895): the harmless mask the explicit test ACE grants. */
 const FILE_READ_DATA = 0x0001
@@ -149,6 +205,40 @@ function readLabelAces(api: Win32Bindings, path: string): DirectLabelAce[] {
       if (type === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE && (flags & abi.INHERITED_ACE) === 0) {
         aces.push({ sid: sidString(koffi.decode(acl, offset + 8, SID_STRUCT) as SidLayout), mask: koffi.decode(acl, offset + 4, 'uint32') as number })
       }
+      offset += aceSize
+    }
+    return aces
+  } finally {
+    if (descriptor !== null) api.localFree(descriptor)
+  }
+}
+
+/** Every label ACE of the object (inherited ones included), with its type and flags. */
+function readSacl(api: Win32Bindings, path: string): TypedAce[] {
+  const ownerSlot = allocPtrSlot()
+  const groupSlot = allocPtrSlot()
+  const daclSlot = allocPtrSlot()
+  const saclSlot = allocPtrSlot()
+  const descriptorSlot = allocPtrSlot()
+  const readResult = api.getNamedSecurityInfoW(
+    path, abi.SE_FILE_OBJECT, abi.LABEL_SECURITY_INFORMATION,
+    ownerSlot, groupSlot, daclSlot, saclSlot, descriptorSlot,
+  )
+  if (readResult !== abi.ERROR_SUCCESS) throw new Error(`GetNamedSecurityInfoW (label) failed (${readResult}) for ${path}`)
+  const acl = decodePtr(saclSlot)
+  const descriptor = decodePtr(descriptorSlot)
+  try {
+    if (acl === null) return []
+    const aclSize = koffi.decode(acl, 2, 'uint16') as number
+    const aces: TypedAce[] = []
+    for (let offset = 8; offset + 8 <= aclSize;) {
+      const aceSize = koffi.decode(acl, offset + 2, 'uint16') as number
+      aces.push({
+        sid: sidString(koffi.decode(acl, offset + 8, SID_STRUCT) as SidLayout),
+        mask: koffi.decode(acl, offset + 4, 'uint32') as number,
+        type: koffi.decode(acl, offset, 'uint8') as number,
+        flags: koffi.decode(acl, offset + 1, 'uint8') as number,
+      })
       offset += aceSize
     }
     return aces
@@ -380,6 +470,237 @@ describe.skipIf(!isWin32)('ACL editing', () => {
     expect(aces.some(ace => ace.sid === 'S-1-4-9000-1')).toBe(true)
     expect(aces.some(ace => ace.sid === 'S-1-4-9000-2')).toBe(true)
   })
+
+  it('readDeniedPaths: init labels each existing path Medium no-read-up (a directory inheritably), skips missing paths, re-applies only when absent, and dispose keeps the labels', async () => {
+    const api = await win32()
+    const root = scratch()
+    const file = join(root, '.credentials.yaml')
+    const dir = join(root, 'keys')
+    const child = join(dir, 'tls.key')
+    mkdirSync(dir)
+    writeFileSync(file, 'secret')
+    writeFileSync(child, 'key')
+    const apply = vi.spyOn(api, 'setNamedSecurityInfoW')
+    try {
+      const sandbox = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [file, dir, join(root, 'absent.env')] })
+      expect(sandbox.readDeniedPaths).toEqual([file, dir, join(root, 'absent.env')])
+      await sandbox.init()
+      sandbox.dispose()
+      expect(apply).toHaveBeenCalledTimes(2)
+      const medium = { sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }
+      expect(readLabelAces(api, file)).toEqual([medium])
+      expect(readLabelAces(api, dir)).toEqual([medium])
+      // The directory's label propagated onto its existing child.
+      const inheritedLabel = readSacl(api, child).find(ace => ace.type === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+      expect(inheritedLabel).toMatchObject({ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY })
+      expect((inheritedLabel?.flags ?? 0) & abi.INHERITED_ACE).toBe(abi.INHERITED_ACE)
+
+      // Standing exact labels: a second sandbox reads only.
+      const again = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [file, dir] })
+      await again.init()
+      again.dispose()
+      expect(apply).toHaveBeenCalledTimes(2)
+
+      // A file moved in from elsewhere on the volume keeps its own descriptor,
+      // so it carries no inherited label: the walk labels it. A junction in
+      // the tree is not followed.
+      const outside = join(scratch(), 'moved.key')
+      writeFileSync(outside, 'moved')
+      const moved = join(dir, 'moved.key')
+      renameSync(outside, moved)
+      expect(readSacl(api, moved).some(ace => ace.sid === 'S-1-16-8192')).toBe(false)
+      // A whole folder moved in: the walk labels it, and the label's
+      // inheritance reaches the file inside, which the walk then skips.
+      const outsideFolder = join(scratch(), 'certs')
+      mkdirSync(outsideFolder)
+      writeFileSync(join(outsideFolder, 'ca.pem'), 'ca')
+      const movedFolder = join(dir, 'certs')
+      renameSync(outsideFolder, movedFolder)
+      const elsewhere = scratch()
+      writeFileSync(join(elsewhere, 'plain.txt'), 'plain')
+      symlinkSync(elsewhere, join(dir, 'link'), 'junction')
+      const third = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [dir] })
+      await third.init()
+      third.dispose()
+      expect(apply).toHaveBeenCalledTimes(4)
+      expect(readLabelAces(api, moved)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+      expect(readLabelAces(api, movedFolder)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+      expect(readSacl(api, join(movedFolder, 'ca.pem')).find(ace => ace.type === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE))
+        .toMatchObject({ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY })
+      expect(readSacl(api, join(elsewhere, 'plain.txt'))).toEqual([])
+    } finally {
+      apply.mockRestore()
+    }
+  })
+
+  it('readDeniedPaths: an entry equal to or containing a writable or temp directory is rejected at construction', () => {
+    const root = scratch()
+    const workspace = join(root, 'ws')
+    const temp = join(root, 'tmp')
+    mkdirSync(workspace)
+    mkdirSync(temp)
+    expect(() => new AclSandbox({ writableDirs: [workspace], tempDir: null, writeSid: 'S-1-4-9000-7', mode: 'workspace-write', readDeniedPaths: [root] }))
+      .toThrow(/equals or contains the writable directory/u)
+    expect(() => new AclSandbox({
+      writableDirs: [workspace], tempDir: temp, writeSid: 'S-1-4-9000-7', tempWriteSid: 'S-1-4-9000-7-1', mode: 'workspace-write', readDeniedPaths: [temp.toUpperCase()],
+    })).toThrow(/equals or contains the temp directory/u)
+    // An entry inside the workspace is a secret file, not a covering folder.
+    expect(new AclSandbox({ writableDirs: [workspace], tempDir: null, writeSid: 'S-1-4-9000-7', mode: 'workspace-write', readDeniedPaths: [join(workspace, '.env')] }).readDeniedPaths)
+      .toEqual([join(workspace, '.env')])
+  })
+
+  it('readDeniedPaths: the covering check sees through junction and short-name aliases and missing tails', () => {
+    const root = scratch()
+    const real = join(root, 'real')
+    const temp = join(real, 'Temp')
+    mkdirSync(temp, { recursive: true })
+    const alias = join(root, 'alias')
+    symlinkSync(real, alias, 'junction')
+    const check = (entry: string, folder: string): void => {
+      assertReadDeniedPathsDisjoint([entry], [{ name: 'temp folder', path: folder }])
+    }
+    // The folder named through a junction is still inside the entry, either way round.
+    expect(() => { check(real, join(alias, 'Temp')) }).toThrow(/equals or contains the temp folder/u)
+    expect(() => { check(alias, temp) }).toThrow(/equals or contains the temp folder/u)
+    // A missing tail resolves through its nearest existing ancestor.
+    expect(() => { check(join(alias, 'Temp'), join(temp, 'not', 'yet')) }).toThrow(/equals or contains the temp folder/u)
+    // A sibling whose name starts with '..' lies inside, not above.
+    expect(() => { check(root, join(root, '..cache')) }).toThrow(/equals or contains the temp folder/u)
+    // Unrelated paths, a secret inside the folder, and a path on a volume that does not exist
+    // (a volume GUID path: resolved locally, never a network drive) stay accepted.
+    check(join(root, 'secrets'), temp)
+    check(join(alias, 'Temp', '.env'), temp)
+    check(join('\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\', 'absent', 'secret'), temp)
+    // On a host whose temp folder is reported in 8.3 short form, the long-form parent still covers it.
+    const longTemp = realpathSync.native(tmpdir())
+    expect(() => { check(dirname(longTemp), tmpdir()) }).toThrow(/equals or contains the temp folder/u)
+  })
+
+  it('readDeniedPaths: a path the user may not relabel (access denied) is skipped and listed, the others labeled; other errors stay fatal', async () => {
+    const api = await win32()
+    const root = scratch()
+    const unlabelable = join(root, 'second-drive.env')
+    const tree = join(root, 'keys')
+    const treeUnlabelable = join(tree, 'moved-in.key')
+    const labelable = join(root, 'tls.key')
+    mkdirSync(tree)
+    for (const file of [unlabelable, treeUnlabelable, labelable]) writeFileSync(file, 'secret')
+    modifyOnlyAcl(unlabelable)
+    modifyOnlyAcl(treeUnlabelable)
+    const sandbox = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [unlabelable, tree, labelable] })
+    await sandbox.init()
+    try {
+      expect(sandbox.unlabeledReadDeniedPaths).toEqual([unlabelable, treeUnlabelable])
+      expect(readLabelAces(api, tree)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+      expect(readLabelAces(api, labelable)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+    } finally {
+      sandbox.dispose()
+    }
+    // The writer form still reports it, so a caller decides; any other Win32 failure still throws from init.
+    expect(() => { denyConfinedRead(unlabelable) }).toThrow(expect.objectContaining({ win32Code: abi.ERROR_ACCESS_DENIED }))
+    const failing = vi.spyOn(api, 'setNamedSecurityInfoW').mockReturnValue(1307)
+    try {
+      const other = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [join(root, 'fresh.key')] })
+      writeFileSync(join(root, 'fresh.key'), 'secret')
+      await expect(other.init()).rejects.toMatchObject({ win32Code: 1307 })
+    } finally {
+      failing.mockRestore()
+    }
+  })
+
+  it('readDeniedPaths: a subfolder the user may not list is skipped and listed, the rest of the tree labeled; the writer form still throws', async () => {
+    const api = await win32()
+    const root = scratch()
+    const tree = join(root, 'keys')
+    const unlistable = join(tree, 'locked')
+    const sibling = join(tree, 'tls.key')
+    const after = join(tree, 'z-after.key')
+    mkdirSync(unlistable, { recursive: true })
+    writeFileSync(join(unlistable, 'inner.key'), 'secret')
+    writeFileSync(sibling, 'secret')
+    writeFileSync(after, 'secret')
+    denyListing(unlistable)
+    try {
+      const sandbox = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [tree] })
+      await sandbox.init()
+      sandbox.dispose()
+      expect(sandbox.unlabeledReadDeniedPaths).toEqual([unlistable])
+      expect(readLabelAces(api, tree)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+      // The files on either side of the unlisted folder carry the (inherited) label: the walk went on.
+      for (const labeled of [sibling, after]) {
+        expect(readSacl(api, labeled).find(ace => ace.type === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE), labeled)
+          .toMatchObject({ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY })
+      }
+      // The reporting form returns the same list; the writer form (no collector) still fails closed.
+      expect(denyConfinedReadTree(tree)).toEqual({ unlabeled: [], unlisted: [unlistable] })
+      expect(() => { denyConfinedRead(tree) }).toThrow(expect.objectContaining({ code: 'EPERM', syscall: 'scandir' }))
+    } finally {
+      allowListing(unlistable)
+    }
+  })
+
+  it('denyConfinedReadTree returns the files it may not relabel and labels the rest; other failures throw', async () => {
+    const api = await win32()
+    const root = scratch()
+    const tree = join(root, 'keys')
+    mkdirSync(tree)
+    const unlabelable = join(tree, 'moved-in.key')
+    const labelable = join(tree, 'tls.key')
+    for (const file of [unlabelable, labelable]) writeFileSync(file, 'secret')
+    modifyOnlyAcl(unlabelable)
+    expect(denyConfinedReadTree(tree)).toEqual({ unlabeled: [unlabelable], unlisted: [] })
+    expect(readLabelAces(api, tree)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+    expect(readSacl(api, labelable).find(ace => ace.type === abi.SYSTEM_MANDATORY_LABEL_ACE_TYPE))
+      .toMatchObject({ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY })
+    expect(denyConfinedReadTree(join(root, 'absent'))).toEqual({ unlabeled: [], unlisted: [] })
+    const failing = vi.spyOn(api, 'setNamedSecurityInfoW').mockReturnValue(1307)
+    try {
+      writeFileSync(join(root, 'fresh.key'), 'secret')
+      expect(() => denyConfinedReadTree(join(root, 'fresh.key'), api)).toThrow(expect.objectContaining({ win32Code: 1307 }))
+    } finally {
+      failing.mockRestore()
+    }
+  })
+
+  it('denyConfinedRead labels one path standalone (the writer-side form) and skips a missing one', async () => {
+    const api = await win32()
+    const root = scratch()
+    const file = join(root, '.credentials.yaml')
+    writeFileSync(file, 'secret')
+    denyConfinedRead(file)
+    denyConfinedRead(join(root, 'absent.yaml'))
+    expect(readLabelAces(api, file)).toEqual([{ sid: 'S-1-16-8192', mask: abi.READ_DENY_LABEL_POLICY }])
+  })
+
+  it('volumeKeepsLabels: the NTFS temp volume keeps security descriptors, for an existing and a not-yet-created path', () => {
+    const root = scratch()
+    expect(volumeKeepsLabels(root)).toBe(true)
+    expect(volumeKeepsLabels(join(root, 'not', 'yet', '.credentials.yaml'))).toBe(true)
+  })
+
+  it('a labeled secret denies a Low child the execute-mapped read (the label carries no-execute-up)', async () => {
+    expect(abi.READ_DENY_LABEL_POLICY).toBe(0x7) // no-write-up | no-read-up | no-execute-up
+    const root = scratch()
+    const secret = join(root, 'secret.key')
+    const control = join(root, 'plain.txt')
+    writeFileSync(secret, 'SECRET')
+    writeFileSync(control, 'PLAIN!')
+    const sandbox = new AclSandbox({ writableDirs: [], mode: 'read-only', readDeniedPaths: [secret] })
+    await sandbox.init()
+    try {
+      const koffiPath = createRequire(import.meta.url).resolve('koffi')
+      const probe = async (file: string): Promise<string> => {
+        const result = await sandbox.spawn({ command: process.execPath, args: ['-e', EXECUTE_MAPPED_READ, koffiPath, file] }).wait()
+        expect(result.exitCode, result.stderr.toString('utf8')).toBe(0)
+        return result.stdout.toString('utf8').trim()
+      }
+      expect(await probe(secret)).toBe('EXEC-OPEN: DENIED')
+      // The control proves the probe reads an unlabeled file's content this way.
+      expect(await probe(control)).toBe('EXEC-READ: PLAIN!')
+    } finally {
+      sandbox.dispose()
+    }
+  }, 60_000)
 
   it('dispose revokes the revocable temp ACE and label and keeps the standing workspace pair (self-managed flow)', async () => {
     const api = await win32()

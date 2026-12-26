@@ -255,6 +255,38 @@ describe('SessionProjectionRegistry drive', () => {
     expect(seen).toEqual([{ key: 'test/marks', value: { marks: ['a'] }, seq: event.seq, sessionId: String(session.id) }])
   })
 
+  it('recomputes only the requested live view at the current cursor and emits both notifications', async () => {
+    const { ctx, session } = await harness()
+    const registry = ctx.sessionProjections
+    let current = { marks: ['before'] }
+    const unit = marksUnit()
+    const handle = await registry.register({ ...unit, wire: { ...unit.wire, view: () => current } })
+    await registry.register(countUnit())
+    const other = vi.fn((state: StableViewState) => state.value)
+    await registry.register(stableViewUnit(other))
+    const seen: unknown[] = []
+    registry.onChanged((_session, key, val, seq) => { seen.push({ key, val, seq }) })
+    registry.onEventChanged((_session, changes, seq) => { seen.push({ changes, seq }) })
+    registry.republish(session, 'test/marks')
+    expect(seen).toEqual([])
+    const { seq } = mark(session, ['seed'])
+    const offset = session.seq
+    seen.length = 0
+    other.mockClear()
+    registry.republish(session, 'test/marks')
+    expect(seen).toEqual([])
+    current = { marks: ['after'] }
+    registry.republish(session, 'test/marks')
+    const change = { key: 'test/marks', val: current }
+    expect(seen).toEqual([{ ...change, seq }, { changes: [change], seq }])
+    expect(other).not.toHaveBeenCalled()
+    expect(session.seq).toBe(offset)
+    await handle.dispose()
+    current = { marks: ['released'] }
+    registry.republish(session, 'test/marks')
+    expect(seen).toHaveLength(2)
+  })
+
   it('notifies onEventChanged once per event with every changed key in registration order', async () => {
     const { ctx, session } = await harness()
     await ctx.sessionProjections.register(marksUnit())
@@ -718,6 +750,30 @@ describe('SessionProjectionRegistry drive', () => {
     await ctx.sessionProjections.register({ ...stableViewUnit(state => state.value), apply: unselectedApply })
     expect(ctx.sessionProjections.getProjections(session, ['test/marks']).values).toEqual({ 'test/marks': { marks: ['a'] } })
     expect(unselectedApply).not.toHaveBeenCalled()
+  })
+
+  it('reads only cached rows for active units and keeps host-only values private', async () => {
+    const { ctx, session } = await harness()
+    const registry = ctx.sessionProjections
+    const marks = await registry.register(marksUnit())
+    await registry.register(countUnit())
+    const { seq } = mark(session, ['cached'])
+    expect(registry.getProjectionsFromCache(session.header)).toBeUndefined()
+
+    const stored = session.readonlyView().getStates()
+    vi.spyOn(ctx.sessionData, 'getStatesFromCache').mockReturnValue(stored)
+    mark(session, ['live'])
+    expect(registry.getProjectionsFromCache(session.header)).toEqual({
+      asOfSeq: seq,
+      values: { 'test/marks': { marks: ['cached'] } },
+      meta: { 'test/marks': liveMeta(seq), 'test/count': liveMeta(seq) },
+    })
+    await marks.dispose()
+    expect(registry.getProjectionsFromCache(session.header)).toEqual({
+      asOfSeq: seq,
+      values: {},
+      meta: { 'test/count': liveMeta(seq) },
+    })
   })
 
   it('snapshot without keys folds host-only units into meta without serving their values', async () => {

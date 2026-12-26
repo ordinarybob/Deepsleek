@@ -10,14 +10,17 @@ vi.mock('@deepseek-ai/dsh-experimental-browser-use-runtime/mcp', async importOri
 }))
 afterEach(() => vi.clearAllMocks())
 
+const serverFlags = ['--no-usage-statistics', '--no-performance-crux']
+
 it('resolves the installed DevTools CLI and explicitly selects isolated headed or headless launch', () => {
   Provider.apply(new Context(), Provider.Config({ mode: 'launch', executablePath: '/custom/chrome', toolCallTimeoutMs: 456 }))
   const options = vi.mocked(mountSessionMcp).mock.calls[0]![1]
   expect(existsSync(options.args[0]!)).toBe(true)
   expect(options).toMatchObject({ name: 'chrome-devtools-mcp', exclusive: false, command: process.execPath, toolCallTimeoutMs: 456 })
-  expect(options.args.slice(1)).toEqual(['--no-usage-statistics', '--isolated', '--headless=true', '--executable-path', '/custom/chrome'])
+  expect(options.env).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1' })
+  expect(options.args.slice(1)).toEqual([...serverFlags, '--isolated', '--headless=true', '--executable-path', '/custom/chrome'])
   Provider.apply(new Context(), Provider.Config({ mode: 'launch', headless: false }))
-  expect(vi.mocked(mountSessionMcp).mock.calls[1]![1].args.slice(1)).toEqual(['--no-usage-statistics', '--isolated', '--headless=false'])
+  expect(vi.mocked(mountSessionMcp).mock.calls[1]![1].args.slice(1)).toEqual([...serverFlags, '--isolated', '--headless=false'])
   expect('default' in Provider).toBe(false)
 })
 
@@ -28,7 +31,8 @@ it.each([
   Provider.apply(new Context(), Provider.Config({ mode: 'attach', endpoint }))
   const options = vi.mocked(mountSessionMcp).mock.calls[0]![1]
   expect(options.exclusive).toBe(true)
-  expect(options.args.slice(1)).toEqual(['--no-usage-statistics', flag, endpoint])
+  expect(options.env).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1' })
+  expect(options.args.slice(1)).toEqual([...serverFlags, flag, endpoint])
 })
 
 it('rejects trailing endpoint garbage before mounting any browser resources', () => {

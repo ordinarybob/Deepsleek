@@ -83,17 +83,62 @@ function childEnvironment(spec: TerminalBackendSpawnSpec, dialect: ShellDialect)
     // rendering each prompt, so an override never survives to the next prompt.
     PROMPT_COMMAND: `printf "\\033]133;D;%s\\007" "$?"; PS1='${CONTROLLED_PROMPT}'`,
     BASH_SILENCE_DEPRECATION_WARNING: '1',
+    // `--norc` does not stop an interactive bash from loading `$HISTFILE`
+    // (default `~/.bash_history`) at startup and writing it back, truncated to
+    // `HISTFILESIZE`, on exit. A null HISTFILE disables both, so the user's
+    // history is neither recalled into nor overwritten by an agent shell.
+    HISTFILE: '',
   }
 }
 
 /**
  * The pwsh prompt function that emits the shared OSC `133;D;` + BEL marker
  * before every prompt, mirroring bash's PROMPT_COMMAND. `[char]27`/`[char]7`
- * build the control bytes at runtime because raw ESC characters in submitted
- * input are unreliable under PSReadLine.
+ * keep the bootstrap source ASCII-only.
  */
 export const PWSH_PROMPT_SETUP =
   "function prompt { [Console]::Write([char]27 + ']133;D;' + [int]$LASTEXITCODE + [char]7); '" + CONTROLLED_PROMPT + "' }"
+
+/**
+ * Detaches PSReadLine from the user's history before the first prompt. The
+ * setup imports PSReadLine itself rather than rely on the host having done so
+ * before `-EncodedCommand` runs; `-ErrorAction Ignore` keeps a shell without
+ * PSReadLine quiet, and that shell keeps no PSReadLine history to detach.
+ * The `$ProgressPreference` set inside the script block hides Windows
+ * PowerShell 5.1's module-loading progress and ends with the block, so the
+ * shell's own preference is untouched.
+ * PSReadLine loads its history only at the first ReadLine, so these options
+ * are in force before anything is read: `SaveNothing` neither reads nor
+ * appends the history file, the fresh per-session `HistorySavePath` (never
+ * created) keeps any later style change away from the user's file, and
+ * `PredictionSource None` (PSReadLine 2.1+) turns off inline suggestions.
+ */
+export const PWSH_HISTORY_SETUP =
+  "& { $ProgressPreference = 'SilentlyContinue'; Import-Module PSReadLine -ErrorAction Ignore; if (Get-Module PSReadLine) { $o = @{ HistorySaveStyle = 'SaveNothing'; HistorySavePath = Join-Path ([IO.Path]::GetTempPath()) ('dsh-pwsh-history-' + [guid]::NewGuid() + '.txt') }; "
+  + "if ((Get-Command Set-PSReadLineOption).Parameters.ContainsKey('PredictionSource')) { $o.PredictionSource = 'None' }; Set-PSReadLineOption @o } }"
+
+/**
+ * A one-shot first prompt. The host records the bootstrap command in
+ * `Get-History`, and PSReadLine under `SaveNothing` seeds its recall list from
+ * `Get-History` when it initializes right after this prompt; clearing here
+ * keeps the bootstrap out of both. It then installs the steady prompt.
+ */
+export const PWSH_FIRST_PROMPT_SETUP =
+  '$global:__dshPrompt = ${function:prompt}; function prompt { Clear-History; ${function:global:prompt} = $global:__dshPrompt; Remove-Variable __dshPrompt -Scope Global; & ${function:global:prompt} }'
+
+/** The complete pwsh startup script, run before the first prompt. */
+export const PWSH_BOOTSTRAP =
+  ENCODING_PREAMBLE + PWSH_HISTORY_SETUP + '; ' + PWSH_PROMPT_SETUP + '; ' + PWSH_FIRST_PROMPT_SETUP
+
+/**
+ * Arguments appended to every pwsh argv. The bootstrap travels as a startup
+ * argument rather than typed input, so it is never echoed, never reaches
+ * PSReadLine as an accepted line, and is in force before the first prompt;
+ * the UTF-16LE base64 encoding survives any argv quoting layer.
+ */
+export const PWSH_BOOTSTRAP_ARGS: readonly string[] = [
+  '-NoExit', '-EncodedCommand', Buffer.from(PWSH_BOOTSTRAP, 'utf16le').toString('base64'),
+]
 
 /** The startup deadline failure shared by both dialects. */
 function startupTimeout(): TerminalError {
@@ -101,7 +146,7 @@ function startupTimeout(): TerminalError {
 }
 
 async function spawnArgv(ctx: Context, config: ResolvedConfig, policy: SandboxExecutionPolicy, signal?: AbortSignal): Promise<string[]> {
-  const argv = [config.shellPath, ...config.shellArgs]
+  const argv = [config.shellPath, ...config.shellArgs, ...config.shellDialect === 'pwsh' ? PWSH_BOOTSTRAP_ARGS : []]
   if (policy.mode === 'danger-full-access') return argv
   const sandbox = ctx.get('sandbox')
   if (sandbox === undefined) {
@@ -126,17 +171,15 @@ async function startupSession(
       await session.initialize(signal)
       return
     }
-    // pwsh cannot install its prompt from the environment. Write the prompt
-    // function through the session, pin UTF-8 output before user input, and
-    // accept only backend stdin_read evidence; echoed setup source containing
-    // the printable prompt is not readiness. Follow-up sends bridge silence
+    // pwsh cannot install its prompt from the environment; PWSH_BOOTSTRAP_ARGS
+    // installs it before the first prompt, so startup writes nothing and
+    // accepts only backend stdin_read evidence. Follow-up sends bridge silence
     // settlements during startup, while one absolute deadline bounds them.
     let viewport = ''
     for (;;) {
-      const first = viewport.length === 0
       startupOperation = session.startSend({
-        text: first ? ENCODING_PREAMBLE + PWSH_PROMPT_SETUP : '',
-        submit: first,
+        text: '',
+        submit: false,
         ...signal !== undefined ? { signal } : {},
       })
       const result = await startupOperation.done

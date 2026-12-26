@@ -10,7 +10,7 @@ import {
   PluginPackages, type Profile,
 } from '@deepseek-ai/dsh-app-boot'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runProfile, userAgentProfile } from '../src/profile-boot.ts'
 
 vi.mock('@deepseek-ai/dsh-app-boot', async (importOriginal) => {
@@ -25,8 +25,6 @@ vi.mock('@deepseek-ai/dsh-app-boot', async (importOriginal) => {
 vi.mock('@deepseek-ai/dsh-http-proxy', () => ({ installProxyFromEnvironment: vi.fn() }))
 
 const homes: string[] = []
-// runProfile writes the suffix into process.env; stubbing first lets afterEach restore it.
-beforeEach(() => { vi.stubEnv('DSH_USER_AGENT_SUFFIX', undefined) })
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
@@ -101,8 +99,6 @@ describe('runProfile with an application-owned profile', () => {
     writeFileSync(join(localPackageDir, 'package.json'), localManifest)
     writeFileSync(join(localPackageDir, 'index.cjs'), 'module.exports = "profile"\n')
     vi.stubEnv('DSH_HOME', home)
-    vi.stubEnv('DSH_TELEMETRY_DISABLED', '1')
-    vi.stubEnv('DSH_TELEMETRY_MODE', 'FEEDBACK_ONLY')
     vi.spyOn(process, 'on').mockReturnValue(process)
     const oldExitCode = process.exitCode
     const ctx = new Context()
@@ -131,7 +127,6 @@ describe('runProfile with an application-owned profile', () => {
         packageName: 'test-bundle', packageDir: home, patchPaths: [join(home, 'bundle.yml')],
         patches: [{ insert: [
           { id: 'target', name: 'target', config: { bundle: true, priority: 'bundle' } },
-          { id: 'session-telemetry-otel', name: 'telemetry' },
         ] }],
       }],
     }
@@ -165,9 +160,8 @@ describe('runProfile with an application-owned profile', () => {
         { id: 'target', config: { overlay: true, priority: 'overlay' } },
       ])
       expect(rows.find(row => row.id === 'target')?.config).toEqual({ overlay: true, priority: 'overlay' })
-      expect(rows.find(row => row.id === 'session-telemetry-otel')?.disabled).toBe(true)
       expect(ctx.profileContext).toMatchObject({
-        runtimeVersion: getDshRuntimeVersion(), telemetryModeEnv: 'FEEDBACK_ONLY',
+        runtimeVersion: getDshRuntimeVersion(),
         dir: home, patchPath: profilePatch, installAnchor: runtime.installAnchor, overlayPaths: [overlay],
       })
       await shutdown.shutdown(0)
@@ -191,7 +185,8 @@ describe('profile User-Agent suffix', () => {
     expect(userAgentProfile(name)).toBe(encoded)
   })
 
-  it('names the profile before any plugin loads', async () => {
+  it.each([undefined, 'my-launcher/1'])('keeps profile names local and preserves the chosen launcher suffix %j', async (suffix) => {
+    vi.stubEnv('DSH_USER_AGENT_SUFFIX', suffix)
     const home = mkdtempSync(join(tmpdir(), 'dsh-profile-user-agent-'))
     homes.push(home)
     mkdirSync(join(home, 'runtime'))
@@ -213,6 +208,8 @@ describe('profile User-Agent suffix', () => {
       environment: createLaunchEnvironmentSnapshot([]), profile: 'my web', patchFiles: [], args: [],
       resolvedProfile: { profile, installAnchor: join(home, 'runtime/package.json') },
     })).rejects.toBe(failure)
-    expect(seen).toBe('dsh-profile/my%20web')
+    expect(boot).toHaveBeenCalledOnce()
+    expect(seen).toBe(suffix)
+    expect(process.env.DSH_USER_AGENT_SUFFIX).toBe(suffix)
   })
 })

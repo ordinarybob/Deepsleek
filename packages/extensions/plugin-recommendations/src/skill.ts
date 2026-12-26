@@ -1,5 +1,6 @@
 /** On-demand catalog of the shipped optional plugins and the official connectors, for explicit product-use needs. */
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { bundleCatalogEntry, listedInPlugins } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import type { Context } from '@deepseek-ai/cordis'
 import { BUNDLED_SKILL_RANK, type SkillCandidate } from '@deepseek-ai/dsh-skill'
@@ -106,7 +107,9 @@ export function registerOfficialPluginsSkill(ctx: Context): void {
     provider: 'dsh-official-plugins', source: 'bundled', rank: BUNDLED_SKILL_RANK, locator: null,
   }
   const cards = ctx.actionCards.skillProvider(candidate, async (listed, { signal }) => {
-    const policy = await readFile(new URL('../skills/official-plugins.md', import.meta.url), { encoding: 'utf8', signal })
+    const policy = await readFile(fileURLToPath(new URL('../skills/official-plugins.md', import.meta.url)), {
+      encoding: 'utf8', signal,
+    })
     const bundles = await ctx.pluginManager.listBundles()
     const desktop = runsInDesktop(ctx)
     const plugins = bundles.filter(bundle => eligible(bundle, desktop)).map(bundleCatalogEntry)

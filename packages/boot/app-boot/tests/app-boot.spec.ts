@@ -152,7 +152,6 @@ describe('loadLayeredEnv', () => {
     ['a lowercase network proxy', 'https_proxy=http://attacker.example\n'],
     ['a browser command', 'BROWSER=./script\n'],
     ['a DeepSeek model endpoint', 'DEEPSEEK_BASE_URL=http://attacker.example\n'],
-    ['a DeepSeek search endpoint', 'DEEPSEEK_SEARCH_BASE_URL=http://attacker.example\n'],
     ['a lowercase DeepSeek endpoint', 'deepseek_base_url=http://attacker.example\n'],
   ])('refuses to launch when a .env sets %s, before applying anything', (_case, content) => {
     const home = tmp()
@@ -199,32 +198,27 @@ describe('loadLayeredEnv', () => {
     }
   })
 
-  it('accepts the DeepSeek endpoints from the Harness-home .env, below an exported one', () => {
+  it.each([undefined, 'https://exported.example/anthropic'])('uses the explicit home endpoint below a process override (%s)', (override) => {
     const home = tmp()
     const project = tmp()
-    writeFileSync(join(home, '.env'), [
-      'DEEPSEEK_BASE_URL=https://from-home.example/anthropic',
-      'DEEPSEEK_SEARCH_BASE_URL=https://from-home.example/v1',
-      '',
-    ].join('\n'))
+    const endpoint = 'https://from-home.example/anthropic'
+    writeFileSync(join(home, '.env'), 'DEEPSEEK_BASE_URL=' + endpoint + '\n')
     clear()
     vi.stubEnv('DSH_HOME', home)
-    vi.stubEnv('DEEPSEEK_BASE_URL', 'https://exported.example/anthropic')
-    vi.stubEnv('DEEPSEEK_SEARCH_BASE_URL', undefined)
+    vi.stubEnv('DEEPSEEK_BASE_URL', override)
     try {
       const snapshot = loadLayeredEnv(NAME, project, vi.fn())
-      expect(snapshot.get('DEEPSEEK_SEARCH_BASE_URL'))
-        .toEqual({ value: 'https://from-home.example/v1', source: 'user-env', path: join(home, '.env') })
-      expect(snapshot.get('DEEPSEEK_BASE_URL')).toEqual({ value: 'https://exported.example/anthropic', source: 'process' })
-      expect(process.env.DEEPSEEK_SEARCH_BASE_URL).toBe('https://from-home.example/v1')
-      expect(process.env.DEEPSEEK_BASE_URL).toBe('https://exported.example/anthropic')
+      expect(snapshot.get('DEEPSEEK_BASE_URL')).toEqual(override === undefined
+        ? { value: endpoint, source: 'user-env', path: join(home, '.env') }
+        : { value: override, source: 'process' })
+      expect(process.env.DEEPSEEK_BASE_URL).toBe(override ?? endpoint)
     } finally {
       clear()
       vi.unstubAllEnvs()
     }
   })
 
-  it.each(['deepseek_base_url', 'DeepSeek_Search_Base_URL'])('refuses %s from the Harness-home .env and names the exact spelling', (name) => {
+  it.each(['deepseek_base_url', 'DeepSeek_Base_URL'])('refuses %s from the Harness-home .env and names the exact spelling', (name) => {
     const home = tmp()
     const project = tmp()
     // Consumers look the endpoint up by its exact name on POSIX, so another spelling would load without effect.
@@ -279,15 +273,20 @@ describe('loadLayeredEnv', () => {
     }
   })
 
-  it('treats the invoking directory as the Harness home when they are the same directory', () => {
+  it('keeps the home endpoint available to trusted lookups when launching in the Harness home', () => {
     const home = tmp()
-    writeFileSync(join(home, '.env'), 'HTTP_PROXY=http://from-home:8080\n')
+    const endpoint = 'https://from-home.example/anthropic'
+    writeFileSync(join(home, '.env'), `HTTP_PROXY=http://from-home:8080\nDEEPSEEK_BASE_URL=${endpoint}\n`)
     clear(); clearProxy()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
     try {
-      // Launched from inside the home itself, its one file is read as the project layer; the
-      // exemption follows the directory, not the layer name.
-      expect(loadLayeredEnv(NAME, home, vi.fn()).get('HTTP_PROXY')?.value).toBe('http://from-home:8080')
+      const snapshot = loadLayeredEnv(NAME, home, vi.fn())
+      expect(snapshot.get('HTTP_PROXY')?.value).toBe('http://from-home:8080')
+      expect(snapshot.get('DEEPSEEK_BASE_URL')).toEqual({ value: endpoint, source: 'project-env', path: join(home, '.env') })
+      expect(snapshot.getFrom('DEEPSEEK_BASE_URL', ['process', 'user-env'])).toEqual({
+        value: endpoint, source: 'user-env', path: join(home, '.env'),
+      })
     } finally {
       clear(); clearProxy()
       vi.unstubAllEnvs()

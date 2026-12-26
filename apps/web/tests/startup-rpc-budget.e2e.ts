@@ -1,5 +1,5 @@
-// Cold boot bounds shared settings reads and the Web Search credential reads
-// caused by their publication waves. No model call or replay fixture is involved.
+// Cold boot bounds shared settings and registered web provider reads.
+// No model call or replay fixture is involved.
 import type { Browser, Page, Request, Route } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -8,8 +8,8 @@ import { newEnglishPage } from './support.ts'
 
 /** One eager read plus one first-connection reset closes the pre-subscription commit window. */
 const DESCRIBE_BUDGET = 2
-/** One eager Web Search credential read plus one per settings publication wave. */
-const WEB_SEARCH_CREDENTIAL_BUDGET = 3
+/** One eager read, one first-connection reset and one first settings publication. */
+const WEB_PROVIDER_BUDGET = 3
 
 let scaffold: WebScaffold
 let browser: Browser
@@ -27,20 +27,19 @@ afterAll(async () => {
 })
 
 describe('startup RPC budget', () => {
-  it('keeps settings and Web Search credential reads at their publication counts', async () => {
+  it('bounds settings and provider reads without probing a vendor key', async () => {
     page = await newEnglishPage(browser)
     watchConsole(page)
     const calls: string[] = []
     const credentials: string[][] = []
     const pending = new Set<Request>()
-    const webSearchRequests = new Set<Request>()
-    const credentialStarted = Promise.withResolvers<undefined>()
+    const providerStarted = Promise.withResolvers<undefined>()
     let settingsFinished = 0
-    let webSearchFinished = 0
+    let providersFinished = 0
     // Both settings answers must reach the card after it subscribes, regardless
-    // of plugin load order. The eager credential request proves that subscription.
+    // of plugin load order. The eager provider request proves that subscription.
     const holdSettings = async (route: Route): Promise<void> => {
-      await credentialStarted.promise
+      await providerStarted.promise
       await route.continue()
     }
     await page.route('**/api/settings/describe', holdSettings)
@@ -50,34 +49,33 @@ describe('startup RPC budget', () => {
       const method = url.pathname.slice('/api/'.length)
       calls.push(method)
       pending.add(request)
+      if (method === 'web/listProviders') providerStarted.resolve(undefined)
       if (method === 'credentials/describe') {
         const body = request.postDataJSON() as { payload: { args: { refs: string[] } } }
-        const refs = body.payload.args.refs
-        credentials.push(refs)
-        // Models requests batch references; the Web Search card asks for this one key.
-        if (refs.length === 1 && refs[0] === 'DEEPSEEK_API_KEY') {
-          webSearchRequests.add(request)
-          credentialStarted.resolve(undefined)
-        }
+        credentials.push(body.payload.args.refs)
       }
     })
     page.on('requestfinished', (request) => {
       pending.delete(request)
-      if (new URL(request.url()).pathname === '/api/settings/describe') settingsFinished++
-      if (webSearchRequests.has(request)) webSearchFinished++
+      const path = new URL(request.url()).pathname
+      if (path === '/api/settings/describe') settingsFinished++
+      if (path === '/api/web/listProviders') providersFinished++
     })
     page.on('requestfailed', request => pending.delete(request))
     try {
       await page.goto(scaffold.authenticatedUrl)
       await page.getByRole('textbox', { name: 'Choose workspace' }).waitFor({ timeout: 30_000 })
       await expect.poll(() => settingsFinished, { timeout: 30_000 }).toBeGreaterThanOrEqual(DESCRIBE_BUDGET)
-      await expect.poll(() => webSearchFinished, { timeout: 30_000 }).toBeGreaterThanOrEqual(WEB_SEARCH_CREDENTIAL_BUDGET)
+      await expect.poll(() => providersFinished, { timeout: 30_000 }).toBeGreaterThanOrEqual(WEB_PROVIDER_BUDGET)
       await expect.poll(() => pending.size, { timeout: 30_000 }).toBe(0)
       const describeCount = calls.filter(method => method === 'settings/describe').length
       expect(describeCount, `startup /api calls:\n${calls.join('\n')}`).toBe(DESCRIBE_BUDGET)
-      expect(webSearchRequests.size, `startup credential references:\n${JSON.stringify(credentials)}`).toBe(WEB_SEARCH_CREDENTIAL_BUDGET)
+      const providerCount = calls.filter(method => method === 'web/listProviders').length
+      expect(providerCount, `startup /api calls:\n${calls.join('\n')}`).toBe(WEB_PROVIDER_BUDGET)
+      // Models requests batch references. The web provider selector needs no key.
+      expect(credentials).not.toContainEqual(['DEEPSEEK_API_KEY'])
     } finally {
-      credentialStarted.resolve(undefined)
+      providerStarted.resolve(undefined)
       await page.unrouteAll({ behavior: 'wait' })
     }
   })

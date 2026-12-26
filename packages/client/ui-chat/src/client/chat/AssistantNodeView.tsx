@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo } from 'react'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChatFileMentions, ChatNodeViewProps, TurnTailOwnerProps } from '../contract/slots.ts'
+import { menuSelection } from './text-selection.ts'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 
 /** Business readers owned by the assistant renderer's existing Slot registration. */
@@ -22,11 +23,11 @@ export const AssistantNodeView = memo(function AssistantNodeView({
   usePresentation, renderSlot, t, sessionId, useContextMenu, resolveFilePath, resolveFileHost,
 }: AssistantNodeViewProps) {
   const { getTriggerProps } = useContextMenu()
-  const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => {
+  const getFileTriggerProps = useCallback((path: string) => getTriggerProps((trigger) => {
     const hostId = resolveFileHost?.()
     return {
       kind: 'file',
-      value: { sessionId, path: resolveFilePath(path), ...(hostId === undefined ? {} : { hostId }) },
+      value: { sessionId, path: resolveFilePath(path), ...(hostId === undefined ? {} : { hostId }), ...menuSelection(trigger) },
     }
   }), [getTriggerProps, sessionId, resolveFilePath, resolveFileHost])
   const data = node.data

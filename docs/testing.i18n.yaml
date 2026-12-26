@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/testing.md
 /testing-policy:
-  en: bb0b20fcaf221488
-  zh: 54e25134ecb5fb40
+  en: 8fa2e4a7e723ad62
+  zh: 9f7a067bf8f9fcd2
 /testing-policy/tiers:
-  en: 9ef0d33a92b8ad18
-  zh: 9d0edb28d0989911
+  en: eba929f648da8eeb
+  zh: 4248b84b96d7de8f
 /testing-policy/how-specs-execute:
-  en: a15404298928a2fa
-  zh: e3c8efcada8e9de0
-/testing-policy/the-with-key-policy-inference-is-cheap-here:
-  en: d555af53068bf523
-  zh: ddc4265e5de5b3be
+  en: f681af777151839d
+  zh: 4235a847b2bcf41a
+/testing-policy/testing-with-live-providers:
+  en: d0e13e221848b117
+  zh: 769f9af0d83e3b9a
 /testing-policy/prefer-the-real-implementation-over-a-mock:
   en: 96a5bdcea4960b25
   zh: 98ad9d468e55a5ed

@@ -143,7 +143,7 @@ export const de = {
   modelNotice: 'Jeder Abschnitt ohne zwischengespeicherte Übersetzung wird einzeln an das auf dieser Seite ausgewählte Übersetzungsmodell gesendet. Der Modellanbieter kann diese Anfragen in Rechnung stellen. Bei gleichem Text, gleichen Sprachen, gleichem Modell und gleichen Anfrageeinstellungen wird die gespeicherte Übersetzung verwendet.',
   modelHint: 'Die Einstellungen für das Übersetzungsmodell gelten erst, wenn Sie „{selectedModel}“ als Übersetzungsdienst wählen und die Auswahl speichern.',
   anonymousNotice: 'Für Bing und Google ist weder ein Übersetzungs-Login noch ein API-Schlüssel erforderlich. Ihre anonymen Endpunkte können Anfragen ablehnen oder einschränken.', targetLanguage: 'Zielsprache',
-  targetLanguageHint: 'folgt automatisch der UI-Sprache; Sprachcodes wie zh, en und ja funktionieren ebenfalls.',
+  targetLanguageHint: 'auto folgt der UI-Sprache; Sprachcodes wie zh, en und ja funktionieren ebenfalls.',
   privacy: 'Die erweiterte Begründung wird an den ausgewählten Dienst gesendet. Es kann private Code- oder Konversationsdetails enthalten.',
   translation: 'Übersetzung ansehen', original: 'Original ansehen', retry: 'Erneut versuchen', failed: 'Die Übersetzung ist fehlgeschlagen. Zeigt das Original.',
   translating: 'Argumentation übersetzen', invalidProvider: 'Wählen Sie einen Übersetzungsdienst.', invalidLanguage: 'Geben Sie auto oder einen Sprachcode ein, z. B. zh, en oder ja.',

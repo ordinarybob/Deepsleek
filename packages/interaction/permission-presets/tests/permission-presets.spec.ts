@@ -321,7 +321,7 @@ describe('PermissionPresetService', () => {
 })
 
 describe('new-session default', () => {
-  it('rejects persisted Auto before publication when its integration is absent', async () => {
+  it('keeps stored Auto guarded until the reviewer registers', async () => {
     const ctx = await mounted()
     const source = await freshSession(fixtureCtx, 'auto-source')
     source.append('permission/preset', { preset: AUTO_PRESET })
@@ -329,9 +329,13 @@ describe('new-session default', () => {
     source.append('approval/policy', { policy: 'never' })
 
     const id = brandString<SessionId>('auto-without-integration')
-    await expect(seededSession(ctx, id, source.snapshotEvents())).rejects.toThrow(/cannot restore preset "auto"/)
-    expect(ctx.sessions.get(id)).toBeUndefined()
-    expect(source.snapshotEvents().at(-1)).toMatchObject({ type: 'approval/policy' })
+    const resumed = await seededSession(ctx, id, source.snapshotEvents())
+    const seq = resumed.seq
+    expect(ctx.permissionPresets.current(resumed)).toBe(CUSTOM_PRESET)
+    expect(resumed.snapshotEvents().filter(event => event.type === 'permission/preset')).toHaveLength(1)
+    await mountAuto(ctx)
+    expect(ctx.permissionPresets.current(resumed)).toBe(AUTO_PRESET)
+    expect(resumed.seq).toBe(seq)
   })
 
   it('admits persisted Auto through the live integration without rewriting it', async () => {

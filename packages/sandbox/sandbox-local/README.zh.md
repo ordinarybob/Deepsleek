@@ -45,6 +45,7 @@ kind: "package-reference"
 | `runnerCommand` | `[]` | 自定义 runner argv；会追加 bwrap 兼容的 profile 参数，断言完全强制执行，并跳过内置选择与探测 |
 | `runnerFailureSignatures` | `[]` | 识别自定义 runner 自身失败方言的不区分大小写 stderr 子串；与 `runnerCommand` 搭配必需 |
 | `probeTimeoutMs` | `5,000` | 每次竞争 runner 候选功能探测的超时时间 |
+| `readDeniedPaths` | `[]` | 受限命令不得读取的额外文件或目录（`~` 展开为操作系统主目录）；Harness 主目录中的 `.env` 始终受保护，凭据文档自行标记。仅 Windows ACL 档强制执行；等于或包含主目录、Harness 主目录、临时目录或工作区的条目会被拒绝，移除条目不会撤销标签。位于你无权更改标签的文件夹中的路径（仅有修改权限，即第二块驱动器上的默认权限）不受保护，会有一条警告指出它 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-sandbox-local)是每个受支持字段及其 JSDoc 的穷尽式真源。
 

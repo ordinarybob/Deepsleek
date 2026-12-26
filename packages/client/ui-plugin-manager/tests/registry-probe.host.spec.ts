@@ -8,7 +8,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 async function mount(config: Partial<Config> = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config(config))
+  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config({ registryProbeEnabled: true, ...config }))
   return { ctx, probe: ctx.pluginRegistryProbe }
 }
 
@@ -54,6 +54,16 @@ it.each([OFFICIAL_NPM_REGISTRY, NPMMIRROR_REGISTRY])('shares concurrent probes a
   request(other).resolve(new Response(null, { status: 204 }))
   expect(await refreshed).toBe(other)
   expect(fetch).toHaveBeenCalledTimes(4)
+})
+
+it('is disabled by default and performs no request', async () => {
+  const { fetch } = transport()
+  expect(PluginRegistryProbe.Config({}).registryProbeEnabled).toBe(false)
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config({}))
+  expect(await ctx.pluginRegistryProbe.fastest()).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
 })
 
 it('performs no request when disabled', async () => {
