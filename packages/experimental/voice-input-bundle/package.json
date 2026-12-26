@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-experimental-voice-input-bundle",
   "description": "Experimental voice input with local SenseVoice recognition and support for additional speech providers",
-  "version": "0.3.0-rc.3",
+  "version": "0.4.0-rc.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -48,6 +48,7 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
+    "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "js-yaml": "^4.3.2"
   },
   "dsh": {

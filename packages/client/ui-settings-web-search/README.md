@@ -41,7 +41,7 @@ Provider plugins own their connection settings and credentials. Opening this pag
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-While the Host serves `web`, the browser registers `WebSearchCard` in `plugins.item`. One revision-checked settings form stages `searchProvider` and `fetchProvider`. The controller reads `ctx.remote.web.listProviders()` on startup and refreshes on `web/providers-changed` and `connection/reset`. Only the latest response can replace the options. A failed refresh preserves the last list and offers **Retry**.
+While the Host serves `web`, the browser registers `WebSearchCard` in `plugins.item`. One revision-checked settings form stages `searchProvider` and `fetchProvider`. The controller reads `ctx.remote.web.listProviders()` on startup and refreshes on `web/providers-changed` and `connection/reset`. Only the latest response can replace the options. A failed refresh preserves the last list and offers **Retry** at the bottom of each provider menu, showing a spinner for at least 800 ms on retry.
 
 </details>
 
@@ -53,7 +53,6 @@ While the Host serves `web`, the browser registers `WebSearchCard` in `plugins.i
 - [ui-plugin-manager](../ui-plugin-manager/README.md) — the Plugins page and the `plugins.item` slot the page registers into.
 - [ui-settings](../ui-settings/README.md) — the settings scope and the served-namespace watch the page rides.
 - [ui-primitives](../ui-primitives/README.md) — the settings form model and fields the page renders.
-
 - [web](../../web/web/README.md) — the provider selection and provider list the menus use.
 
 -----

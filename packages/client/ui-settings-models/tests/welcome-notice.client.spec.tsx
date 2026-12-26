@@ -19,7 +19,7 @@ import { WelcomeNotice } from '../src/client/WelcomeNotice.tsx'
 import type { WelcomeNoticeProps } from '../src/client/WelcomeNotice.tsx'
 import { decodeWelcomeSection, WelcomeNoticeStore } from '../src/client/welcome-store.ts'
 import type { WelcomeSection } from '../src/client/welcome-store.ts'
-import { en, zh } from '../src/client/locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import {
   WELCOME_NOTICE_ACK_FIELD, WELCOME_NOTICE_SETTINGS_NAMESPACE,
   WELCOME_NOTICE_VERSION,
@@ -107,14 +107,22 @@ function mount(
 }
 
 describe('WelcomeNotice', () => {
-  it('uses the exact owner copy in both GUI locales', () => {
+  it('uses the exact owner copy across shipped GUI locales without a hardcoded version', () => {
     expect(WELCOME_NOTICE_COPY.en).toEqual({
       title: 'Preview Notice',
-      body: 'Deepsleek 0.3 is a preview. Features and plugin APIs may change.\n\nYour model provider may receive messages, files and tool results. Choose an endpoint you trust and review requests for access before approving them.',
+      body: 'Deepsleek is a preview. Features and plugin APIs may change.\n\nYour model provider may receive messages, files and tool results. Choose an endpoint you trust and review requests for access before approving them.',
       continueLabel: 'Continue',
+    })
+    expect(WELCOME_NOTICE_COPY.zh).toEqual({
+      title: '预览版说明',
+      body: 'Deepsleek 是预览版。功能和插件 API 可能会发生变化。\n\n模型提供方可能会收到消息、文件和工具执行结果。请选择可信的 API 地址，并在授权前仔细检查访问请求。',
+      continueLabel: '继续',
     })
     expect(en.welcomeBody).toBe(WELCOME_NOTICE_COPY.en.body)
     expect(zh.welcomeBody).toBe(WELCOME_NOTICE_COPY.zh.body)
+    for (const locale of [en, zh, ja, es, fr, de, ru, pt]) {
+      expect(locale.welcomeBody).not.toMatch(/0\.\d/)
+    }
   })
 
   it('renders one blocking modal action and focuses the title', async () => {

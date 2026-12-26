@@ -32,7 +32,7 @@ description: "在本机或 GitHub Actions 中构建适用于 Windows、macOS 或
 
 在仓库根目录执行 `pnpm install --frozen-lockfile` 后运行下列命令。打包流程会构建和检查所选应用，不向更新服务发送安装包。
 
-在 Linux x64 上，执行 `pnpm run package:desktop:linux:x64:local` 构建本地 AppImage。如需配置构建，请将 [Linux 预设](../config/linux-packaging/test.env.example) 复制到 `apps/desktop/.env.linux`，然后执行 `pnpm run package:desktop:linux:x64`。
+在 Linux x64 上，执行 `pnpm run package:desktop:linux:x64:local` 构建本地 AppImage。如需配置构建，请将 [Linux 预设](../config/linux-packaging/test.env.example) 复制到 `apps/desktop/.env.linux`，然后执行 `pnpm run package:desktop:linux:x64`。使用普通桌面用户启动 AppImage。首次启动时，Desktop 安装当前用户的应用菜单入口和 Dock 品牌图标，并将 AppImage 注册为 `dsh://open` 的处理程序。每次启动都会使用 `desktop-file-utils` 提供的 `update-desktop-database` 刷新协议索引，让桌面 portal 选择器能列出应用，也能修复旧版已有入口但缺少索引的情况。用户已有的默认应用选择会保留。若缺少该工具，安装后重新启动 AppImage。应用菜单和 URI 处理程序通过固定软链接 `$XDG_DATA_HOME/deepsleek/launch` 启动应用。私有软链接独立于用户自管的桌面入口更新。运行中的应用仅在原路径不存在且版本相同时接管新路径。主动切换版本时，请完全退出后再启动另一版本。
 
 [Linux 打包工作流](../../../.github/workflows/linux-package.yml) 在 Ubuntu x64 上构建，并将 AppImage 保存为运行产物。
 
@@ -73,7 +73,7 @@ pnpm --dir apps/desktop run package:win:x64 --build-version 0.1.6-alpha.1.202609
 
 不使用预设时，将 [Windows](../.env.windows.example) 或 [macOS](../.env.macos.example) 模板复制到 `apps/desktop/.env.windows` 或 `apps/desktop/.env.macos`，仅填写本次构建所需的设置。未签名的 macOS 和 Linux 构建使用本机默认值。
 
-每条打包命令在构建与下载前检查应用 ID 以及该模式需要的签名配置，随后探测本次运行要用的外部工具：归档读取工具，以及 Windows 目标的安装器编译器。macOS 检查身份、Team ID、一套完整公证凭据、`CSC_LINK` 指定的可读本地 p12 文件、显式配置的 `CSC_KEY_PASSWORD`，以及引用的 API Key 和钥匙串文件；Windows 检查公开代码签名证书、SignTool 文件、容器名称和 PIN 格式。仅准备 Windows 资源以及两个平台上的显式未签名打包均不要求签名凭据。配置检查不验证 PIN 是否正确、Token 是否登录、钥匙串是否解锁或 Apple 是否接受凭据；实际签名与公证负责这些检查。未选择机器 preset 时，`--build-version auto` 会访问目标 bucket，`--check` 下同样如此。单独运行相同检查：
+每条打包命令在构建与下载前检查应用 ID 以及该模式需要的签名配置，随后探测本次运行要用的外部工具：归档读取工具，以及 Windows 目标的安装器编译器。macOS 检查身份、Team ID、一套完整公证凭据、`CSC_LINK` 指定的可读本地 p12 文件、显式配置的 `CSC_KEY_PASSWORD`，以及引用的 API Key 和钥匙串文件；Windows 检查公开代码签名证书、SignTool 文件、容器名称和 PIN 格式。仅准备 Windows 资源以及两个平台上的显式未签名打包均不要求签名凭据。配置检查不验证 PIN 是否正确、Token 是否登录、钥匙串是否解锁或 Apple 是否接受凭据；实际签名与公证负责这些检查。未选择机器 preset 时，`--build-version auto` 会扫描本目标的本地输出目录。单独运行相同检查：
 
 ```sh
 pnpm --dir apps/desktop run check:package
@@ -91,9 +91,10 @@ pnpm run package:desktop
 pnpm run package:desktop:mac:arm64
 pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
+pnpm run package:desktop:win:arm64
 ```
 
-macOS arm64 需在 Apple Silicon 上构建，x64 可使用 Intel 或带 Rosetta 的 Apple Silicon。Windows 和 Linux 安装包分别在对应的 x64 系统上构建。
+macOS arm64 需在 Apple Silicon 上构建，x64 可使用 Intel 或带 Rosetta 的 Apple Silicon。Windows x64 和 ARM64 主机都能用对应的 MSVC 工具链构建两种 Windows 目标。交叉构建检查原生 helper 的 CPU 架构、运行时清单和打包归档，不运行目标架构的二进制文件。分发前须在目标架构上验证解释器、Host 启动、Office、安装和升级。Linux 安装包在 Linux x64 上构建。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 
@@ -105,7 +106,7 @@ macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../
 
 runner 的受监督启动和恢复见 [Windows runner 机器准备](../windows-signing/README.zh.md#machine-setup)。
 
-[Windows 工作流](../../../.github/workflows/windows-package.yml) 默认使用托管的 Windows x64 运行器。可选择源代码引用、预设、版本模式和压缩等级。托管构建使用默认的未签名模式。签名安装包需要已配置的签名机器。 将仓库变量 `DESKTOP_WINDOWS_SIGNING_RUNNER` 设为该机器的专用标签。
+按目标架构选择 [Windows x64](../../../.github/workflows/windows-package.yml) 或 [Windows ARM64](../../../.github/workflows/windows-arm64-package.yml) 工作流。两者默认使用托管的 Windows 运行器。可选择源代码引用、预设、版本模式和压缩等级。托管构建使用默认的未签名模式。签名安装包需要已配置的签名机器。将仓库变量 `DESKTOP_WINDOWS_SIGNING_RUNNER` 设为该机器的专用标签。
 
 从工作流运行页面获取安装包和打包诊断信息。使用前请验证安装包。打包成功表示已检查内置运行时，仍需单独测试完整安装过程。
 
@@ -129,15 +130,16 @@ bash apps/desktop/scripts/macos-runner-service.sh status "$HOME/dsh-ci/runner"
 
 ## 未签名 Windows 测试安装包
 
-在 Windows x64 上，使用完整的未签名打包命令进行本地安装测试：
+在 Windows 上做本地安装测试时，按目标架构选择未签名打包命令：
 
 ```sh
 pnpm run package:desktop:win:x64:unsigned
+pnpm run package:desktop:win:arm64:unsigned
 ```
 
-该命令读取 `.env.windows`，要求设置 `DSH_DESKTOP_APP_ID`。本机验收和 CI 使用 Node 24；其他工具为根 `packageManager` 固定版本的 pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools、Windows SDK 和 .NET SDK。本机 SDK 缺失或不兼容时，打包会在构建 helper 时失败。Windows 打包在 `windows:cua-helper` 阶段构建 Computer Use helper，将整个发布目录放入 `app.asar.unpacked`，以便 exe 从同一目录加载配套文件。随后的 `windows:app-cast-helper` 阶段在目标架构的 MSVC 开发者环境中构建 [app-cast](../../../packages/computer-use/app-cast/README.zh.md) 的采集 helper，运行时准备阶段再将打包进去的 helper 与其构建记录、目标 CPU 以及运行时中的 LibreOffice Kit 版本核对。Python 不在 `PATH` 中时设置 `PYTHON`。命令将安装包写入 `.desktop-build/targets/win-x64/unsigned-artifacts/`，并清除签名凭据。
+该命令读取 `.env.windows`，要求设置 `DSH_DESKTOP_APP_ID`。本机验收和 CI 使用 Node 24；其他工具为根 `packageManager` 固定版本的 pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools、Windows SDK 和 .NET SDK。本机 SDK 缺失或不兼容时，打包会在构建 helper 时失败。Windows 打包在 `windows:cua-helper` 阶段构建 Computer Use helper，将整个发布目录放入 `app.asar.unpacked`，以便 exe 从同一目录加载配套文件。随后的 `windows:app-cast-helper` 阶段在目标架构的 MSVC 开发者环境中构建 [app-cast](../../../packages/computer-use/app-cast/README.zh.md) 的采集 helper，运行时准备阶段再将打包进去的 helper 与其构建记录、目标 CPU 以及运行时中的 LibreOffice Kit 版本核对。Python 不在 `PATH` 中时设置 `PYTHON`。命令将安装包写入 `.desktop-build/targets/win-<arch>/unsigned-artifacts/`，并清除签名凭据。
 
-先运行 `pnpm install --frozen-lockfile`，再运行 `pnpm run package:desktop:win:x64:unsigned --check` 校验配置和工具，最后执行上面的完整命令。打包自行执行完整构建和隔离的运行时 smoke，不调用在线模型。阶段日志保留在 `.desktop-build/packaging-runs/`；仅构建成功不代表安装包验证通过。依赖安装和运行时准备需要访问 npm、GitHub release 资源和 nodejs.org；网络需要时使用现有 registry 和代理配置。缓存与工具位置属于构建机器配置，不在跟踪文件中固定个人路径。
+先运行 `pnpm install --frozen-lockfile`，再按目标架构运行 `pnpm run package:desktop:win:x64:unsigned --check` 或 `pnpm run package:desktop:win:arm64:unsigned --check`。预检会同时检查安装器辅助 DLL 所需的 x86 编译工具和目标应用的 MSVC 工具链。通过后执行上面的完整命令。打包自行执行完整构建和隔离的运行时 smoke，不调用在线模型。阶段日志保留在 `.desktop-build/packaging-runs/`；仅构建成功不代表安装包验证通过。依赖安装和运行时准备需要访问 npm、GitHub release 资源和 nodejs.org；网络需要时使用现有 registry 和代理配置。缓存与工具位置属于构建机器配置，不在跟踪文件中固定个人路径。
 
 <a id="local-macos-dmg-without-release-signing"></a>
 
@@ -150,7 +152,7 @@ pnpm run package:desktop:mac:arm64:unsigned
 pnpm run package:desktop:mac:x64:unsigned
 ```
 
-添加 `--check` 仅验证本地配置和工具而不构建，或添加 `--dir` 只生成解包应用。DMG 路径为 `apps/desktop/.desktop-build/targets/<target>/unsigned-artifacts/deepseek-harness-<version>-mac-<arch>-unsigned.dmg`。所有检查通过后，命令打印 `DMG:` 及其绝对路径。打开后将应用复制到本地测试目录。
+添加 `--check` 仅验证本地配置和工具而不构建，或添加 `--dir` 只生成解包应用。DMG 路径为 `apps/desktop/.desktop-build/targets/<target>/unsigned-artifacts/deepsleek-<version>-mac-<arch>-unsigned.dmg`。所有检查通过后，命令打印 `DMG:` 及其绝对路径。打开后将应用复制到本地测试目录。
 
 这些命令忽略 `.env.macos` 和继承的发布配置，使用 `com.deepseek.harness` 作为应用 ID，并省略自动更新和强制更新配置。构建工具、标准网络代理与 `DSH_DESKTOP_NPM_REGISTRY` 仍可从 shell 提供。它们跳过 Developer ID 签名、Apple 公证、临时签名钥匙串和公证代理修改。Electron 使用无需证书的本地 ad-hoc 签名，以便修改后的可执行文件能够运行；DMG 不签名。准备阶段和组装后的应用仍执行运行时完整性与冒烟检查。本地构建仅生成 DMG。macOS 可能要求在“系统设置 → 隐私与安全性”中批准打开未经公证的应用。这类构建不放入 Computer Use helper，Computer Use 准备时会报告 helper 缺失。
 
@@ -228,23 +230,25 @@ Desktop 在本地打包工作区包，并通过目标捆绑的 Node 和 pnpm 安
 
 [Electron 外壳文件清单](../scripts/electron-builder-config.mjs)从单独收集的 `resources/app.asar/node_modules` 依赖中排除已识别的 JavaScript/CSS/TypeScript source map 和 TypeScript 构建缓存。这些排除规则保留运行时代码、原生模块、WASM、数据文件（包括普通 `.map` 资源）、许可证和 notices；[外壳归档测试](../tests/shell-file-selection.spec.ts)检查保留文件的字节和排除项。
 
-[Office 转换提供方](../../../packages/document/office-kit/README.zh.md)是 web-app 挂载的 Host 服务，因此所有加载 web-app 的应用（包括 `dsh web` 和 Desktop）都提供它以及 [Office 工具](../../../packages/document/tool-document/README.zh.md)。该提供方[自行解析 Kit 的引擎](../../../packages/document/office-kit/README.zh.md#understand-the-implementation)，包括把原生引擎清单映射到解包后的实体目录。Desktop 打包只负责携带和解包引擎：携带目标声明的原生引擎；目标引擎未声明或缺失时，准备阶段在打包前拒绝。完整的 Office 依赖（包括 JavaScript 库以及所选引擎的可执行文件、数据、许可证和声明）解包到 `resources/app.asar.unpacked/dsh/node_modules/` 下。Desktop 壳在 [main.ts](../src/main.ts) 中把主运行时位置传给 Host，由 Host 设为 `DSH_PRIMARY_RUNTIME`；两者都不传 Kit 位置。所有加载 web-app 的应用都提供 Office 技能，Desktop 从 `resources/app.asar` 内的技能包读取它们；只有 Desktop 挂载内置 Python 环境（`workspace-dependencies`）。在 macOS 上，原生 helper 获得 [LibreOffice UNO 桥](https://github.com/LibreOffice/core/blob/master/sysui/desktop/macosx/hardened_runtime.xcent.in)所需的 JIT 权限。`@deepseek-ai/dsh-cua-macos/native/bin` 下的 Computer Use helper 应用也整体解包到 `resources/app.asar.unpacked/dsh/node_modules/` 下，提供方打开该副本。
+[Office 转换提供方](../../../packages/document/office-kit/README.zh.md)是 web-app 挂载的 Host 服务，因此所有加载 web-app 的应用（包括 `dsh web` 和 Desktop）都提供它以及 [Office 工具](../../../packages/document/tool-document/README.zh.md)。该提供方[自行解析 Kit 的引擎](../../../packages/document/office-kit/README.zh.md#understand-the-implementation)，包括把原生引擎清单映射到解包后的实体目录。Desktop 打包只负责携带和解包引擎：携带目标声明的原生引擎；目标引擎未声明或缺失时，准备阶段在打包前拒绝。完整的 Office 依赖（包括 JavaScript 库以及所选引擎的可执行文件、数据、许可证和声明）解包到 `resources/app.asar.unpacked/dsh/node_modules/` 下。Desktop 壳在 [main.ts](../src/main.ts) 中把主运行时位置传给 Host，由 Host 设为 `DSH_PRIMARY_RUNTIME`；两者都不传 Kit 位置。所有加载 web-app 的应用都提供 Office 技能，Desktop 从 `resources/app.asar` 内的技能包读取它们；只有 Desktop 挂载内置 Python 环境（`workspace-dependencies`）。在 macOS 上，原生 helper 获得 [LibreOffice UNO 桥](https://github.com/LibreOffice/core/blob/master/sysui/desktop/macosx/hardened_runtime.xcent.in)所需的 JIT 权限。
+
+即使本地提供方包里有两种架构的 helper，Desktop 也只复制目标架构的 `@deepseek-ai/dsh-cua-macos/native/bin/darwin-<arch>` 目录。签名构建会在签署运行时之前校验目标目录中的 `current.json` 和应用摘要。提供方从 `resources/app.asar.unpacked/dsh/node_modules/` 下打开完整的 helper 应用。
 
 Desktop 在 macOS 和 Windows 上将 `frame-forwarding.node` 及其构建记录随共享纹理模块一同打包。帧转发插件按需加载预装接收器，通过 Plugin Manager 安装时也无需原生构建。
 
-打包应用运行编译后的 JavaScript 和预生成的 Typert 元数据，不编译 TypeScript 插件。源码级调试导航和编辑器声明仍可从开发包中获取。[复制规则测试](../tests/runtime-file-policy.spec.ts)覆盖排除项和保留资源；[产物 smoke](../tests/fixtures/runtime-payload-smoke.mjs) 在 Host smoke 和最终清单验证之前，使用 Electron RunAsNode 执行。产物 smoke 解析搜索工具使用的 ripgrep 可执行文件，并验证文本搜索和文件枚举。Windows 签名构建在依赖签名后运行这些检查；其他构建在 `prepare:dsh` 中运行。[Host smoke](../scripts/smoke-runtime.ts) 使用捆绑的 Python 创建 DOCX、XLSX 和 PPTX 输入，并通过真实 Office 提供方逐一执行：PDF 转换、PNG 渲染、转换为对应的 OpenDocument 格式，以及针对 XLSX 的重算，检查每个输出的签名。每个组装后的应用（包括目录包和未签名构建）都会针对 ASAR 重复产物和 Host 检查。归档完整性检查将归档内完整描述符与准备结果比对，并核对归档和解包目录中的文件内容与清单、归档内文件记录的执行标志，以及解包文件的物理权限。转换失败会在写入发布记录前终止打包；macOS DMG/ZIP 构建在公证前执行这些检查。
+打包应用运行编译后的 JavaScript 和预生成的 Typert 元数据，不编译 TypeScript 插件。源码级调试导航和编辑器声明仍可从开发包中获取。[复制规则测试](../tests/runtime-file-policy.spec.ts)覆盖排除项和保留资源；[产物 smoke](../tests/fixtures/runtime-payload-smoke.mjs) 在 Host smoke 和最终清单验证之前，使用 Electron RunAsNode 执行。产物 smoke 解析搜索工具使用的 ripgrep 可执行文件，并验证文本搜索和文件枚举。Windows 签名构建在依赖签名后运行这些检查；其他构建在 `prepare:dsh` 中运行。[Host smoke](../scripts/smoke-runtime.ts) 使用捆绑的 Python 创建 DOCX、XLSX 和 PPTX 输入，并通过真实 Office 提供方逐一执行：PDF 转换、PNG 渲染、转换为对应的 OpenDocument 格式，以及针对 XLSX 的重算，检查每个输出的签名。每个组装后的应用（包括目录包和未签名构建）都会针对 ASAR 重复产物和 Host 检查。归档完整性检查将归档内完整描述符与准备结果比对，并核对归档和解包目录中的文件内容与清单、归档内文件记录的执行标志，以及解包文件的物理权限。转换失败会终止打包；macOS DMG/ZIP 构建在公证前执行这些检查。
 
 Windows 发布验收还需在 Desktop 构建后手动运行[目录和替换检查](../scripts/smoke-windows.ps1)。将 `$Makensis`、`$SevenZip` 和 `$PluginDir` 分别设为锁定版本构建器的 NSIS 编译器、7-Zip 可执行文件和 x86-unicode NSIS 插件目录；通过 `-FrameLibrary` 传入已准备好的 `window-frame.dll`，即可同时覆盖原生解压路径及其失败报告。从仓库根目录运行以下命令。它验证 目录替换与回滚和两种文件占用替换方式；不属于单元测试通道。
 
 ```powershell
-pwsh -NoProfile -File apps/desktop/scripts/smoke-windows.ps1 -Makensis $Makensis -SevenZip $SevenZip -PluginDir $PluginDir -FrameLibrary apps/desktop/.desktop-build/targets/win-x64/installer-ui/window-frame.dll
+pwsh -NoProfile -File apps/desktop/scripts/smoke-windows.ps1 -Makensis $Makensis -SevenZip $SevenZip -PluginDir $PluginDir -FrameLibrary apps/desktop/.desktop-build/targets/win-<arch>/installer-ui/window-frame.dll
 ```
 
 Windows 安装器在启动时和选定目标目录后检查应用是否正在运行，通过检查后才将新版本解压到安装目录旁边。通过同卷目录改名替换前，安装器会再次检查。运行中的应用会阻止安装；更新启动允许等待应用退出，最长十秒。同路径升级在替换成功前保留旧目录；解压失败时旧版不变，替换失败时尝试恢复旧目录。安装器在启动前清理旧版备份。强制结束安装器或断电可能留下 `.new-*` 或 `.old-*` 目录；不同安装位置或安装范围迁移仍使用 electron-builder 的旧卸载器流程，文件移动与失败恢复均使用扩展路径。
 
 目录改名、空目标目录删除和旧版恢复遇到 Windows 错误 5、32 或 33 时最多尝试十次，每次等待递增 250 毫秒（每个操作合计等待 11.25 秒）。其他错误立即停止。替换失败时，安装器将 Windows 错误、相关路径和恢复结果写入解压报告旁的 `directory-failure-<时间戳>.log`。如果恢复失败，安装器会清理未被占用的暂存文件并保留备份。上报此失败后，退出清理不再重试恢复。请保留报告所列的备份目录，并在重新安装前提交 issue 反馈。静默安装保存相同的诊断，不显示弹窗。
 
-解压失败时，安装器会把 7-Zip 的结果和完整错误输出写入更新缓存目录 `%LOCALAPPDATA%\<按包名派生>-updater\installer-logs\extract-failure-<时间戳>.log`（当前为 `@deepseek-aidsh-desktop-updater`），并在弹窗中显示首条错误行和 **复制错误信息** 按钮；静默安装只写入报告。未签名的 Windows 构建（`DSH_DESKTOP_UNSIGNED=1`）会将安装包命名为 `deepseek-harness-<版本>-win-x64-unsigned.exe`，以免被误当作发布产物。
+解压失败时，安装器会把 7-Zip 的结果和完整错误输出写入更新缓存目录 `%LOCALAPPDATA%\<按包名派生>-updater\installer-logs\extract-failure-<时间戳>.log`（当前为 `@deepseek-aidsh-desktop-updater`），并在弹窗中显示首条错误行和 **复制错误信息** 按钮；静默安装只写入报告。未签名的 Windows 构建（`DSH_DESKTOP_UNSIGNED=1`）会将安装包命名为 `deepsleek-<版本>-win-<arch>-unsigned.exe`，以免被误当作发布产物。
 
 Windows 打包将 7-Zip 过滤器固定为 `BCJ`，以兼容内置的 NSIS 解码器。这样可以保留 x64 安装包中由依赖携带的 ARM64 二进制文件；自动 ARM64 过滤会生成该解码器无法解压的条目。
 

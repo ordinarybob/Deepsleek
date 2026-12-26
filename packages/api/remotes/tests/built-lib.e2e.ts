@@ -69,7 +69,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       const { default: SessionProjectionRegistry } = await import(urls.sessionProjections)
       const { TYPERT } = await import(urls.goalTypert)
       const { default: TypertRegistry } = await import(urls.registryHost)
-      const { createUnpublishedSession, MemorySessionDataService } = await import(urls.agentLoopTestkit)
+      const { createUnpublishedSession, MemorySessionDataService, registerTestAgent } = await import(urls.agentLoopTestkit)
       const { brandString } = await import(urls.brand)
 
       const routes = []
@@ -123,8 +123,8 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       }
       const rootAgent = await makeAgent('built-root-agent')
       const scopedAgent = await makeAgent('built-scoped-agent')
-      host.agents.register(rootAgent)
-      host.agents.register(scopedAgent)
+      await registerTestAgent(host, rootAgent)
+      await registerTestAgent(host, scopedAgent)
 
       const apiRoutes = routes.filter(route => route.path === '/api')
       if (apiRoutes.length !== 1) {
@@ -224,7 +224,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
           // Inspect the namespaces the generated Client actually mounted, including third-party connector support.
           selectedRemotes: [
             'settings', 'credentials', 'connectorAccounts', 'account', 'productAnalytics', 'messageFeedback', 'sessionFeedback',
-          ].filter(name => client.get('remote.' + name) !== undefined),
+          ].filter(name => client.get('remote:' + name) !== undefined),
           rootResult: rootResult.value,
           rootEdit: rootEdit.value,
           scopedResult: scopedResult.value,

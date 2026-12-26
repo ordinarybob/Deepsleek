@@ -25,9 +25,9 @@ This optional bundle connects the speech recognition registry, local SenseVoice 
 <a id="use-this-package"></a>
 ## Use this package
 
-Enable **Voice Input** in **Plugins**. If the local model needs preparation, open the bundle details and choose **Download and prepare**. Review storage, memory and download source before starting. The progress view shows downloaded bytes and elapsed verification and loading time. Once ready, click the microphone and then **Stop** to insert an editable transcript. Disabling the bundle cancels active work and retains cached assets.
+Enable **Voice Input** in **Plugins**. On supported platforms (excluding Windows ARM64, where local SenseVoice is disabled), if the local model needs preparation, open the bundle details and choose **Download and prepare**. Review storage, memory and download source before starting. The progress view shows downloaded bytes and elapsed verification and loading time. Once ready, click the microphone and then **Stop** to insert an editable transcript. Disabling the bundle cancels active work and retains cached assets.
 
-Automatic selection uses local SenseVoice by default. Additional providers can register with the same service. The bundle details show where each provider processes audio. Choose another provider and language there, or edit the automatic order in the profile.
+Automatic selection uses local SenseVoice by default where available. Additional providers can register with the same service. The bundle details show where each provider processes audio. Choose another provider and language there, or edit the automatic order in the profile.
 
 -----
 
@@ -37,7 +37,7 @@ Automatic selection uses local SenseVoice by default. Additional providers can r
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-`cordis.patch.yml` mounts four entries, sets `defaultProvider: auto` and `autoOrder: [sensevoice-local]`, and provides the local model cache directory via `dshHomePath`. The browser contribution mounts its generated Remote. Stable API Remotes remain independent of experimental code.
+`cordis.patch.yml` mounts four entries, sets `defaultProvider: auto` and `autoOrder: [sensevoice-local]`, disables `speech-to-text-sensevoice` on Windows ARM64, and provides the local model cache directory via `dshHomePath`. The browser contribution mounts its generated Remote. Stable API Remotes remain independent of experimental code.
 
 </details>
 
@@ -63,7 +63,7 @@ No direct effect; ordinary submission owns the message content.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The bundle ships one local recognizer. Other providers need distinct ids. Voice input inserts a draft and never sends the message.
+- The bundle ships one local recognizer (disabled on Windows ARM64). Other providers need distinct ids. Voice input inserts a draft and never sends the message.
 - Installing dsh also installs `sherpa-onnx-node` and its platform-specific native runtime, including ONNX Runtime, even when this bundle is disabled. Runtime installation adds disk and download costs separate from the models downloaded by Download and prepare; the native package size varies by platform and version.
 
 -----

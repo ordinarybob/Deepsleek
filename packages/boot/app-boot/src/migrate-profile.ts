@@ -65,7 +65,9 @@ export function migrateProfileBundles(
   const stored = manifest.dsh?.profile?.bundles ?? []
   let bundles = stored.filter(name => name !== retiredCua && !RETIRED_BUNDLES.has(name))
   if (cliName !== undefined) {
-    const template = PROFILE_TEMPLATES[cliName]
+    const template = Object.hasOwn(PROFILE_TEMPLATES, cliName)
+      ? PROFILE_TEMPLATES[cliName as keyof typeof PROFILE_TEMPLATES]
+      : undefined
     const legacy = INSTALLATION_OWNED_PROFILE_TUPLES[cliName]
     if (template !== undefined && legacy !== undefined && sameBundles(bundles, legacy)) bundles = [...template.bundles]
   }

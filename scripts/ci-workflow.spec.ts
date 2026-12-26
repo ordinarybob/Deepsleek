@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import * as yaml from 'js-yaml'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 function evaluateRunsOn(selector: unknown, context: Record<string, unknown>): unknown {
   if (typeof selector !== 'string') throw new TypeError('Runner selector must be a string')
@@ -53,6 +53,8 @@ describe('CI workflow', () => {
       'fail-fast': false,
       matrix: { include: [{ node: '24.22.3' }, { node: 26 }] },
     })
+    const pullRequestTargets = evaluateRunsOn(targets, { github: { event_name: 'pull_request' } })
+    if (typeof pullRequestTargets !== 'string') throw new TypeError('CI Python targets must resolve to a string')
     expect(workflowJob(ci, 'all-checks-passed').needs).toContain('node-compat')
     // The web snapshot shards are the only other matrix: one job, one runner per shard.
     const webSnapshot = workflowJob(ci, 'node-24-web-snapshot')
@@ -111,7 +113,7 @@ describe('CI workflow', () => {
     expect(pythonSdk).not.toHaveProperty('uses')
     expect(runtime.needs).toBe('python-sdk')
     expect(runtime.strategy).toBeUndefined()
-    expect(runtime.with).toMatchObject({ targets: 'node24-linux-x64,node24-win-x64' })
+    expect(evaluateRunsOn(runtime.with.targets, { github: { event_name: 'pull_request' } })).toBe('node24-linux-x64,node24-win-x64')
     expect(runtime.uses).toBe('./.github/workflows/build-exe-for-python-sdk.yml')
     const windowsJobs = Object.entries(ciWindows.jobs)
       .filter(([name]) => !['windows-checks-passed', 'windows-coverage', 'windows-coverage-report'].includes(name))
@@ -160,7 +162,7 @@ describe('CI workflow', () => {
     const onBuildOutput = besideBuild + afterBuild + webSnapshotShards + coverageLanes + benchPhases
     const linuxActive = Math.max(whileBuilding, onBuildOutput)
     const beforeSdk = linuxActive + compatibilityLimit + windowsActive + 1
-    const afterSdk = linuxActive + compatibilityLimit + windowsActive + Math.max(1, targets.split(',').length)
+    const afterSdk = linuxActive + compatibilityLimit + windowsActive + Math.max(1, pullRequestTargets.split(',').length)
     expect(beforeSdk).toBeLessThanOrEqual(21)
     expect(afterSdk).toBeLessThanOrEqual(21)
   })
@@ -230,7 +232,6 @@ describe('CI workflow', () => {
     }
     expect(crossCheck.name).toBe('node 24 / typecheck (other TypeScript major)')
     expect(crossCheck.needs).toBe('node-24-build')
-    expect(crossCheck.if).toBe("github.event_name == 'pull_request'")
     expect(crossCheck['runs-on']).toBe(lint['runs-on'])
     // Serial steps keep the two faces' compilations apart; a required check must not fail intermittently.
     expect(crossCheck.env).toEqual({ DSH_GATE_CONCURRENCY: '1' })
@@ -240,12 +241,12 @@ describe('CI workflow', () => {
     expect(crossCheck.steps.at(-1)).toEqual({ name: 'Type-check with the other TypeScript major', run: 'pnpm run typecheck:cross-check' })
     expect(JSON.stringify(crossCheck.steps)).not.toContain('build-output')
     // The job names no compiler: the compiler that builds on the runner decides which one checks.
-    expect(JSON.stringify(crossCheck)).not.toMatch(/typescript[67]|tsrs|DSH_TYPESCRIPT_COMPILER/)
+    expect(JSON.stringify(crossCheck)).not.toMatch(/typescript[67]|tsrs|DSH_(?:LEGACY_)?TYPESCRIPT_COMPILER/)
     const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
     expect(scripts.scripts['typecheck:cross-check']).toBe('tsx scripts/build.ts --scope typecheck --cross-check')
   })
 
-  it('passes the experimental compiler switch to every workflow from one repository variable', () => {
+  it('passes the legacy compiler switch to every workflow from one repository variable', () => {
     const files = readdirSync(resolve(root, '.github/workflows')).filter(file => /\.ya?ml$/.test(file))
     expect(files).toEqual(expect.arrayContaining(['ci.yml', 'ci-windows.yml', 'ci-master.yml', 'release-package.yml']))
     for (const file of files) {
@@ -253,12 +254,12 @@ describe('CI workflow', () => {
       // Every file carries the line, whether or not its jobs compile: a reusable workflow does not inherit the
       // env of its caller. An unset repository variable expands to the empty string, which leaves the switch off.
       expect(
-        isRecord(workflow.env) ? workflow.env.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER : undefined,
-        `${file} must pass the experimental compiler switch in its top-level env`,
-      ).toBe('${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}')
+        isRecord(workflow.env) ? workflow.env.DSH_LEGACY_TYPESCRIPT_COMPILER : undefined,
+        `${file} must pass the legacy compiler switch in its top-level env`,
+      ).toBe('${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}')
       // No job or step sets the switch or names a compiler, so the variable alone decides for every workflow.
       expect(JSON.stringify(workflow.jobs), `${file} must not set the switch or name a compiler in a job`)
-        .not.toMatch(/DSH_(?:EXPERIMENTAL_)?TYPESCRIPT_COMPILER|\btypescript[67]\b|\btsrs\b/)
+        .not.toMatch(/DSH_(?:LEGACY_)?TYPESCRIPT_COMPILER|\btypescript[67]\b|\btsrs\b/)
     }
   })
 
@@ -318,28 +319,31 @@ describe('CI workflow', () => {
     expect(String(start.run)).toContain('pnpm run prepare:primary-runtime --target linux-x64')
   })
 
+  it('builds artifacts only for the API e2e tests on every event', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/e2e.yml'), 'e2e')
+    expect(job.steps).toContainEqual(expect.objectContaining({ name: 'Build (lib for the e2e example bins)', run: 'pnpm run build:artifacts --profile official' }))
+  })
+
   it('selects artifact builds only for PR package builds', () => {
-    // release:pack refuses to pack the @deepseek-ai/dsh documentation a build did not stage, so the PR lane stages it too.
-    const release = "${{ github.event_name == 'pull_request' && 'pnpm run build:artifacts --profile official --stage-dsh-docs' || 'pnpm run build:official' }}"
-    const vendor = "${{ github.event_name == 'pull_request' && 'pnpm exec tsx scripts/compile-referenced-projects.ts host-libraries' || 'pnpm run build:lib:host' }}"
-    for (const [file, jobName, expected, prBuild, fullBuild] of [
-      ['release.yml', 'pack', release, 'pnpm run build:artifacts --profile official --stage-dsh-docs', 'pnpm run build:official'],
-      ['release-vendor.yml', 'pack', vendor, 'pnpm exec tsx scripts/compile-referenced-projects.ts host-libraries', 'pnpm run build:lib:host'],
+    for (const [file, pullRequest, otherwise] of [
+      // release:pack refuses to pack the @deepseek-ai/dsh documentation a build did not stage, so the PR lane stages it too.
+      ['release.yml', 'pnpm run build:artifacts --profile official --stage-dsh-docs', 'pnpm run build:official'],
+      ['release-vendor.yml', 'pnpm exec tsx scripts/compile-referenced-projects.ts host-libraries', 'pnpm run build:lib:host'],
     ] as const) {
-      const job = workflowJob(loadWorkflow('.github/workflows/' + file), jobName)
-      if (!Array.isArray(job.steps)) throw new TypeError(`${jobName} must define steps`)
+      const job = workflowJob(loadWorkflow('.github/workflows/' + file), 'pack')
+      if (!Array.isArray(job.steps)) throw new TypeError(`${file} pack must define steps`)
       const step = job.steps.filter(isRecord).find(candidate => typeof candidate.run === 'string'
         && (candidate.run.includes('build:artifacts') || candidate.run.includes('host-libraries')))
-      expect(step?.run).toBe(expected)
+      const expression = `github.event_name == 'pull_request' && '${pullRequest}' || '${otherwise}'`
+      expect(step?.run).toBe(`\${{ ${expression} }}`)
       for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
-        const expression = expected.slice('${{ '.length, -' }}'.length)
         const selected: unknown = runInNewContext(expression, { github: { event_name: event } }, { timeout: 1000 })
-        expect(selected).toBe(event === 'pull_request' ? prBuild : fullBuild)
+        expect(selected).toBe(event === 'pull_request' ? pullRequest : otherwise)
       }
     }
   })
 
-  it('selects PR artifact compilation and serial Linux full builds', () => {
+  it('builds artifacts only for every Python runtime target', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/build-exe-for-python-sdk.yml'), 'build')
     if (!Array.isArray(job.steps)) throw new TypeError('Python runtime builder must define steps')
     const steps = job.steps.filter(isRecord)
@@ -350,23 +354,11 @@ describe('CI workflow', () => {
     expect(steps[compiler]).toMatchObject({ if: "runner.os == 'Linux'" })
     expect(buildIndex).toBeGreaterThan(compiler)
     expect(steps.some(step => step.run === 'pnpm run build:artifacts')).toBe(false)
+    // No target or trigger selects the complete build, whose Host aggregate check needs more memory than a standard runner has.
     expect(execute).toMatchObject({
       env: { DSH_BUILD_CLIENT_PROFILE: 'official' },
+      run: 'pnpm exec tsx scripts/build-exe-for-python-sdk.ts --targets=${{ matrix.target }} --build-artifacts',
     })
-    if (typeof execute?.run !== 'string') throw new TypeError('Python executable builder must define a command')
-    const expression = [...execute.run.matchAll(/\$\{\{ ([^{}]+) \}\}/g)]
-      .map(match => match[1]).find(value => value?.startsWith('inputs.ci'))
-    if (expression === undefined) throw new TypeError('Python executable builder must select its build mode')
-    for (const ci of [false, true]) {
-      for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
-        const prArtifacts = ci && event === 'pull_request'
-        for (const [os, fullBuildFlag] of [['Linux', '--serial-build'], ['macOS', ''], ['Windows', '']]) {
-          const context = { inputs: { ci }, github: { event_name: event }, runner: { os } }
-          const selected: unknown = runInNewContext(expression, context, { timeout: 1000 })
-          expect(selected).toBe(prArtifacts ? '--build-artifacts' : fullBuildFlag)
-        }
-      }
-    }
   })
 
   it('prepares confinement before Node compatibility smokes', () => {
@@ -380,22 +372,65 @@ describe('CI workflow', () => {
     expect(steps[preparation]).not.toHaveProperty('continue-on-error', true)
   })
 
-  it.each(['ci.yml', 'ci-master.yml', 'e2e.yml', 'release.yml', 'release-vendor.yml'])(
-    '%s cancels superseded validation runs without crossing workflow or ref boundaries', (name) => {
-      const workflow = loadWorkflow('.github/workflows/' + name)
-      expect(workflow.concurrency).toEqual({
-        group: '${{ github.workflow }}-${{ github.ref }}',
-        'cancel-in-progress': true,
-      })
+  // Called workflows inherit the caller's name and run ID. These group expressions
+  // use only simple property reads, comparisons and short-circuit operators.
+  function scheduling(file: string, event: string, ref: string, runId: number, caller?: string) {
+    const { name, concurrency } = loadWorkflow('.github/workflows/' + file)
+    if (!isRecord(concurrency) || typeof concurrency.group !== 'string') throw new TypeError(`${file} needs a group`)
+    const context = {
+      github: { workflow: caller ?? name, event_name: event, ref, run_id: String(runId) },
+      inputs: { ci: event === 'push' || event === 'pull_request', release: caller === 'Release (Python)' },
+    }
+    const group = concurrency.group.replace(/\$\{\{[^{}]+\}\}/g, token => String(evaluateRunsOn(token, context)))
+    const cancel = concurrency['cancel-in-progress']
+    return { group, cancel: typeof cancel === 'string' ? evaluateRunsOn(cancel, context) : cancel }
+  }
+
+  it('isolates three consecutive main pushes across callers, platforms and the nested builder', () => {
+    const main = 'refs/heads/main'
+    const groups = new Set<string>()
+    for (const file of ['ci-master.yml', 'ci.yml', 'ci-windows.yml', 'ci-python.yml', 'build-exe-for-python-sdk.yml']) {
+      for (const run of [101, 102, 103]) {
+        const { group, cancel } = scheduling(file, 'push', main, run, 'CI main')
+        expect(cancel, file).toBe(false)
+        expect(groups, file).not.toContain(group)
+        groups.add(group)
+      }
+    }
+    const manual = scheduling('ci-master.yml', 'workflow_dispatch', main, 104)
+    expect(manual.cancel).toBe(true)
+    expect(groups).not.toContain(manual.group)
+    expect(loadWorkflow('.github/workflows/sandbox.yml').concurrency).toBeUndefined()
+  })
+
+  it.each(['release.yml', 'release-vendor.yml', 'node-addon-system.yml'])(
+    '%s keeps every main push separate from manual runs', (file) => {
+      const main = 'refs/heads/main'
+      const pushes = [101, 102, 103].map(run => scheduling(file, 'push', main, run))
+      const groups = new Set(pushes.map(push => push.group))
+      expect(groups.size).toBe(3)
+      expect(pushes.every(push => push.cancel === false)).toBe(true)
+      expect(groups).not.toContain(scheduling(file, 'workflow_dispatch', main, 104).group)
     },
   )
 
-  it('cancels reusable CI builds without cancelling release-owned builds', () => {
-    const workflow = loadWorkflow('.github/workflows/build-exe-for-python-sdk.yml')
-    expect(workflow.concurrency).toEqual({
-      group: 'build-single-exe-${{ github.workflow }}-${{ github.ref }}',
-      'cancel-in-progress': '${{ !inputs.release }}',
-    })
+  it.each([
+    'ci.yml', 'ci-windows.yml', 'ci-python.yml', 'build-exe-for-python-sdk.yml',
+    'release.yml', 'release-vendor.yml', 'node-addon-system.yml',
+  ])('%s supersedes earlier runs of the same PR only', (file) => {
+    const caller = file === 'build-exe-for-python-sdk.yml' ? 'CI Python' : undefined
+    const first = scheduling(file, 'pull_request', 'refs/pull/42/merge', 101, caller)
+    expect(first.cancel).toBe(true)
+    expect(scheduling(file, 'pull_request', 'refs/pull/42/merge', 102, caller)).toEqual(first)
+    expect(scheduling(file, 'pull_request', 'refs/pull/43/merge', 103, caller).group).not.toBe(first.group)
+  })
+
+  it('keeps release-owned Python builds separate from direct dispatches', () => {
+    const file = 'build-exe-for-python-sdk.yml'
+    const ref = 'refs/heads/main'
+    const release = scheduling(file, 'workflow_dispatch', ref, 101, 'Release (Python)')
+    expect(release.cancel).toBe(false)
+    expect(scheduling(file, 'workflow_dispatch', ref, 102).group).not.toBe(release.group)
   })
 
   it('retains manual packages through completion', () => {
@@ -426,7 +461,12 @@ describe('CI workflow', () => {
     const report = stepsOf('node-24-coverage-report')
     const merge = report.findIndex(step => step.run === 'pnpm run test:coverage:merge-shards "$RUNNER_TEMP/coverage-shards"')
     expect(report[merge]).toMatchObject({ env: { NODE_OPTIONS: '--max-old-space-size=4096' } })
-    expect(lanes.find(step => step.name === 'Upload coverage shard blobs')).toMatchObject({ with: { overwrite: true } })
+    expect(lanes.find(step => step.name === 'Upload coverage shard blobs')).toMatchObject({
+      with: { name: 'coverage-blobs-linux-${{ matrix.shard }}', overwrite: true },
+    })
+    expect(report.find(step => step.name === 'Download coverage shard blobs')).toMatchObject({
+      with: { pattern: 'coverage-blobs-linux-*', path: '${{ runner.temp }}/coverage-shards' },
+    })
     const save = report.findIndex(step => step.name === 'Save coverage duration history')
     expect(merge).toBeGreaterThan(report.findIndex(step => step.uses === 'actions/download-artifact@v8.0.1'))
     expect(save).toBeGreaterThan(merge)
@@ -450,7 +490,7 @@ describe('CI workflow', () => {
     expect(lanes.find(step => step.name === 'Upload coverage shard blobs')).toMatchObject({
       uses: 'actions/upload-artifact@v7.0.1',
       with: {
-        name: 'coverage-blobs-${{ matrix.shard }}',
+        name: 'coverage-blobs-windows-${{ matrix.shard }}',
         path: 'coverage/shard/',
         overwrite: true,
       },
@@ -460,7 +500,7 @@ describe('CI workflow', () => {
     const download = report.findIndex(step => step.name === 'Download coverage shard blobs')
     expect(report[download]).toMatchObject({
       uses: 'actions/download-artifact@v8.0.1',
-      with: { pattern: 'coverage-blobs-*', path: '${{ runner.temp }}/coverage-shards' },
+      with: { pattern: 'coverage-blobs-windows-*', path: '${{ runner.temp }}/coverage-shards' },
     })
     const merge = report.findIndex(step => step.run === 'pnpm run test:coverage:merge-shards "$env:RUNNER_TEMP/coverage-shards"')
     expect(report[merge]).toMatchObject({
@@ -563,10 +603,9 @@ describe('CI workflow', () => {
     }
   })
 
-  it('keeps split native Windows PR jobs with failover in their own workflow, plus a main-only standby', () => {
+  it('keeps split native Windows PR jobs with failover in their own workflow', () => {
     const workflow = loadWorkflow('.github/workflows/ci.yml')
     const windowsWorkflow = loadWorkflow('.github/workflows/ci-windows.yml')
-    const masterWorkflow = loadWorkflow('.github/workflows/ci-master.yml')
     if (!isRecord(workflow.jobs)
       || !isRecord(windowsWorkflow.jobs)
       || !isRecord(windowsWorkflow.jobs['windows-build'])
@@ -580,10 +619,8 @@ describe('CI workflow', () => {
       || !isRecord(workflow.jobs['node-24-bench'])
       || !isRecord(workflow.jobs['node-24-consumers'])
       || !isRecord(workflow.jobs['node-compat'])
-      || !isRecord(workflow.jobs['all-checks-passed'])
-      || !isRecord(masterWorkflow.jobs)
-      || !isRecord(masterWorkflow.jobs['serial-windows'])) {
-      throw new TypeError('CI workflow must define node-24, node-24-coverage, node-24-lint, node-24-bench, node-24-consumers, node-compat, and all-checks-passed; CI Windows must define windows-build, windows-coverage, windows-coverage-report, windows-native-tests, and windows-checks-passed; ci-master must define serial-windows')
+      || !isRecord(workflow.jobs['all-checks-passed'])) {
+      throw new TypeError('CI workflow must define node-24, node-24-coverage, node-24-lint, node-24-bench, node-24-consumers, node-compat, and all-checks-passed; CI Windows must define windows-build, windows-coverage, windows-coverage-report, windows-native-tests, and windows-checks-passed')
     }
 
     const windowsBuild = windowsWorkflow.jobs['windows-build']
@@ -591,7 +628,6 @@ describe('CI workflow', () => {
     const windowsCoverageReport = windowsWorkflow.jobs['windows-coverage-report']
     const windowsNativeTests = windowsWorkflow.jobs['windows-native-tests']
     const windowsAggregate = windowsWorkflow.jobs['windows-checks-passed']
-    const serialWindows = masterWorkflow.jobs['serial-windows']
     const node24 = workflow.jobs['node-24']
     const node24Coverage = workflow.jobs['node-24-coverage']
     const node24Bench = workflow.jobs['node-24-bench']
@@ -617,7 +653,6 @@ describe('CI workflow', () => {
       expect(job['runs-on']).toContain(hosted)
       expect(evaluateRunsOn(job['runs-on'], { vars: { DSH_CI_FAILOVER_WINDOWS: 'blacksmith' } }))
         .toBe(`blacksmith-${cores}vcpu-windows-2025`)
-      expect(job.if).toBe("github.event_name == 'pull_request'")
     }
 
     // windows-build runs the blocking build/site pair.
@@ -643,17 +678,9 @@ describe('CI workflow', () => {
       expect(install!.run).toContain("$fs -eq 'ReFS'")
       expect(install!.run).toContain('--package-import-method=clone')
       expect(install!.run).toContain('corepack pnpm install')
-      // The else branch must keep the plain hosted install as a distinct line
-      // (not the corepack clone line, which contains the same substring);
-      // dropping it or making both branches clone would force clone onto
-      // NTFS, which rejects copy-on-write (ERR_PNPM_LINKING_FAILED). The
-      // YAML folded block keeps the first statement on line 1 and folds the
-      // rest with leading two-space indents.
       const installLines = install!.run.split('\n').map(line => line.trim())
       expect(installLines).toContain('} else {')
       expect(installLines.some(line => line === 'pnpm install --frozen-lockfile'), `${jobName} else branch must keep the plain hosted install`).toBe(true)
-      // The ReFS branch must not use the interpolated empty-flag form, which
-      // passes a stray "" positional argument to pnpm.
       expect(install!.run).not.toContain('$cloneFlag')
     }
 
@@ -677,13 +704,6 @@ describe('CI workflow', () => {
     ))
     expect(coverageReportCommands.map(step => step.run))
       .toContain('pnpm run test:coverage:merge-shards "$env:RUNNER_TEMP/coverage-shards"')
-    // Windows coverage runs zero-build like the Linux lane: workspace imports
-    // resolve to src through the tsconfig paths map, and the lib-consuming
-    // suites (webworker-packer image-loadable, webworker-runtime
-    // transform-corpus, client ui-trajectory client-bundle) self-skip on
-    // unbuilt checkouts. The regex catches a regression spelled as
-    // 'corepack pnpm run build' or folded into a multi-line run block, which
-    // an exact string match would miss.
     for (const commands of [coverageCommands, coverageReportCommands]) {
       expect(commands.every(step => !/\bpnpm\s+run\s+build(?:\s|$)/.test(step.run))).toBe(true)
     }
@@ -698,7 +718,8 @@ describe('CI workflow', () => {
     expect(nativeTestCommand).toContain('--no-file-parallelism')
     expect(nativeTestCommand).toContain('--testTimeout 90000')
     expect(nativeTestCommand).toContain('tool-pwsh/tests/loader.spec.ts')
-    expect(nativeTestCommand).toContain('workflow-ptc.spec.ts')
+    expect(nativeTestCommand).toContain('subprocess-local/tests/process-exit.spec.ts')
+    expect(nativeTestCommand).toContain('node --test packages/computer-use/app-cast/native/tests/protocol.test.mjs')
 
     expect(windowsWorkflow.jobs['windows-observational']).toBeUndefined()
     expect(windowsBuild['continue-on-error']).not.toBe(true)
@@ -724,42 +745,6 @@ describe('CI workflow', () => {
     })
     expect(report?.run).toContain('::warning::')
     expect(report?.run).toContain('Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append')
-
-    // Windows serial validation is a post-merge check on a hosted runner unless explicitly routed.
-    expect(serialWindows.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'")
-    expect(evaluateRunsOn(serialWindows['runs-on'], { vars: {} })).toBe('windows-2025')
-    expect(evaluateRunsOn(serialWindows['runs-on'], { vars: { DSH_CI_FAILOVER_WINDOWS: 'selfhosted' }, fromJSON: JSON.parse }))
-      .toEqual(['self-hosted', 'dsh-win-ci', 'windows'])
-    expect(serialWindows.name).toBe('serial / windows')
-    // Its store must share the ReFS workspace volume for clone; the install
-    // must carry the same filesystem branch as the PR jobs.
-    const serialSteps = serialWindows.steps as unknown[]
-    const serialStore = serialSteps.find((step): step is Record<string, unknown> & { run: string } => (
-      isRecord(step) && step.name === 'Configure persistent pnpm store' && typeof step.run === 'string'
-    ))
-    expect(serialStore).toBeDefined()
-    expect(serialStore!.run).toContain('[IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)')
-    expect(serialStore!.run).toContain("'.pnpm-store'")
-    const serialInstall = serialSteps.find((step): step is Record<string, unknown> & { run: string } => (
-      isRecord(step) && step.name === 'Install (immutable)' && typeof step.run === 'string'
-    ))
-    expect(serialInstall).toBeDefined()
-    expect(serialInstall!.run).toContain("$fs -eq 'ReFS'")
-    expect(serialInstall!.run).toContain('--package-import-method=clone')
-    expect(serialInstall!.run).toContain('corepack pnpm install')
-    // Distinct else-branch line, as for the PR jobs: the corepack clone line
-    // contains the plain-install substring too.
-    expect(serialInstall!.run.split('\n').map(line => line.trim())).toContain('} else {')
-    expect(serialInstall!.run.split('\n').map(line => line.trim())).toContain('pnpm install --frozen-lockfile')
-    expect(serialInstall!.run).not.toContain('$cloneFlag')
-    // The unsharded reference runs the whole coverage inventory at the same
-    // per-test budget the PR coverage lane grants; the default 5000ms times
-    // out load-sensitive store scans (e.g. gen-third-party-notices).
-    const serialGate = serialSteps.find((step): step is Record<string, unknown> & { env?: Record<string, unknown> } => (
-      isRecord(step) && step.name === 'Run complete unsharded Windows gate inventory serially'
-    ))
-    expect(serialGate).toBeDefined()
-    expect(serialGate!.env).toMatchObject({ DSH_COVERAGE_TEST_TIMEOUT_MS: '90000' })
 
     expect(aggregate.needs).not.toContain('windows')
     expect(windowsAggregate.needs).toEqual(['windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests'])
@@ -789,7 +774,6 @@ describe('CI workflow', () => {
       env: { DSH_GATE_VERBOSE: '1' },
       run: 'pnpm run check:ci:bench-prebuilt',
     })
-    expect(windowsAggregate.needs).not.toContain('serial-windows')
 
     // Linux failover is a separate switch: the three enterprise Linux workers
     // and the verdict job resolve their pool through DSH_CI_FAILOVER_LINUX,
@@ -832,7 +816,7 @@ describe('CI workflow', () => {
       expect(evaluate(selector, { [variable]: 'blacksmith' }), `${name} blacksmith value`).toMatch(/^blacksmith-/)
       expect(evaluate(selector, { [variable]: 'selfhosted' }), `${name} selfhosted value`).toEqual(pool)
       // The blacksmith branch must not capture the selfhosted pool, and the
-      // dependabot exclusion applies to the pool, not to the blacksmith tier.
+      // dependabot and fork exclusions apply to the pool, not to the blacksmith tier.
       expect(evaluate(selector, { [variable]: 'selfhosted' }, 'dependabot[bot]'), `${name} dependabot on selfhosted`).toBe(hosted)
       expect(evaluate(selector, { [variable]: 'selfhosted' }, 'contributor', true), `${name} fork on selfhosted`).toBe(hosted)
       for (const mode of ['', 'hosted', 'unexpected']) {
@@ -903,7 +887,6 @@ describe('CI workflow', () => {
       expect(evaluateRunsOn(benchmark['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: mode } })).toBe('ubuntu-24.04')
     }
     expect(JSON.stringify(benchmark.steps)).not.toContain('DSH_CI_FAILOVER_LINUX')
-    expect(benchmark.if).toBe("github.event_name == 'pull_request'")
     expect(benchmark.needs).toBe('node-24-build')
     expect(benchmark['continue-on-error']).toBeUndefined()
     expect(aggregate.needs).toContain('node-24-bench')
@@ -915,7 +898,9 @@ describe('CI workflow', () => {
     for (const mode of ['', 'selfhosted', 'unexpected']) {
       expect(evaluateRunsOn(report['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: mode } })).toBe('ubuntu-latest')
     }
-    expect(report.if).toBe("${{ !cancelled() && github.event_name == 'pull_request' }}")
+    expect(report.if).toBe(
+      "${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}",
+    )
     expect(JSON.stringify(report.steps)).not.toContain('pnpm install')
   })
 
@@ -1037,7 +1022,7 @@ describe('CI workflow', () => {
     const master = loadWorkflow('.github/workflows/ci-master.yml')
     if (!isRecord(master.on) || !isRecord(master.on.workflow_dispatch)
       || !isRecord(master.on.workflow_dispatch.inputs) || !isRecord(master.on.workflow_dispatch.inputs.suite)
-      || !isRecord(master.jobs)) throw new TypeError('CI master must define manual suites and jobs')
+      || !isRecord(master.jobs)) throw new TypeError('CI main must define manual suites and jobs')
     expect(master.on.workflow_dispatch.inputs.suite.options).toEqual([
       'ssh-helper', 'wine', 'serial-macos',
     ])
@@ -1055,85 +1040,57 @@ describe('CI workflow', () => {
       expect(runInNewContext(wine.if, { github: { event_name: event, ref }, inputs: { suite } }, { timeout: 1000 })).toBe(expected)
     }
     const enabled = Object.entries(master.jobs).filter(([, job]) => {
-      if (!isRecord(job)) throw new TypeError('CI master jobs must be objects')
+      if (!isRecord(job)) throw new TypeError('CI main jobs must be objects')
       if (typeof job.if === 'boolean') return job.if
-      if (typeof job.if !== 'string') throw new TypeError('CI master jobs must define trigger conditions')
+      if (typeof job.if !== 'string') throw new TypeError('CI main jobs must define trigger conditions')
       return runInNewContext(job.if, { github: { event_name: 'workflow_dispatch', ref: 'refs/heads/topic' }, inputs: { suite: 'wine' } }, { timeout: 1000 }) === true
     }).map(([name]) => name)
     expect(enabled).toEqual(['windows'])
   })
 
-  it('cancels superseded main runs without changing the post-merge job inventory', () => {
+  it('reuses the three PR workflows only for main pushes alongside Wine', () => {
     const workflow = loadWorkflow('.github/workflows/ci-master.yml')
-    const prWorkflow = loadWorkflow('.github/workflows/ci.yml')
-    if (!isRecord(workflow.jobs) || !isRecord(workflow.concurrency)) {
-      throw new TypeError('ci-master workflow must define jobs and a workflow-level concurrency block')
-    }
-    if (!isRecord(prWorkflow.jobs)) {
-      throw new TypeError('ci workflow must define jobs')
-    }
-
-    expect(workflow.concurrency).toEqual({
-      group: '${{ github.workflow }}-${{ github.ref }}',
-      'cancel-in-progress': true,
+    expect(workflow.on).toMatchObject({ push: { branches: ['main'] } })
+    if (!isRecord(workflow.jobs)) throw new TypeError('CI main must define jobs')
+    const active = Object.entries(workflow.jobs).filter(([, job]) => {
+      if (!isRecord(job)) throw new TypeError('CI main jobs must be objects')
+      if (typeof job.if !== 'string') return job.if !== false
+      return runInNewContext(job.if, { github: { event_name: 'push', ref: 'refs/heads/main' }, inputs: {} }, { timeout: 1000 }) === true
     })
-    expect(prWorkflow.concurrency).toEqual(workflow.concurrency)
-
-    // The exact event sets are what keep main-only jobs out of the PR check
-    // panel: ci-master triggers only on push(main) + workflow_dispatch and
-    // never on pull_request; ci.yml is exactly pull_request-only. Assert the
-    // full sets so losing the wrong event, or gaining an extra one, fails.
-    if (!isRecord(workflow.on) || !isRecord(prWorkflow.on)) {
-      throw new TypeError('both CI workflows must define on')
-    }
-    expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch'])
-    expect(Object.keys(prWorkflow.on)).toEqual(['pull_request'])
-    const windowsWorkflow = loadWorkflow('.github/workflows/ci-windows.yml')
-    if (!isRecord(windowsWorkflow.on)) throw new TypeError('CI Windows workflow must define on')
-    expect(Object.keys(windowsWorkflow.on)).toEqual(['pull_request'])
-    expect(windowsWorkflow.concurrency).toEqual(workflow.concurrency)
-    // Duplicated env must not drift: a Node bump on one lane only would run
-    // Linux and Windows against different versions.
-    expect(windowsWorkflow.env).toEqual(prWorkflow.env)
-    const pythonWorkflow = loadWorkflow('.github/workflows/ci-python.yml')
-    if (!isRecord(pythonWorkflow.on)) throw new TypeError('CI Python workflow must define on')
-    expect(Object.keys(pythonWorkflow.on)).toEqual(['pull_request'])
-    expect(pythonWorkflow.concurrency).toEqual(workflow.concurrency)
-    expect(pythonWorkflow.env).toEqual(prWorkflow.env)
-
-    // Drills share the parent run’s supersession policy.
-    for (const name of ['serial-linux-selfhosted', 'serial-windows']) {
-      const job = workflow.jobs[name]
-      if (!isRecord(job)) throw new TypeError(`${name} must be defined`)
-      expect(job.concurrency).toBeUndefined()
-      // Standby drills remain post-merge work, but share run cancellation.
-      expect(job.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'")
-    }
-
-    // Pin the post-merge runtime, Wine, and standby inventory.
-    const NOT_PUSH_REACHABLE = new Set([
-      "github.event_name == 'workflow_dispatch' && inputs.suite == 'ssh-helper'",
-      "github.event_name == 'workflow_dispatch' && inputs.suite == 'serial-macos'",
-    ])
-    const pushReachable = Object.entries(workflow.jobs)
-      .filter(([, job]) => {
-        if (!isRecord(job)) return false
-        if (job.if === undefined) return true // unconditional: runs on every event
-        if (job.if === false) return false // `if: false` parses as a boolean
-        if (typeof job.if !== 'string') return true // unrecognized shape: surface it
-        return !NOT_PUSH_REACHABLE.has(job.if.trim())
+    expect(active.map(([id]) => id).sort()).toEqual(['linux', 'native-windows', 'python', 'windows'])
+    const linux = loadWorkflow('.github/workflows/ci.yml')
+    for (const [id, file] of [
+      ['linux', 'ci.yml'],
+      ['native-windows', 'ci-windows.yml'],
+      ['python', 'ci-python.yml'],
+    ] as const) {
+      expect(workflowJob(workflow, id)).toEqual({
+        if: "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+        uses: `./.github/workflows/${file}`,
       })
-      .map(([name]) => name)
-      .sort()
-    expect(pushReachable).toEqual(['python-runtime', 'serial-linux-selfhosted', 'serial-windows', 'windows'])
-
+      const child = loadWorkflow('.github/workflows/' + file)
+      expect(child.on).toEqual({ pull_request: null, workflow_call: null })
+      expect(child.permissions).toEqual({ contents: 'read' })
+      expect(child.env).toEqual(linux.env)
+      if (!isRecord(child.jobs)) throw new TypeError(`${file} must define jobs`)
+      for (const [name, job] of Object.entries(child.jobs)) {
+        if (name.endsWith('-checks-passed') || name === 'node-24-bench-report') continue
+        if (!isRecord(job) || typeof job.if !== 'string') throw new TypeError(`${name} must restrict caller events`)
+        for (const [event, ref, expected] of [
+          ['pull_request', 'refs/pull/42/merge', true], ['push', 'refs/heads/main', true],
+          ['push', 'refs/heads/topic', false], ['workflow_dispatch', 'refs/heads/main', false],
+        ] as const) {
+          const github = { event_name: event, ref }
+          expect(runInNewContext(job.if, { github }, { timeout: 1000 }), `${name}: ${event} ${ref}`).toBe(expected)
+        }
+      }
+    }
     expect(workflow.jobs['larger-runner-benchmark']).toBeUndefined()
     expect(workflow.jobs['consolidated-runner-benchmark']).toBeUndefined()
   })
 
   it('redirects the Node compile cache to the data-volume runner temp before the first pnpm call', () => {
     const prWorkflow = loadWorkflow('.github/workflows/ci.yml')
-    const masterWorkflow = loadWorkflow('.github/workflows/ci-master.yml')
     const redirectLanes = [
       [prWorkflow, 'node-24'],
       [prWorkflow, 'node-24-coverage'],
@@ -1142,7 +1099,6 @@ describe('CI workflow', () => {
       [prWorkflow, 'node-24-typecheck-cross-check'],
       [prWorkflow, 'node-24-consumers'],
       [prWorkflow, 'node-24-web-snapshot'],
-      [masterWorkflow, 'serial-linux-selfhosted'],
     ] as const
     for (const [workflow, jobKey] of redirectLanes) {
       const job = workflowJob(workflow, jobKey)
@@ -1152,10 +1108,6 @@ describe('CI workflow', () => {
           && step.run.includes('NODE_COMPILE_CACHE=${{ runner.temp }}/node-compile-cache')
           && step.run.includes('"$GITHUB_ENV"')
       ))
-      // Removing this injection would send every pnpm call in the lane (setup,
-      // store-path probe, install, and the gate) back to the root partition's
-      // /tmp; rationale in
-      // .github/workflows/ci.yml.
       expect(redirectStepIndex, `${jobKey} must inject NODE_COMPILE_CACHE into GITHUB_ENV`).toBeGreaterThan(-1)
       const pnpmSetupIndex = job.steps.findIndex((step): step is Record<string, unknown> & { uses: string } => (
         isRecord(step) && typeof step.uses === 'string' && step.uses.includes('pnpm/action-setup')
@@ -1173,7 +1125,7 @@ describe('CI workflow', () => {
     expect(config).not.toContain('packages/lsp/lsp-stdio/src/instance.ts')
   })
 
-  it('requires release-shaped Python runtime validation on Linux and Windows x64 in CI Python', () => {
+  it('reuses CI Python for main pushes with the full runtime matrix and its required verdict', () => {
     const workflow = loadWorkflow('.github/workflows/ci-python.yml')
     const pythonRuntime = workflowJob(workflow, 'python-runtime')
     const aggregate = workflowJob(workflow, 'python-checks-passed')
@@ -1182,13 +1134,21 @@ describe('CI workflow', () => {
     }
 
     expect(pythonRuntime).toMatchObject({
-      if: "github.event_name == 'pull_request'",
+      if: "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')",
       name: 'python runtime / release-shaped matrix',
       uses: './.github/workflows/build-exe-for-python-sdk.yml',
-      with: { targets: 'node24-linux-x64,node24-win-x64', ci: true },
+      with: { ci: true },
     })
     expect(pythonRuntime).not.toHaveProperty('secrets')
+    if (!isRecord(pythonRuntime.with)) throw new TypeError('CI Python runtime job must define inputs')
+    expect(evaluateRunsOn(pythonRuntime.with.targets, { github: { event_name: 'pull_request' } }))
+      .toBe('node24-linux-x64,node24-win-x64')
+    expect(evaluateRunsOn(pythonRuntime.with.targets, { github: { event_name: 'push', ref: 'refs/heads/main' } }))
+      .toBe('node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64')
     expect(aggregate.needs).toEqual(['python-sdk', 'python-runtime'])
+    expect(aggregate.if).toBe(
+      "${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}",
+    )
     for (const file of ['ci.yml', 'ci-windows.yml']) {
       const other = loadWorkflow('.github/workflows/' + file)
       if (!isRecord(other.jobs)) throw new TypeError(`${file} must define jobs`)
@@ -1381,7 +1341,7 @@ describe('bubblewrap preparation script', () => {
     ['e2e.yml:e2e', undefined],
   ])
 
-  it.each(['ci.yml', 'ci-master.yml', 'e2e.yml'])(
+  it.each(['ci.yml', 'e2e.yml'])(
     '%s caches the verified archive only on the lanes that run on ephemeral runners',
     (name) => {
       const script = readFileSync(resolve(root, 'scripts/prepare-ci-bubblewrap.sh'), 'utf8')
@@ -1551,7 +1511,7 @@ describe('Python release workflows', () => {
     })
     expect(call).not.toHaveProperty('secrets')
     expect(workflow.concurrency).toMatchObject({
-      group: 'build-single-exe-${{ github.workflow }}-${{ github.ref }}',
+      group: "build-single-exe-${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}",
     })
     expect(build.defaults).toBeUndefined()
     expect(plan.if).toContain('inputs.ci')
@@ -1627,7 +1587,8 @@ describe('Pristine packaging workflows', () => {
       const workflow = loadWorkflow('.github/workflows/' + file)
       const text = JSON.stringify(workflow)
       expect(text, file).not.toMatch(/release:publish|npm publish|twine upload|pypi-publish|NPM_TOKEN|DSH_PACKAGE_API_TOKEN/u)
-      expect(text, file).not.toMatch(/"(?:contents|id-token|pages|packages|actions)":"write"/u)
+      expect(text, file).not.toMatch(/"(?:contents|id-token|pages|packages)":"write"/u)
+      if (file !== 'ci-master-retry.yml') expect(text, file).not.toMatch(/"actions":"write"/u)
       if (/secrets\.\w*API_KEY/u.test(text)) expect(Object.keys(workflow.on as object), file).toEqual(['workflow_dispatch'])
     }
   })
@@ -1669,7 +1630,7 @@ describe('Git hooks', () => {
     }
   })
 
-  it('repeats the pre-commit whitespace check in CI over the pull request range, with the history that range needs', () => {
+  it('repeats the pre-commit whitespace check in CI over the pull request or main-push range, with the history that range needs', () => {
     const preCommit = loadWorkflow('lefthook.yml')['pre-commit']
     if (!isRecord(preCommit) || !Array.isArray(preCommit.jobs)) throw new TypeError('lefthook must define pre-commit jobs')
     expect(preCommit.jobs).toContainEqual({ name: 'whitespace (staged)', run: 'git diff --cached --check' })
@@ -1677,19 +1638,145 @@ describe('Git hooks', () => {
     const { steps } = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24')
     if (!Array.isArray(steps)) throw new TypeError('node-24 must define steps')
     const names = steps.map((step: unknown) => isRecord(step) ? step.name ?? step.uses : undefined)
-    const whitespace = names.indexOf('Check whitespace in the pull request\'s changes')
+    const whitespace = names.indexOf('Check whitespace in the change')
     expect(steps[whitespace]).toEqual({
-      name: 'Check whitespace in the pull request\'s changes',
+      name: 'Check whitespace in the change',
+      if: "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')",
       env: {
-        BASE_SHA: '${{ github.event.pull_request.base.sha }}',
-        HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+        BASE_SHA: '${{ github.event.pull_request.base.sha || github.event.before }}',
+        HEAD_SHA: '${{ github.event.pull_request.head.sha || github.sha }}',
       },
       run: 'git diff --check "$BASE_SHA...$HEAD_SHA"',
+    })
+    expect(steps[names.indexOf('Run static gates')]).toMatchObject({
+      env: { DSH_ARCHIVE_BASE_REF: '${{ github.event.pull_request.base.sha || github.event.before }}' },
     })
     // The merge base can be any number of commits behind either tip, and the check needs no installed dependency.
     expect(names[whitespace - 1]).toMatch(/^actions\/checkout@/)
     expect(steps[whitespace - 1]).toMatchObject({ with: { 'fetch-depth': 0 } })
     expect(whitespace).toBeLessThan(names.indexOf('Install (immutable)'))
+  })
+})
+
+describe('CI master retry workflow', () => {
+  const workflow = loadWorkflow('.github/workflows/ci-master-retry.yml')
+  const job = workflowJob(workflow, 'retry-failed-jobs')
+  const steps = workflowStepsForTest(workflow, 'retry-failed-jobs')
+  const run = { owner: 'example', repo: 'project', run_id: 1234 }
+  const failure = { run_attempt: 1, status: 'completed', conclusion: 'failure' }
+
+  it('isolates each completed main run and needs only the Actions permission', () => {
+    expect(workflow.on).toEqual({
+      workflow_run: {
+        workflows: [loadWorkflow('.github/workflows/ci-master.yml').name],
+        branches: ['main'],
+        types: ['completed'],
+      },
+    })
+    expect(workflow.permissions).toEqual({ actions: 'write' })
+    expect(workflow.concurrency).toEqual({
+      group: 'ci-master-retry-${{ github.event.workflow_run.id }}',
+      'cancel-in-progress': false,
+    })
+    expect(job['timeout-minutes']).toBe(5)
+    expect(steps).toHaveLength(1)
+    expect(steps[0]?.uses).toMatch(/^actions\/github-script@[a-f0-9]{40}$/)
+  })
+
+  it.each([
+    ['push', 'failure', 1, true],
+    ['push', 'failure', 2, true],
+    ['push', 'failure', 3, false],
+    ['push', 'failure', 4, false],
+    ['push', 'timed_out', 1, true],
+    ['push', 'timed_out', 3, false],
+    ['workflow_dispatch', 'failure', 1, false],
+    ['pull_request', 'failure', 1, false],
+    ['push', 'success', 1, false],
+    ['push', 'cancelled', 1, false],
+  ] as const)('checks %s %s on attempt %i', (event, conclusion, attempt, eligible) => {
+    if (typeof job.if !== 'string') throw new TypeError('Missing retry condition')
+    const github = { event: { workflow_run: { event, conclusion, run_attempt: attempt } } }
+    expect(runInNewContext(job.if, { github }, { timeout: 1000 })).toBe(eligible)
+  })
+
+  function fixture(attempt = 1) {
+    const { owner, repo, run_id: id } = run
+    const context = { repo: { owner, repo }, payload: { workflow_run: { id, run_attempt: attempt } } }
+    const actions = {
+      listJobsForWorkflowRunAttempt: vi.fn(),
+      getWorkflowRun: vi.fn().mockResolvedValue({ data: { ...failure, run_attempt: attempt } }),
+      reRunWorkflowFailedJobs: vi.fn(),
+    }
+    const paginate = vi.fn().mockResolvedValue([
+      { name: 'coverage 1/2', conclusion: 'success' },
+      { name: 'coverage 2/2', conclusion: 'failure' },
+    ])
+    const info = vi.fn()
+    const addRaw = vi.fn().mockReturnValue({ write: vi.fn() })
+    const github = { rest: { actions }, paginate }
+    const core = { info, summary: { addRaw } }
+    const inputs = steps[0]?.with
+    if (!isRecord(inputs) || typeof inputs.script !== 'string') throw new TypeError('Missing retry script')
+    const execute = async () => {
+      await runInNewContext(`(async () => {\n${inputs.script}\n})()`, { context, github, core }, { timeout: 1000 })
+    }
+    return { execute, ...actions, paginate, info, addRaw }
+  }
+
+  it.each([1, 2])('retries only the failed jobs of the same run after attempt %i', async (attempt) => {
+    const api = fixture(attempt)
+    await api.execute()
+    expect(api.paginate).toHaveBeenCalledWith(api.listJobsForWorkflowRunAttempt, { ...run, attempt_number: attempt, per_page: 100 })
+    expect(api.info).toHaveBeenCalledWith('Failed jobs: ["coverage 2/2"]')
+    expect(api.getWorkflowRun).toHaveBeenCalledWith(run)
+    expect(api.paginate).toHaveBeenCalledBefore(api.getWorkflowRun)
+    expect(api.getWorkflowRun).toHaveBeenCalledBefore(api.reRunWorkflowFailedJobs)
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledExactlyOnceWith(run)
+    expect(api.addRaw).toHaveBeenCalledWith(expect.stringContaining(`Requested attempt ${attempt + 1}`))
+  })
+
+  it.each(['failure', 'timed_out'])('retries a timed-out job when the run reports %s', async (conclusion) => {
+    const api = fixture()
+    api.paginate.mockResolvedValue([{ name: 'wine', conclusion: 'timed_out' }])
+    api.getWorkflowRun.mockResolvedValue({ data: { ...failure, conclusion } })
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledExactlyOnceWith(run)
+    expect(api.info).toHaveBeenCalledWith('Failed jobs: ["wine"]')
+  })
+
+  it('skips runs with no failed jobs', async () => {
+    const api = fixture()
+    api.paginate.mockResolvedValue([{ name: 'coverage', conclusion: 'cancelled' }])
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).not.toHaveBeenCalled()
+  })
+
+  it.each([{ run_attempt: 2 }, { status: 'in_progress' }, { conclusion: 'success' }])('skips a changed run %o', async (change) => {
+    const api = fixture()
+    api.getWorkflowRun.mockResolvedValue({ data: { ...failure, ...change } })
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [409, { ...failure, run_attempt: 2 }],
+    [422, { run_attempt: 1, status: 'waiting', conclusion: null }],
+  ] as const)('recognizes HTTP %i when a concurrent rerun has started', async (status, current) => {
+    const api = fixture()
+    api.reRunWorkflowFailedJobs.mockRejectedValue({ status })
+    api.getWorkflowRun.mockResolvedValueOnce({ data: failure }).mockResolvedValueOnce({ data: current })
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledOnce()
+    expect(api.addRaw).toHaveBeenCalledWith(expect.stringContaining('Another rerun'))
+  })
+
+  it.each([403, 409, 422, 503])('surfaces HTTP %i when no other rerun has started', async (status) => {
+    const api = fixture()
+    const error = Object.assign(new Error('Rerun rejected'), { status })
+    api.reRunWorkflowFailedJobs.mockRejectedValue(error)
+    await expect(api.execute()).rejects.toBe(error)
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledOnce()
   })
 })
 
@@ -1720,6 +1807,13 @@ function workflowJob(workflow: Record<string, unknown>, job: string): Record<str
     throw new TypeError(`workflow must define the ${job} job`)
   }
   return workflow.jobs[job]
+}
+
+function workflowStepsForTest(workflow: Record<string, unknown>, jobName: string): Record<string, unknown>[] {
+  const job = workflowJob(workflow, jobName)
+  if (!Array.isArray(job.steps)) throw new TypeError(`${jobName} must define steps`)
+  if (!job.steps.every(isRecord)) throw new TypeError(`${jobName} steps must be records`)
+  return job.steps
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

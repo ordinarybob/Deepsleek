@@ -13,7 +13,7 @@ import {
   Button, Checkbox, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
   IconDownloadOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, StateDot, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { failedChange, installable, pendingUpdateBuilds, updateCandidate, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
+import { failedChange, installable, pendingUpdateBuilds, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
 import { managementText, registryText, restartText, type Translate } from './presentation.ts'
 import { BuildApproval } from './BuildApproval.tsx'
 import css from './PluginManagerPage.module.css'
@@ -235,8 +235,12 @@ function VersionList({ list, checkedAt, t, busy, onUpdate }: {
   )
 }
 
-/** The registry is queried only when the user requests a check or refreshes the plugin list. */
-export function VersionSection({ check, t, busy, onCheck, onUpdate }: {
+/**
+ * Version information heading and optional registry update panel. The registry is queried only when the user
+ * requests a check or refreshes the plugin list.
+ */
+export function VersionSection({ pkg, check, t, busy, onCheck, onUpdate }: {
+  readonly pkg: PackageView
   readonly check: VersionCheck | undefined
   readonly t: Translate
   readonly busy: boolean
@@ -244,68 +248,72 @@ export function VersionSection({ check, t, busy, onCheck, onUpdate }: {
   readonly onUpdate: (version: string) => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
+  const listsVersions = pkg.update === 'registry'
   const done = check?.phase === 'done' ? check : undefined
-  const heading = (
-    <div className={css.sectionHead}>
-      <h4 className={css.sectionTitle}>{t('versionsTitle')}</h4>
-      <span className={css.versionSpacer} />
-      {done?.list.status !== 'refused' && (
-        <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={13} />} disabled={busy || check?.phase === 'checking'} onClick={onCheck}>
-          {t(check === undefined ? 'versionsCheck' : 'versionsRecheck')}
-        </Button>
-      )}
-    </div>
-  )
-  if (check === undefined) return <section className={css.detailSection} data-plugin-versions>{heading}</section>
-  const summary = summaryOf(check, t)
+  const summary = check === undefined ? undefined : summaryOf(check, t)
   const refused = done?.list.status === 'refused' ? done.list : undefined
   const listed = done?.list.status === 'listed' ? done.list : undefined
-  const unfolds = summary.newer > 0 || (refused !== undefined && refused.attempts.length > 0)
+  const unfolds = summary !== undefined && (summary.newer > 0 || (refused !== undefined && refused.attempts.length > 0))
   const expanded = open && unfolds
-  const text = (
-    <span className={css.versionSummaryText}>
-      <span className={css.versionSummaryTitle}>{summary.title}</span>
-      {summary.sub === undefined ? null : <span className={css.versionSummarySub}>{summary.sub}</span>}
-    </span>
-  )
+  let text: ReactNode = null
+  if (summary !== undefined) {
+    text = (
+      <span className={css.versionSummaryText}>
+        <span className={css.versionSummaryTitle}>{summary.title}</span>
+        {summary.sub === undefined ? null : <span className={css.versionSummarySub}>{summary.sub}</span>}
+      </span>
+    )
+  }
+  const checkLabel = t(check === undefined ? 'versionsCheck' : 'versionsRecheck')
   return (
-    <section className={css.detailSection} data-plugin-versions>
-      {heading}
-      <div className={css.versionPanel}>
-        {listed !== undefined && summary.newer > 0 ? (
-          <button type="button" className={css.versionSummary} aria-expanded={expanded} onClick={() => { setOpen(!open) }}>
-            <Glyph tone={summary.tone}>{summary.glyph}</Glyph>
-            {text}
-            <span className={css.versionSummaryEnd}>
-              {expanded ? t('versionsCollapse') : t('versionsNewerCount', { count: String(summary.newer) })}
-              <IconChevronDownOutlineRegular className={css.detailsChevron} aria-hidden="true" />
-            </span>
-          </button>
-        ) : (
-          <div className={css.versionSummary} role="status">
-            <Glyph tone={summary.tone}>{summary.glyph}</Glyph>
-            {text}
-            {refused === undefined ? null : (
-              <span className={css.versionSummaryEnd}>
-                {unfolds ? (
-                  <button type="button" className={css.detailsToggle} aria-expanded={expanded} onClick={() => { setOpen(!open) }}>
-                    {t('versionsDetails')}
-                    <IconChevronDownOutlineRegular className={css.detailsChevron} aria-hidden="true" />
-                  </button>
-                ) : null}
-                <Button variant="outline" size="sm" onClick={onCheck}>{t('retry')}</Button>
-              </span>
-            )}
-          </div>
-        )}
-        {expanded && listed !== undefined && done !== undefined
-          ? <VersionList list={listed} checkedAt={done.checkedAt} t={t} busy={busy} onUpdate={onUpdate} />
-          : null}
-        {expanded && refused !== undefined
-          ? <div className={css.versionBody}><AttemptRows attempts={refused.attempts} t={t} /></div>
-          : null}
+    <div className={css.versionOverview}>
+      <div className={css.sectionHead}>
+        <h4 className={css.sectionTitle}>{t('versionsTitle')}</h4>
+        <span className={css.versionSpacer} />
+        {listsVersions && refused === undefined ? (
+          <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={13} />} disabled={busy || check?.phase === 'checking'} onClick={onCheck}>
+            {checkLabel}
+          </Button>
+        ) : null}
       </div>
-    </section>
+      {listsVersions && summary !== undefined && (
+        <div className={css.versionPanel}>
+          {listed !== undefined && summary.newer > 0 ? (
+            <button type="button" className={css.versionSummary} aria-expanded={expanded} onClick={() => { setOpen(!open) }}>
+              <Glyph tone={summary.tone}>{summary.glyph}</Glyph>
+              {text}
+              <span className={css.versionSummaryEnd}>
+                {expanded && t('versionsCollapse')}
+                {!expanded && t('versionsNewerCount', { count: String(summary.newer) })}
+                <IconChevronDownOutlineRegular className={css.detailsChevron} aria-hidden="true" />
+              </span>
+            </button>
+          ) : (
+            <div className={css.versionSummary} role="status">
+              <Glyph tone={summary.tone}>{summary.glyph}</Glyph>
+              {text}
+              {refused !== undefined && (
+                <span className={css.versionSummaryEnd}>
+                  {unfolds && (
+                    <button type="button" className={css.detailsToggle} aria-expanded={expanded} onClick={() => { setOpen(!open) }}>
+                      {t('versionsDetails')}
+                      <IconChevronDownOutlineRegular className={css.detailsChevron} aria-hidden="true" />
+                    </button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={onCheck}>{t('retry')}</Button>
+                </span>
+              )}
+            </div>
+          )}
+          {expanded && listed !== undefined && done !== undefined && (
+            <VersionList list={listed} checkedAt={done.checkedAt} t={t} busy={busy} onUpdate={onUpdate} />
+          )}
+          {expanded && refused !== undefined && (
+            <div className={css.versionBody}><AttemptRows attempts={refused.attempts} t={t} /></div>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

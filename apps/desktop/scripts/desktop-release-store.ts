@@ -8,7 +8,7 @@ import { z } from 'zod'
 const positiveId = z.string().regex(/^[1-9]\d*$/u)
 const filename = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u)
 /** Build targets accepted by retained manifests. */
-const desktopRetentionTarget = z.enum(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'])
+const desktopRetentionTarget = z.enum(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'])
 const sourceSchema = z.strictObject({
   repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/u),
   runId: positiveId,

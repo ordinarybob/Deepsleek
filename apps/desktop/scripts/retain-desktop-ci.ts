@@ -33,7 +33,7 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
  */
 export async function retainDesktopCi(env: NodeJS.ProcessEnv, appRoot = resolve(import.meta.dirname, '..')): Promise<string> {
   const target = resolveDesktopBuildTarget(env)
-  const windows = target === 'win-x64'
+  const windows = target.startsWith('win-')
   const linux = target === 'linux-x64'
   const { platform } = desktopTargetPlatform(target)
   const settings = loadDesktopPackageEnvironment(platform, env, appRoot, { unsigned: true })

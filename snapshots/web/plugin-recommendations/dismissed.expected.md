@@ -1,6 +1,4 @@
 - region "Voice input":
-  - text: Recommended plugin Official
   - 'button "View details: Voice input"':
     - strong: Voice input
-    - text: Dictate with local SenseVoice recognition or configure another speech provider.
-  - status: Dismissed
+    - text: Official plugin Dictate with local SenseVoice recognition or configure another speech provider.

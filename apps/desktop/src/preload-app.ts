@@ -6,7 +6,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi } from './ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
-import { syncWindowsAppearance } from './preload-windows.ts'
+import { installWorkspaceCaption } from './preload-caption.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
@@ -71,7 +71,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   navigation.addEventListener('navigate', (event) => {
     if (new URL(event.destination.url).protocol === 'about:') event.preventDefault()
   })
-  syncWindowsAppearance()
+  installWorkspaceCaption()
   contextBridge.exposeInMainWorld('__DSH_DIRECTORY_PICKER__', {
     pick: () => ipcRenderer.invoke(DESKTOP_IPC.directoryPick) as Promise<string | null>,
   })

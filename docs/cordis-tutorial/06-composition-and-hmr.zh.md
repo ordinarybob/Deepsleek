@@ -39,7 +39,7 @@ Cordis 配置项除了 `name` 和 `config`，还接受其他元数据：
   name: './hello.ts'
 ```
 
-该组合包含两个辅助插件：`@deepseek-ai/cordis-plugin-logger-console` 将 Cordis logger 消息输出到控制台，`@deepseek-ai/cordis-plugin-timer` 提供 HMR 用于去抖的 `timer` 服务。若缺少 `@deepseek-ai/cordis-plugin-timer`，HMR 插件会停留在 `PENDING` 且无任何输出。
+该组合包含两个辅助插件：`@deepseek-ai/cordis-plugin-logger-console` 将 Cordis logger 消息输出到控制台，`@deepseek-ai/cordis-plugin-timer` 提供 HMR 用于去抖的 `std:timer` 服务。若缺少 `@deepseek-ai/cordis-plugin-timer`，HMR 插件会停留在 `PENDING` 且无任何输出。
 
 HMR 通过 Loader 的原生辅助工具读取 Node 的 loader 内部结构。请在 tsx 下运行 Cordis：
 

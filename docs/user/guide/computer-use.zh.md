@@ -25,7 +25,7 @@
 在 **macOS** 上，打开**自动电脑操作**插件详情页，在**系统权限**下依次授予两项权限：
 
 1. 点击**辅助功能**旁的**申请权限**。
-2. 在系统设置中，找到提示中显示的辅助程序（发行版为 `DSH Computer Use.app`，源码构建为 `DSH Computer Use Dev.app`），打开对应的开关。如果列表中没有该程序，请先将它拖入列表。
+2. 在系统设置中，找到提示中显示的辅助程序（正式构建为 `DSH Computer Use.app`，开发构建为 `DSH Computer Use Dev.app`），打开对应的开关。如果列表中没有该程序，请先将它拖入列表。
 3. 重复以上步骤，授予**屏幕录制**权限。返回插件详情页，确认两项权限均显示**已允许**。
 
 ![申请两项权限，在系统设置中允许 DSH Computer Use 访问，然后返回插件详情页确认授权状态](computer-use-mac-permissions.zh.png)
@@ -52,22 +52,22 @@
 
 - **显示实时预览**（桌面端默认开启）：在 DSH 中实时预览正在被操作的应用窗口。
 - **显示操作动画**（默认开启）：在被操作的窗口上显示边框和虚拟指针。如果任务对时机要求精确、需要快速连续输入，或想减少性能开销，可以关闭此项。
-- **允许请求使用系统鼠标和键盘**（默认关闭）：智能体会尽量在后台模拟按键和鼠标点击，减少对你的干扰。部分应用需要切换到前台，少数应用甚至需要直接控制鼠标和键盘。如果所需应用确实要求这项权限，可以开启此开关，之后智能体会在需要时向你申请当次会话的授权。
+- **允许请求使用系统鼠标和键盘**（默认开启）。智能体会尽量在后台点击和输入。如果应用需要直接控制鼠标或键盘，智能体会向你申请本次会话的授权。关闭此项即可禁止这类请求。
 
 <a id="building-from-source-permissions-and-security"></a>
 ## 从源码构建：权限与安全设置
 
-如果你从源码构建并运行 DSH，请阅读本节，以避免 macOS 系统权限失效或 Windows 智能应用控制拦截辅助程序。本地构建的桌面端也可能未签名，请检查所用的[打包模式](../../../apps/desktop/packaging/README.zh.md)。
+从源码运行 DSH 时，请先构建辅助程序再启动。在 macOS 和 Windows 上，`pnpm run build` 包含这一步。只需重建辅助程序时，在仓库根目录运行 `pnpm run build:native-cua`，然后重启 DSH。本地构建的桌面端也可能未签名，请检查所用的[打包模式](../../../apps/desktop/packaging/README.zh.md)。
 
 ### macOS
 
-从源码构建时，DSH 默认为 `DSH Computer Use Dev.app` 添加临时签名（ad hoc），无需开发者证书即可使用。请按[上文的步骤](#enable-computer-use)为 **DSH Computer Use Dev** 授权。
+开发构建默认给 `DSH Computer Use Dev.app` 添加临时签名（ad hoc），无需开发者证书即可使用。请按[上文的步骤](#enable-computer-use)为 **DSH Computer Use Dev** 授权。
 
 如果重新编译后辅助程序的代码哈希发生变化，macOS 可能会要求重新授权。若权限开关已打开但仍无法访问，请从相应的权限列表中移除 `DSH Computer Use Dev.app`，再回到插件详情页，按提示添加重新编译的辅助程序并开启权限。
 
 如果经常切换 Git 分支或重新编译，可以复用同一个签名身份，减少重复授权。在编程助手中打开 DSH 源码仓库，输入以下提示词：
 
-> 请使用 `dsh-cua-macos-signing` 技能，为自动电脑操作辅助程序创建或复用本地签名身份。请在当前 DSH 主目录中配置后续源码构建使用该身份，并保留已有设置。
+> 请使用 `dsh-cua-macos-signing` 技能，为自动电脑操作辅助程序创建或复用本地签名身份。请用它重新构建开发版辅助程序，并告诉我今后构建时如何复用这个身份。
 
 首次使用仍需手动授予两项权限。该技能会将钥匙串及其密码保存在 `~/.cua-macos-keys/` 下，以当前用户身份运行的其他进程也能使用该签名身份。如果重启后钥匙串被锁定，请让编程助手使用同一技能将其解锁。
 
@@ -91,7 +91,7 @@
        helperPath: 'C:\DSH\resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-cua-windows\native\bin\win-x64\dsh-cua-windows.exe'
    ```
 
-4. 重启 DSH。此时会直接使用 `helperPath` 指定的辅助程序，跳过本地编译。
+4. 重启 DSH。此时会使用 `helperPath` 指定的辅助程序，而非本地构建的版本。
 
 <a id="limitations"></a>
 ## 使用限制

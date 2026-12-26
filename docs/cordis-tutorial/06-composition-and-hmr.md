@@ -39,7 +39,7 @@ In `tmp/cordis-tutorial`, write `cordis.yml`:
   name: './hello.ts'
 ```
 
-This composition includes two support plugins: `@deepseek-ai/cordis-plugin-logger-console` exports Cordis logger messages to the console, and `@deepseek-ai/cordis-plugin-timer` provides the `timer` service that HMR injects for debouncing. Without `@deepseek-ai/cordis-plugin-timer`, the HMR plugin remains in `PENDING` with no output.
+This composition includes two support plugins: `@deepseek-ai/cordis-plugin-logger-console` exports Cordis logger messages to the console, and `@deepseek-ai/cordis-plugin-timer` provides the `std:timer` service that HMR injects for debouncing. Without `@deepseek-ai/cordis-plugin-timer`, the HMR plugin remains in `PENDING` with no output.
 
 HMR reads Node's loader internals through the Loader's native helper. Run Cordis under tsx:
 

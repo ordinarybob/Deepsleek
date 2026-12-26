@@ -47,8 +47,8 @@ permissions:
   contents: read
 
 env:
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   package:
@@ -61,6 +61,7 @@ jobs:
       run:
         shell: pwsh
     env:
+      DSH_DESKTOP_TARGET_ARCH: x64
       PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
       PACKAGE_VERSION_MODE: ${{ inputs.version_mode }}
       DSH_PACKAGING_PRESET: ${{ inputs.preset }}
@@ -199,7 +200,7 @@ jobs:
         if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: windows-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: windows-x64-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
           path: ${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/
           if-no-files-found: warn

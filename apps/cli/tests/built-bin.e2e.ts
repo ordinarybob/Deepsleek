@@ -629,7 +629,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       for (const request of server.requests) {
         expect(request.headers['x-api-key']).toBe(apiKey)
         expect(request.headers['user-agent']).not.toContain('dsh-profile/')
-        expect(request.headers['x-deepseek-harness-session-id']).toEqual(expect.any(String))
+        expect(request.headers).not.toHaveProperty('x-deepseek-harness-session-id')
         expect(request.headers).not.toHaveProperty('x-deepseek-harness-user-id')
         expect(request.headers).not.toHaveProperty('x-deepseek-harness-session-type')
         expect(request.headers).not.toHaveProperty('x-deepseek-harness-subagent-parent-session-id')

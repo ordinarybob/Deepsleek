@@ -1,11 +1,15 @@
-/** Shared provider display order for the composer and command model pickers. */
+/** Display names and selectable model metadata shared by chat and settings. */
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+
+function priority(id: string): number {
+  return id === 'deepseek-official' ? 0 : 1
+}
 
 /**
- * Put the official provider first, preserving every other relative order.
- * @param groups - Provider groups in catalog order.
- * @returns a sorted copy; model order within each group is unchanged.
+ * Group models for a picker without dropping provider-advertised effort choices.
+ * @param groups - Host catalog with each model's advertised reasoning levels.
+ * @returns Official API-key models first, retaining other providers' order and each model's effort order.
  */
-export function orderModelProviders<T extends { readonly id: string }>(groups: readonly T[]): T[] {
-  return groups.toSorted((left, right) =>
-    (left.id === 'deepseek-official' ? 0 : 1) - (right.id === 'deepseek-official' ? 0 : 1))
+export function pickerGroups(groups: readonly ModelProviderGroup[]): ModelProviderGroup[] {
+  return groups.toSorted((a, b) => priority(a.id) - priority(b.id))
 }

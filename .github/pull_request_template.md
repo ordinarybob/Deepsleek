@@ -22,6 +22,8 @@
   <details>
   <summary>Proof</summary>
 
+  <!-- Proof -->
+
   </details>
 
 </details>

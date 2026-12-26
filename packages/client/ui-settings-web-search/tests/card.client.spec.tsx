@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The web search and fetch page as the Plugins page renders it: two provider menus and their registration details. */
+/** The web search and fetch page as the Plugins page renders it: two independent provider menus. */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -34,6 +34,7 @@ function served(): WebSearchCardState {
   return {
     ...settled,
     providersFailed: false,
+    providersRetrying: false,
     search: { selected: 'index', options: SEARCH_OPTIONS, auto: false, empty: false },
     fetch: { selected: 'http', options: FETCH_OPTIONS, auto: false, empty: false },
   }
@@ -56,7 +57,6 @@ function renderPage(state: WebSearchCardState = served(), view: 'page' | 'summar
 /** The provider menus, named by their section title followed by the selected provider. */
 const searchMenu = () => screen.getByRole('button', { name: new RegExp(`^${en.searchSection} `) })
 const fetchMenu = () => screen.getByRole('button', { name: new RegExp(`^${en.fetchSection} `) })
-const region = (name: string) => within(screen.getByRole('region', { name }))
 /** The text of every paragraph in a section, in order. */
 const paragraphs = (name: string) => [...screen.getByRole('region', { name }).querySelectorAll('p')].map(node => node.textContent)
 
@@ -170,15 +170,46 @@ describe('WebSearchCard', () => {
     expect(paragraphs(en.fetchSection)).toEqual([en.autoHint])
   })
 
-  it('reports a failed provider list read in each section and retries it', () => {
-    const { actions } = renderPage({ ...served(), providersFailed: true })
-    for (const name of [en.searchSection, en.fetchSection]) {
-      expect(region(name).getByRole('status').textContent).toBe(`${en.providersFailed}${en.retry}`)
-      fireEvent.click(region(name).getByRole('button', { name: en.retry }))
+  it.each([searchMenu, fetchMenu])('keeps the provider menu open through a failed retry and recovery', (trigger) => {
+    vi.useFakeTimers()
+    try {
+      const failed = { ...served(), providersFailed: true }
+      const { actions, store } = renderPage(failed)
+      expect(screen.queryByText(en.providersFailed)).toBeNull()
+      fireEvent.click(trigger())
+      const retry = () => screen.getByRole('menuitem', { name: /Retry/ })
+      expect(retry().textContent).toContain(en.providersFailed)
+      fireEvent.click(retry())
+      const progress = () => screen.getByRole('status', { name: en.providersLoading })
+      act(() => { vi.advanceTimersByTime(799) })
+      expect(progress().closest('button')?.disabled).toBe(true)
+      expect(within(progress()).getByText(en.providersFailed)).toBeTruthy()
+      expect(progress().querySelector('[data-state="ongoing"]')).not.toBeNull()
+      act(() => { vi.advanceTimersByTime(1) })
+      fireEvent.click(retry())
+      act(() => { store.set({ ...failed, providersRetrying: true }) })
+      act(() => { vi.advanceTimersByTime(1200) })
+      expect(progress()).toBeTruthy()
+      act(() => { store.set(served()) })
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(trigger().getAttribute('aria-expanded')).toBe('true')
+      expect(actions.retryProviders).toHaveBeenCalledTimes(2)
+      expect(actions.selectProvider).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
     }
-    expect(zh.providersFailed).toBe('无法读取提供方列表，此菜单可能不完整')
-    expect(actions.retryProviders).toHaveBeenCalledTimes(2)
-    expect(searchMenu().textContent).toBe('Index')
+  })
+
+  it('keeps a single-item menu openable to retry when the provider list read failed', () => {
+    const { actions } = renderPage({
+      ...served(),
+      providersFailed: true,
+      search: { selected: 'exa', options: [{ id: 'exa', missing: false }], auto: false, empty: false },
+    })
+    expect(searchMenu()).toHaveProperty('disabled', false)
+    fireEvent.click(searchMenu())
+    fireEvent.click(screen.getByRole('menuitem', { name: /Retry/ }))
+    expect(actions.retryProviders).toHaveBeenCalledTimes(1)
   })
 
   it('shows no provider list notice while the list read succeeds', () => {

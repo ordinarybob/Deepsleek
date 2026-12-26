@@ -4,12 +4,22 @@ import { resolve } from 'node:path'
 import yaml from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 
+it.each(['macos-package.yml', 'macos-intel-package.yml', 'cua-helper-package-macos.yml'])(
+  'queues %s without replacing pending Mac builds',
+  (filename) => {
+    const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, `../.github/workflows/${filename}`), 'utf8'))
+    expect(workflow).toMatchObject({
+      concurrency: { group: 'macos-desktop-package', queue: 'max', 'cancel-in-progress': false },
+    })
+  },
+)
+
 describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
   const filename = arch === 'arm64' ? 'macos-package.yml' : 'macos-intel-package.yml'
   const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, `../.github/workflows/${filename}`), 'utf8')) as {
     on: Record<string, unknown>
     permissions: Record<string, string>
-    concurrency: { group: string; 'cancel-in-progress': boolean }
+    concurrency: { group: string; queue?: string; 'cancel-in-progress': boolean }
     jobs: Record<string, {
       'runs-on': string
       env: Record<string, string>
@@ -33,7 +43,7 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
       version_mode: { default: 'default', options: ['default', 'follow-dsh', 'build-number', 'manual'] },
     } })
     expect(workflow.permissions).toEqual({ contents: 'read' })
-    expect(workflow.concurrency).toEqual({ group: 'macos-desktop-package', 'cancel-in-progress': false })
+    expect(workflow.concurrency).toEqual({ group: 'macos-desktop-package', queue: 'max', 'cancel-in-progress': false })
     expect(workflow.jobs.package!['runs-on']).toContain('DESKTOP_MACOS_' + arch.toUpperCase() + '_SIGNING_RUNNER')
     expect(workflow.jobs.package!['runs-on']).toContain(arch === 'arm64' ? 'macos-latest' : 'macos-15-intel')
     const steps = workflow.jobs.package!.steps
@@ -69,9 +79,10 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
     expect(workflow.jobs.package!.env.PACKAGE_MACOS_ZIP_COMPRESSION_LEVEL).toBe('${{ inputs.compression_level }}')
   })
 
-  it('stages the notarized Computer Use helpers after the configuration check and before packing the runtime', () => {
+  it('stages the target Computer Use helper after the configuration check and before packing the runtime', () => {
     const steps = workflow.jobs.package!.steps
-    const staging = steps.findIndex(step => step.name === 'Build and stage notarized Computer Use helpers')
+    const staging = steps.findIndex(step => step.name === 'Build and stage the notarized Computer Use helper')
+    expect(steps[staging]?.env?.CUA_DESKTOP_ARCH).toBe('${{ env.DSH_DESKTOP_TARGET_ARCH }}')
     expect(staging).toBeGreaterThan(steps.findIndex(step => step.name === 'Check packaging configuration and toolchain'))
     expect(staging).toBeLessThan(steps.findIndex(step => step.name === 'Build installers'))
     expect(steps[staging]?.if).toBe("inputs.signing == 'signed'")

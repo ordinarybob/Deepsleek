@@ -15,17 +15,20 @@
   en: dddb83cf7fdb1a58
   zh: 12866074df51fcb5
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package:
-  en: 21e3dbd9e4bdcf52
-  zh: 2c2a740048067e2c
+  en: 6e49cb36bb4571e2
+  zh: 443024ee6511f7c0
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/the-general-section:
-  en: afe28ea611709725
-  zh: 105cc1592e3b7b72
+  en: 389079e44b2a2d11
+  zh: e573ba2cfc8decd1
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/opening-the-configuration-file:
   en: 597df68b5913e8d7
   zh: bc9114f3e877679a
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/onboarding-steps:
-  en: ba55fe92bf49dc5a
-  zh: 9a0e1345496a0ae6
+  en: c08b03761a532562
+  zh: b8a0a5574bb86786
+/deepseek-ai-dsh-client-ui-settings-general/use-this-package/opening-settings-from-another-plugin:
+  en: f0cd5ce25f654c0b
+  zh: 9318ea26561ebd58
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation:
   en: dc325142846331e1
   zh: b0ba4ffecefdb02f

@@ -25,8 +25,4 @@ describe('WebSearchCard stylesheet', () => {
     expect(field).not.toContain('border')
     expect(page).not.toMatch(/\.field\s*\+/)
   })
-
-  it('colors the provider list notice with the error state token', () => {
-    expect(page).toMatch(/\.notice \{[^}]*color: var\(--dsw-alias-state-error-primary\);/)
-  })
 })

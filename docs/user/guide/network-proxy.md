@@ -74,7 +74,7 @@ Node reads `NODE_EXTRA_CA_CERTS` only at process startup, so export it before ru
 Not every request goes through the proxy:
 
 - **Loopback addresses.** Traffic to `localhost`, the whole `127.0.0.0/8` range, `::1`, and `0.0.0.0` always connects directly. A proxy cannot usefully reach a service that listens only on this machine.
-- **Code the model writes.** Workflow workers and Node ptc-runtime processes receive no proxy variables, so scripts that the model writes cannot read a proxy URL that may carry a password. A script that needs a proxy must set it up itself. Its direct requests stay subject to the execution sandbox.
+- **Code the model writes.** Node PTC runtime processes receive no proxy variables, so scripts that the model writes cannot read a proxy URL that may carry a password. A script that needs a proxy must set it up itself. Its direct requests stay subject to the execution sandbox.
 
 <a id="check-that-it-worked"></a>
 

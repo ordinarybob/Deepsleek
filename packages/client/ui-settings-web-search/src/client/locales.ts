@@ -6,7 +6,7 @@ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives/c
 export type WebSearchSettingsLocaleKey =
   | 'title' | 'description' | 'searchSection' | 'fetchSection'
   | 'providerLocal' | 'providerMissing' | 'providerAuto' | 'autoHint' | 'noProviders'
-  | 'providersFailed' | 'retry' | 'readOnly' | 'unavailable'
+  | 'providersFailed' | 'providersLoading' | 'retry' | 'readOnly' | 'unavailable'
   | 'save' | 'saving' | 'saveFailed'
 
 /** English copy. */
@@ -20,7 +20,8 @@ export const en: Record<WebSearchSettingsLocaleKey, string> = {
   providerAuto: 'Automatic',
   autoHint: 'Automatic uses the only available provider. If several are available, choose one here.',
   noProviders: 'No provider is registered for this feature.',
-  providersFailed: "Couldn't load the provider list, so this menu may be incomplete.",
+  providersFailed: 'Could not load all options',
+  providersLoading: 'Loading options…',
   retry: 'Retry',
   readOnly: 'This deployment stores settings read-only.',
   unavailable: 'This plugin is not loaded, so it cannot be configured right now.',
@@ -40,7 +41,8 @@ export const zh: Record<WebSearchSettingsLocaleKey, string> = {
   providerAuto: '自动选择',
   autoHint: '自动模式使用唯一可用的提供方。如有多个可用提供方，请在此选择。',
   noProviders: '没有为此功能注册提供方。',
-  providersFailed: '无法读取提供方列表，此菜单可能不完整',
+  providersFailed: '未能加载全部选项',
+  providersLoading: '正在加载选项…',
   retry: '重试',
   readOnly: '本部署的设置为只读。',
   unavailable: '该插件当前未加载，暂时无法配置。',
@@ -69,7 +71,8 @@ export const ja = {
   'providerAuto': '自動',
   autoHint: '利用可能なプロバイダーが 1 つだけなら自動的に使用します。複数ある場合はここで選択してください。',
   noProviders: 'この機能のプロバイダーは登録されていません。',
-  'providersFailed': 'プロバイダー一覧を読み込めなかったため、このメニューは不完全な可能性があります。',
+  providersFailed: '一部の選択肢を読み込めません',
+  providersLoading: '選択肢を読み込み中…',
   'retry': '再試行',
   'readOnly': 'このデプロイでは設定は読み取り専用で保存されます。',
   'unavailable': 'このプラグインは読み込まれていないため、現在設定できません。',
@@ -89,7 +92,8 @@ export const es = {
   providerAuto: 'Automático',
   autoHint: 'La selección automática usa el único proveedor disponible. Si hay varios, elige uno aquí.',
   noProviders: 'No hay proveedores registrados para esta función.',
-  providersFailed: 'No se pudo cargar la lista de proveedores, por lo que este menú puede estar incompleto.',
+  providersFailed: 'Faltan opciones',
+  providersLoading: 'Cargando opciones…',
   retry: 'Reintentar',
   readOnly: 'Esta implementación almacena configuraciones de solo lectura.',
   unavailable: 'Este complemento no está cargado, por lo que no se puede configurar en este momento.',
@@ -109,7 +113,8 @@ export const fr = {
   providerAuto: 'Automatique',
   autoHint: 'La sélection automatique utilise le seul fournisseur disponible. Si plusieurs sont disponibles, choisissez-en un ici.',
   noProviders: 'Aucun fournisseur n’est enregistré pour cette fonction.',
-  providersFailed: 'Impossible de charger la liste des fournisseurs ; ce menu peut être incomplet.',
+  providersFailed: 'Options incomplètes',
+  providersLoading: 'Chargement des options…',
   retry: 'Réessayer',
   readOnly: 'Ce déploiement stocke les paramètres en lecture seule.',
   unavailable: "Ce plugin n'est pas chargé, il ne peut donc pas être configuré pour le moment.",
@@ -129,7 +134,8 @@ export const de = {
   providerAuto: 'Automatisch',
   autoHint: 'Ist nur ein Anbieter verfügbar, wird er automatisch verwendet. Wählen Sie bei mehreren Anbietern hier einen aus.',
   noProviders: 'Für diese Funktion ist kein Anbieter registriert.',
-  providersFailed: 'Die Anbieterliste konnte nicht geladen werden, daher ist dieses Menü möglicherweise unvollständig.',
+  providersFailed: 'Optionen unvollständig',
+  providersLoading: 'Optionen werden geladen…',
   retry: 'Erneut versuchen',
   readOnly: 'Diese Bereitstellung speichert Einstellungen schreibgeschützt.',
   unavailable: 'Dieses Plugin ist nicht geladen und kann daher derzeit nicht konfiguriert werden.',
@@ -140,22 +146,23 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  title: 'Веб-поиск и загрузка',
-  description: 'Выберите поставщиков для веб-поиска и загрузки веб-страниц.',
-  searchSection: 'Поставщик веб-поиска',
-  fetchSection: 'Поставщик загрузки веб-страниц',
+  title: 'Веб-поиск и загрузка страниц',
+  description: 'Выберите провайдеров для веб-поиска и загрузки веб-страниц.',
+  searchSection: 'Провайдер веб-поиска',
+  fetchSection: 'Провайдер загрузки веб-страниц',
   providerLocal: 'Прямая загрузка',
-  providerMissing: '{id} (не загружен)',
+  providerMissing: '{id} (провайдер не загружен)',
   providerAuto: 'Автоматически',
-  autoHint: 'Если доступен только один поставщик, он выбирается автоматически. Если их несколько, выберите одного здесь.',
-  noProviders: 'Для этой функции не зарегистрировано ни одного поставщика.',
-  providersFailed: 'Не удалось загрузить список поставщиков, поэтому это меню может быть неполным.',
+  autoHint: 'Если доступен только один провайдер, он выбирается автоматически. Если их несколько, выберите одного здесь.',
+  noProviders: 'Для этой функции не зарегистрировано ни одного провайдера.',
+  providersFailed: 'Загружены не все варианты',
+  providersLoading: 'Загрузка вариантов…',
   retry: 'Повторить',
-  readOnly: 'В этом развертывании параметры сохраняются только для чтения.',
+  readOnly: 'В этом развертывании настройки доступны только для чтения.',
   unavailable: 'Этот плагин не загружен, поэтому его невозможно настроить прямо сейчас.',
   save: 'Сохранить',
   saving: 'Сохранение…',
-  saveFailed: 'Развертывание не приняло эти значения; их оставили вам на исправление.',
+  saveFailed: 'Развертывание не приняло эти значения; они оставлены для исправления.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -169,7 +176,8 @@ export const pt = {
   providerAuto: 'Automático',
   autoHint: 'A seleção automática usa o único provedor disponível. Se houver mais de um, escolha um aqui.',
   noProviders: 'Não há provedores registrados para este recurso.',
-  providersFailed: 'Não foi possível carregar a lista de provedores, por isso este menu pode estar incompleto.',
+  providersFailed: 'Opções incompletas',
+  providersLoading: 'Carregando opções…',
   retry: 'Tentar novamente',
   readOnly: 'Esta implantação armazena configurações somente leitura.',
   unavailable: 'Este plugin não está carregado, portanto não pode ser configurado agora.',

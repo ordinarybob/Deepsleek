@@ -7,7 +7,7 @@ import { isEntry, capture } from '../release/process.ts'
 import { packedIdentity, readPublishOrder } from '../release/tarball.ts'
 import { cuaHelperSourceDigest } from './build-inputs.ts'
 import { verifyWindowsHelperTarball } from './verify-windows.ts'
-import { verifyCuaHelperPayload } from './payload.ts'
+import { CUA_ARCHITECTURES, verifyCuaHelperPayload } from './payload.ts'
 
 /**
  * Verify both helper applications in the packed provider tarball.
@@ -23,7 +23,7 @@ export async function verifyCuaHelperTarball(tarball: string, expected: { source
         || !('type' in entry) || !['File', 'Directory'].includes(entry.type)) throw new Error(`Invalid CUA package entry: ${path}`)
       return true
     } })
-    verifyCuaHelperPayload(join(root, 'package'), expected)
+    verifyCuaHelperPayload(join(root, 'package'), { ...expected, architectures: CUA_ARCHITECTURES })
   } finally { rmSync(root, { recursive: true, force: true }) }
 }
 

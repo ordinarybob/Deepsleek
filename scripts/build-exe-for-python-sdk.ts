@@ -63,6 +63,7 @@ const ASSET_GLOBS = [
   'node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/**/*',
   // SQLite loads its statements by name when the selected store opens.
   'node_modules/@deepseek-ai/dsh-session-persistence-sqlite/resources/sql/**/*.sql',
+  'node_modules/@deepseek-ai/dsh-session-search-sqlite/resources/sql/**/*.sql',
   // Package-owned Markdown includes runtime skill instructions.
   'node_modules/**/*.md',
   'node_modules/**/*.dylib',
@@ -337,7 +338,8 @@ class SingleExeBuild {
     }
     const args = this.cli.buildArtifacts ? ['run', 'build:artifacts'] : ['run', 'build']
     if (this.cli.serialBuild) args.push('--serial')
-    await this.runPnpm('build', args)
+    // The wheel deploys the SDK runtime, not the source checkout's Computer Use application.
+    await this.runPnpm('build', args, { DSH_SKIP_CUA_HELPER_BUILD: '1' })
   }
 
   /** Clear and deploy the runtime closure into the node carrier. */
@@ -627,8 +629,9 @@ class SingleExeBuild {
    * @param label - the step name used in logs and error messages.
    * @param command - the executable.
    * @param args - its arguments.
+   * @param overrides - environment values for this command only.
    */
-  private async run(label: string, command: string, args: string[]): Promise<void> {
+  private async run(label: string, command: string, args: string[], overrides?: NodeJS.ProcessEnv): Promise<void> {
     const printable = formatCommand(command, args)
     if (this.cli.dryRun) {
       console.log(`build-exe-for-python-sdk: [dry-run] ${printable}`)
@@ -640,7 +643,7 @@ class SingleExeBuild {
         cwd: root,
         stdio: 'inherit',
         // Artifact builds must not mutate or validate a developer's Git hooks.
-        env: { ...process.env, CI: 'true' },
+        env: { ...process.env, ...overrides, CI: 'true' },
       })
       child.once('error', (error) => {
         reject(new Error(`build-exe-for-python-sdk: ${label} failed to spawn: ${error.message} (${printable})`))
@@ -657,9 +660,9 @@ class SingleExeBuild {
   }
 
   /** Run pnpm through its JavaScript entrypoint when the caller supplies one. */
-  private async runPnpm(label: string, args: string[]): Promise<void> {
+  private async runPnpm(label: string, args: string[], overrides?: NodeJS.ProcessEnv): Promise<void> {
     const [command, invocationArgs] = pnpmInvocation(args)
-    await this.run(label, command, invocationArgs)
+    await this.run(label, command, invocationArgs, overrides)
   }
 }
 

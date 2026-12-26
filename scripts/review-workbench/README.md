@@ -1,0 +1,77 @@
+---
+description: "Review one PR or move through a stack using a self-contained HTML diff."
+---
+
+# Review workbench
+
+English | [中文](README.zh.md)
+
+## Summary
+
+Open one PR at a time, filter its patches by file group or interface, and jump from a declaration to its source. The viewer uses a high-contrast light theme. The report uses Git objects and syntax analysis and sends no code to a model.
+
+## Generate a report
+
+Run `pnpm install` at the repository root and sign in with `gh auth login`. Replace the example number with a PR number. Open the resulting `review-123.html` locally.
+
+```sh
+pnpm review 123 --fetch
+pnpm review 123 --fetch --reviewers reviewers.json
+pnpm review 123 --with-stack --fetch -o review-123.html
+pnpm review --stack 456 --fetch
+pnpm review 123 --base origin/main --head HEAD
+```
+
+A PR number loads only that PR. The explicit `--single` flag has the same effect. Add `--with-stack` to analyze all layers and open the requested member. Use `--stack` with a stack number to start at the bottom. Stack discovery can scan many GitHub pages. Each layer uses its own merge base.
+
+Use `--repo PATH` for another clone or a bare repository, `--worktree PATH` for a linked checkout, and `--github OWNER/REPO` to specify the GitHub repository. Only `--fetch` downloads missing commits from a matching origin. Local edits and the index never enter the diff. With `--base` and `--head`, the PR number is a label. An offline comparison needs no remote. Set `--github` to include GitHub links.
+
+## Read the evidence
+
+For local filtering, download and extract the **workbench-reviewers** artifact from the matching Actions run. Pass its `reviewers.json` to `--reviewers`. The file contains pairs such as `[["src/a.ts", ["alice", "bob"]], ["docs/a.md", []]]`. Include every changed path in the selected PRs exactly once, including both sides of renames. Without this option the local viewer omits the reviewer filter.
+
+Choose a GitHub login under **Reviewer** to see that person's files. The file tree, file groups, search, and previous and next links follow the selection. Choose **Unassigned** for files with no listed reviewer, or **All files** to clear the filter. Switching PRs or opening a whole-PR analysis also clears it. In the script-free preview, choose a reviewer above the **Entire PR** tabs.
+
+One file can appear for several reviewers. A rename uses both paths. The report omits the PR author when known. The selection changes only which patches you see. The HTML still contains the full diff, and the viewer neither requests reviews nor affects approval or merge requirements.
+
+The sidebar hides empty file groups by default. Select **Show empty groups** to see them. **Public API** and **Test titles** show the declarations or titles for every matching file. The file tree follows your reading position. Select a file to jump to it, or use the up and down arrows to move between files in tree order.
+
+Within each file group and reviewer selection, the viewer shows one example of each repeated edit. Added and removed lines must match in order, including change boundaries. Surrounding context can differ. Select a path in the tree to reveal its patch, or use the duplicate checkbox to show all copies. Counts include collapsed files.
+
+A chain of folders with one visible subfolder per level shares a row such as `packages/client`. A file keeps its own row even when it is the only child. Use the folder controls to expand or collapse the tree without hiding changes in the reading pane.
+
+**Config & tooling** includes workspace manifests and build scripts. **Locale** includes language JSON files and TypeScript dictionary modules such as `locales.ts`. Their public exports still appear under **Public API**. **Media** groups images, audio, video and fonts. Test fixtures stay under **Tests**, including fixture manifests and media.
+
+The viewer renders SVG images from the Git revisions. Modified images show both sides. Expand **SVG source diff** to inspect the markup. The HTML embeds each distinct image once and loads no external image resources.
+
+**Tests** includes test drivers, replay setup and initial workspace files. **Expected output** includes recorded sessions, snapshot manifests and expected results. For example, a `*.expected.e2e.ts` test and its expected text appear in separate groups.
+
+File groups assign one role per path. Interface filters can overlap. **Public API** follows explicit TypeScript declarations, destructured bindings and local re-exports. Generated Typert exports link to the package entry point. In the interactive viewer, **View diff** opens the patch. In the static preview, **View context** expands a nearby excerpt. Check inferred types and runtime compatibility separately.
+
+**Tool schemas** compares the catalog, recorded tools, shared references and native operations. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.
+
+**Persistence** shows added and removed properties once per matching pair of named Session objects. A property marked **Unchanged** has the same definition on both sides and changes on another object. Expand an event to inspect each field path and the inventory diff. Other changes, including unmatched union variants, appear directly under the affected root. A recorded decision links to the acknowledgement that matches the root and resulting digest.
+
+An **Incomplete analysis** banner identifies affected sections. Inspect the full patch when a source cannot be mapped. A zero means no matches in the inputs examined. Binary files show metadata only.
+
+Git output over 256 MiB per command stops generation. A revision over 4,096 source files or 32 MiB of compiler inputs skips source analysis on both sides. Substitutions skip pairs over 4,096 characters or 256 token edits. The report flags these skips and non-UTF-8 input. For network calls from Node, `REVIEW_NETWORK_TIMEOUT_MS` defaults to 120000.
+
+## Publish from the CLI
+
+```sh
+pnpm review 123 --fetch --publish
+```
+
+With PR write access, `--publish` updates the authenticated account’s `review-workbench` artifact by name, including on a closed or merged PR. The CLI also saves the local file. It refuses inconsistent comparisons. After a successful upload with analysis notices it prints the URL and exits nonzero. Check the PR before retrying. Uploads from different accounts may appear separately. [GitHub artifact API](https://docs.github.com/en/rest/pulls/artifacts)
+
+Follow [GitHub’s instructions](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request) to enable **Feature preview → Pull Request Artifacts**. Reload the PR and open **Artifacts → review-workbench → Preview**. Only preview HTML you trust. The uploaded document contains an inline script for search and navigation, plus static markup for viewers that disable scripts.
+
+## Test the viewer
+
+```sh
+pnpm exec vitest run scripts/review-workbench
+pnpm --filter @deepseek-ai/dsh-review-workbench exec playwright install chromium
+pnpm --filter @deepseek-ai/dsh-review-workbench run test:browser
+```
+
+The tests use temporary repositories and synthetic GitHub responses. The HTML includes the license for its Lucide icons. This private workspace is repository tooling and has its own version outside the DSH release series.

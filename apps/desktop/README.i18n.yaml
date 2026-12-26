@@ -15,14 +15,14 @@
   en: 127ea90553cb6af7
   zh: 7b1c5aec8558c684
 /deepsleek-desktop/application-overview:
-  en: 08977fb28fd62b9e
-  zh: 46078d2652889541
+  en: b3fc3880e479c0a7
+  zh: 4805751467121abe
 /deepsleek-desktop/terminal-command:
-  en: 247d1bfcc6cdb4f5
-  zh: a98588d613233fd8
+  en: 601e41110beca24e
+  zh: 614eec8e3193f0d8
 /deepsleek-desktop/closing-the-window-and-quitting:
-  en: 23b2ebab6fe69fa6
-  zh: 5580634f62092ad4
+  en: f528fc14b5fe3ee6
+  zh: f382260904901925
 /deepsleek-desktop/key-technical-decisions:
   en: 1518179d655dcefa
   zh: cd32c6f89bfad418
@@ -33,11 +33,11 @@
   en: 372297005b57a08b
   zh: 074a635ac17e4362
 /deepsleek-desktop/installation-ownership:
-  en: 33f0d68b94055c23
-  zh: 52a41dafc4211c60
+  en: 7d7332b310ca6f60
+  zh: bad241c7943f1e36
 /deepsleek-desktop/installation-ownership/runtime-and-plugin-activation:
-  en: dbf798f33f42d263
-  zh: 97d728554b256f5c
+  en: 2ae11fbbe9c7eaf9
+  zh: 318764bd9a392dde
 /deepsleek-desktop/installation-ownership/host-environment:
   en: 98cf848762482d48
   zh: 74f9100a39ec8c2f
@@ -48,17 +48,17 @@
   en: f30887efb9d7b72b
   zh: 6ca742cb2cbb08c2
 /deepsleek-desktop/windows-installer-interface:
-  en: 88bc7d6ee341647f
-  zh: 692fbeac61845a82
+  en: 5d1a6309e0147d69
+  zh: 2b025b6964405e4b
 /deepsleek-desktop/updates:
   en: e51646d1cbe753cd
   zh: 53909201559328f6
 /deepsleek-desktop/low-level-development-overrides:
-  en: e025898e5b0cc479
-  zh: dabfa1a463f079c1
+  en: 0c3802e1ee29300f
+  zh: 466285568bba4838
 /deepsleek-desktop/known-limitations:
-  en: bae71b95ad403710
-  zh: b3dbc1598ffe994a
+  en: 099a2b02692dc0aa
+  zh: efb1ef8577631160
 /deepsleek-desktop/dev-note:
   en: 5f969b206fc8780d
   zh: ed515bde607d192c

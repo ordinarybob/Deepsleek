@@ -46,6 +46,8 @@ export interface WebSearchCardState extends SettingsFormShell {
    * incomplete.
    */
   providersFailed: boolean
+  /** Both menus share the same pending provider read. */
+  providersRetrying: boolean
   /** The Search section. */
   search: WebProviderSectionState
   /** The Fetch section. */
@@ -73,6 +75,7 @@ export class WebSearchCardController {
   private readonly unsubscribe: () => void
   private providers: ProviderList | undefined
   private providersFailed = false
+  private providersRetrying = false
   private providerReadSequence = 0
   private disposed = false
 
@@ -123,6 +126,7 @@ export class WebSearchCardController {
     return {
       ...this.selection.shell(),
       providersFailed: this.providersFailed,
+      providersRetrying: this.providersRetrying,
       search: this.section('search'),
       fetch: this.section('fetch'),
     }
@@ -140,10 +144,15 @@ export class WebSearchCardController {
   private async readProviders(): Promise<void> {
     if (this.disposed) return
     const sequence = ++this.providerReadSequence
+    if (this.providersFailed && !this.providersRetrying) {
+      this.providersRetrying = true
+      this.store.set(this.projection())
+    }
     const response = await this.ctx.remote.web.listProviders()
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- dispose() can run during the await.
     if (this.disposed || sequence !== this.providerReadSequence) return
     if (response.ok) this.providers = response.value
+    this.providersRetrying = false
     this.providersFailed = !response.ok
     this.store.set(this.projection())
   }

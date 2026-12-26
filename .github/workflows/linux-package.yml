@@ -30,8 +30,8 @@ permissions:
   contents: read
 
 env:
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   package:
@@ -97,6 +97,10 @@ jobs:
           const product = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8'))
           appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + desktopCiVersion(process.env, product.version) + '\n')
           JS
+      - name: Check packaging configuration and toolchain
+        env:
+          PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
+        run: pnpm run package:desktop:linux:x64 --check --build-version "$PACKAGE_VERSION"
       - name: Build AppImage and verify packaged runtime
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}

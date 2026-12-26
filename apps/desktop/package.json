@@ -1,12 +1,14 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
   "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
-  "version": "0.3.0-rc.3",
+  "version": "0.4.0-rc.1",
   "private": true,
   "license": "MIT",
   "type": "module",
+  "desktopName": "deepsleek.desktop",
   "main": "lib/main.js",
   "scripts": {
+    "test:packaged-chat": "node tests/packaged-chat/smoke.mjs",
     "test:installer": "node scripts/test-windows-installer.mjs",
     "build": "tsc-compat -b && pnpm run bundle",
     "bundle": "tsdown --config-loader native",
@@ -36,7 +38,10 @@
     "package:linux:x64": "tsx scripts/package-target.ts linux-x64",
     "package:win:x64": "tsx scripts/package-target.ts win-x64",
     "package:win:x64:unsigned": "tsx scripts/package-target.ts win-x64 --unsigned",
-    "package:win:x64:dir": "tsx scripts/package-target.ts win-x64 --dir"
+    "package:win:x64:dir": "tsx scripts/package-target.ts win-x64 --dir",
+    "package:win:arm64": "tsx scripts/package-target.ts win-arm64",
+    "package:win:arm64:unsigned": "tsx scripts/package-target.ts win-arm64 --unsigned",
+    "package:win:arm64:dir": "tsx scripts/package-target.ts win-arm64 --dir"
   },
   "dependencies": {
     "semver": "^7.8.5",
@@ -53,6 +58,7 @@
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-client-ui-sidebar-browser": "workspace:*",
     "@deepseek-ai/dsh-home-paths": "workspace:*",
+    "@deepseek-ai/dsh-llm-mock-server": "workspace:*",
     "@deepseek-ai/dsh-official-bundles": "workspace:*",
     "@deepseek-ai/node-addon-system": "workspace:~",
     "@electron/get": "^5.1.0",
@@ -67,15 +73,18 @@
     "js-yaml": "^4.3.2",
     "koffi": "3.1.1",
     "node-api-headers": "1.9.0",
+    "playwright": "^1.49.0",
     "pnpm": "11.28.5",
     "sharp": "0.35.5",
     "typescript": "^6.0.3",
     "@deepseek-ai/dsh-client-shortcuts": "workspace:*",
+    "@deepseek-ai/dsh-subprocess": "workspace:*",
     "@deepseek-ai/dsh-atomic-write": "workspace:*",
     "@deepseek-ai/dsh-plugin-manager": "workspace:*",
     "zod": "4.6.6",
     "@deepseek-ai/dsh-util-file-drag": "workspace:*",
     "@deepseek-ai/dsh-client-ui-file-actions": "workspace:*",
-    "@deepseek-ai/dsh-util-values": "workspace:*"
+    "@deepseek-ai/dsh-util-values": "workspace:*",
+    "@deepseek-ai/dsh-credentials-local": "workspace:*"
   }
 }

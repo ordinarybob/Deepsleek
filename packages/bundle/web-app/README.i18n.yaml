@@ -6,8 +6,8 @@
   en: af2e4e5296596e8f
   zh: 70c0b5ac93209d00
 /deepseek-ai-dsh-web-app:
-  en: c87f977597ec4e41
-  zh: 3f79b0de3dc971a7
+  en: f4da95d498221fcd
+  zh: 6cc704e7aa6f376d
 /deepseek-ai-dsh-web-app/summary:
   en: 0a2a9876194543e5
   zh: ff472776a44ae260
@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-web-app/use-this-package:
-  en: 1f69a4c52a27e7e5
-  zh: e4431a252fb86f7c
+  en: 2555f89a7edbaee5
+  zh: e4882d66c4aa7c9f
 /deepseek-ai-dsh-web-app/use-this-package/starting-the-web-gui:
-  en: 9ffa40a634f3e84f
-  zh: 3f6d6eb9bbc67a30
+  en: 532eb3f4c02ae3f0
+  zh: 1ce281f677ec29c7
 /deepseek-ai-dsh-web-app/use-this-package/configuration:
   en: dcf4dd409aec4fdc
   zh: 2d0b5f28cc83c43c
@@ -30,11 +30,11 @@
   en: df205a26b6d49168
   zh: e46ed7cf9e06248a
 /deepseek-ai-dsh-web-app/use-this-package/per-session-agent-setup:
-  en: 99557925a59aee67
-  zh: e2160750bd65505a
+  en: d231037c0d8ba41d
+  zh: e4aa05851bfaaf77
 /deepseek-ai-dsh-web-app/understand-the-implementation:
   en: b7df554cc603e740
-  zh: 8abaad42bd2e0953
+  zh: aa45fe929ef49ca7
 /deepseek-ai-dsh-web-app/understand-the-implementation/patch-semantics:
   en: 546fd6fbac5ad310
   zh: ef224714fbb1e466
@@ -105,5 +105,5 @@
   en: 635c1336e2f4e821
   zh: caabdecb02e2df14
 /deepseek-ai-dsh-web-app/known-limitations-and-deferred-work/dev-note:
-  en: 3f81b4f3beb74a0d
-  zh: 2e377ca40822d093
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

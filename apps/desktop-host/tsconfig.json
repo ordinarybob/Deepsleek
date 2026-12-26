@@ -28,10 +28,13 @@
       "path": "../../packages/client/connection/tsconfig.host.json"
     },
     {
-      "path": "../../packages/host/webserver"
+      "path": "../../packages/host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../packages/boot/plugin-manager"
+    },
+    {
+      "path": "../../packages/credentials/credentials-local"
     },
     {
       "path": "../../packages/fs/fs"

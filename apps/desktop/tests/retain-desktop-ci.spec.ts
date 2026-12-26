@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
 import { afterEach, expect, it } from 'vitest'
+import { desktopTargetPlatform } from '../scripts/desktop-build-paths.mjs'
 import { desktopReleasesRoot, retainDesktopCi } from '../scripts/retain-desktop-ci.ts'
 import { verifyRetainedDesktopRelease } from '../scripts/desktop-release-store.ts'
 import { verifyDesktopArchive } from '../scripts/archive-desktop-ci.ts'
@@ -11,7 +12,8 @@ import { verifyDesktopArchive } from '../scripts/archive-desktop-ci.ts'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
-async function retainedFixture(target: 'linux-x64' | 'win-x64' | 'mac-x64' | 'mac-arm64', qualification: 'appimage' | 'unsigned' | 'signed' | 'notarized' | 'unnotarized') {
+async function retainedFixture(target: 'linux-x64' | 'win-x64' | 'win-arm64' | 'mac-x64' | 'mac-arm64', qualification: 'appimage' | 'unsigned' | 'signed' | 'notarized' | 'unnotarized') {
+  const { platform, arch } = desktopTargetPlatform(target)
   const root = await mkdtemp(join(tmpdir(), 'retain-ci-'))
   roots.push(root)
   const appRoot = join(root, 'checkout')
@@ -25,12 +27,12 @@ async function retainedFixture(target: 'linux-x64' | 'win-x64' | 'mac-x64' | 'ma
   const base = `deepsleek-1.0.0-${target}${debug ? '-' + qualification : ''}`
   let names: string[]
   if (target === 'linux-x64') names = ['deepsleek-1.0.0-linux-x86_64.AppImage']
-  else if (target === 'win-x64') names = [base + '.exe']
+  else if (target.startsWith('win-')) names = [base + '.exe']
   else names = qualification === 'unsigned' ? [base + '.dmg'] : [base + '.dmg', base + '.zip']
   await Promise.all(names.map(name => writeFile(join(artifacts, name), `fixture ${name}`)))
   const env = {
-    DSH_DESKTOP_RELEASES_DIR: '', DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_TARGET_PLATFORM: target === 'linux-x64' ? 'linux' : target === 'win-x64' ? 'win32' : 'darwin',
-    DSH_DESKTOP_TARGET_ARCH: target === 'mac-arm64' ? 'arm64' : 'x64', PACKAGE_SOURCE_REF: 'main', PACKAGE_SOURCE_SHA: 'b'.repeat(40), PACKAGE_VERSION: '1.0.0',
+    DSH_DESKTOP_RELEASES_DIR: '', DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_TARGET_PLATFORM: platform,
+    DSH_DESKTOP_TARGET_ARCH: arch, PACKAGE_SOURCE_REF: 'main', PACKAGE_SOURCE_SHA: 'b'.repeat(40), PACKAGE_VERSION: '1.0.0',
     PACKAGE_SIGNING: qualification === 'unsigned' ? 'unsigned' : 'signed', PACKAGE_SKIP_NOTARIZATION: qualification === 'unnotarized' ? 'true' : 'false', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2',
     GITHUB_STEP_SUMMARY: join(root, 'summary.md'),
     GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: 'b'.repeat(40), RUNNER_NAME: 'dedicated',
@@ -96,7 +98,7 @@ it.each(['../escape.zip', '-option.zip', 'missing-extension', 'missing-output'])
 
 it.each([
   ['linux-x64', 'appimage'], ['mac-arm64', 'unsigned'], ['mac-x64', 'unsigned'],
-  ['mac-arm64', 'notarized'], ['mac-x64', 'notarized'], ['mac-x64', 'unnotarized'], ['win-x64', 'signed'], ['mac-arm64', 'unnotarized'], ['win-x64', 'unsigned'],
+  ['mac-arm64', 'notarized'], ['mac-x64', 'notarized'], ['mac-x64', 'unnotarized'], ['win-x64', 'signed'], ['win-arm64', 'signed'], ['mac-arm64', 'unnotarized'], ['win-x64', 'unsigned'],
 ] as const)('retains the complete %s %s release without signing or upload credentials', async (target, qualification) => {
   const { names, env, archiveEnv } = await retainedFixture(target, qualification)
   await verifyDesktopArchive(archiveEnv)

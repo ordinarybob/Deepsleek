@@ -21,8 +21,10 @@ export type SettingsWriteOutcome =
    * The message stays for callers that report the Host diagnostic as it is.
    */
   | { readonly kind: 'conflict'; readonly message: string }
-  /** Any other refusal, with the Host's own diagnostic. */
-  | { readonly kind: 'refused'; readonly message: string; readonly unconfirmed?: true }
+  /** The gateway did not confirm whether the Host committed the change. */
+  | { readonly kind: 'unconfirmed'; readonly message: string }
+  /** The Host refused the mutation. */
+  | { readonly kind: 'refused'; readonly message: string }
 
 /** A fresh revision check and, when requested, the proposed credential's redacted binding. */
 export type CredentialTarget =
@@ -78,8 +80,8 @@ export interface ModelsOperations {
 
 /**
  * Bind the page's Host operations to the plugin's own Remote namespaces.
- * @param ctx - the page plugin's context, which declares `remote.credentials`,
- * `remote.llm`, and `remote.settings` in its own `inject`.
+ * @param ctx - the page plugin's context, which declares `remote:credentials`,
+ * `remote:llm`, and `remote:settings` in its own `inject`.
  * @returns the callbacks the section and its cards are injected with.
  */
 export function createModelsOperations(ctx: ClientContext): ModelsOperations {
@@ -118,7 +120,7 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
       const { code, message } = response.error
       if (code === 'settings/conflict') return { kind: 'conflict', message }
       if (code === 'settings/rejected') return { kind: 'refused', message }
-      return { kind: 'refused', message, unconfirmed: true }
+      return { kind: 'unconfirmed', message }
     },
     discoverModels: async (settingsNs, request) => {
       const response = await ctx.remote.llm.discoverModels(settingsNs, request)
@@ -166,7 +168,7 @@ export async function writeWithFreshCredential(
   if (result.kind === 'written') return result
   // A transport interruption can hide a successful commit. Never delete a key
   // the live profile might already reference on an unconfirmed response.
-  if (result.kind === 'refused' && result.unconfirmed) return { ...result, message: `${result.message} (${ref})` }
+  if (result.kind === 'unconfirmed') return { ...result, message: `${result.message} (${ref})` }
   const cleanup = await operations.removeCredential(ref)
   return cleanup === undefined ? result : { kind: 'credential', message: `${result.message}\n${ref}: ${cleanup}` }
 }

@@ -41,7 +41,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-Host 提供 `web` 时，浏览器将 `WebSearchCard` 注册到 `plugins.item`。一个带修订号检查的设置表单暂存 `searchProvider` 和 `fetchProvider`。控制器在启动时读取 `ctx.remote.web.listProviders()`，并在 `web/providers-changed` 和 `connection/reset` 时刷新。只有最新的响应可以替换选项。刷新失败会保留原列表并提供**重试**。
+Host 提供 `web` 时，浏览器将 `WebSearchCard` 注册到 `plugins.item`。一个带修订号检查的设置表单暂存 `searchProvider` 和 `fetchProvider`。控制器在启动时读取 `ctx.remote.web.listProviders()`，并在 `web/providers-changed` 和 `connection/reset` 时刷新。只有最新的响应可以替换选项。刷新失败会保留原列表，并在每个提供方菜单底部提供**重试**，点击后重试文字原位切换为至少显示 800 毫秒的加载动画。
 
 </details>
 
@@ -53,7 +53,6 @@ Host 提供 `web` 时，浏览器将 `WebSearchCard` 注册到 `plugins.item`。
 - [ui-plugin-manager](../ui-plugin-manager/README.zh.md)——插件页以及本页注册进去的 `plugins.item` slot。
 - [ui-settings](../ui-settings/README.zh.md)——本页依赖的设置 scope 与"命名空间被服务期间"的监视。
 - [ui-primitives](../ui-primitives/README.zh.md)——本页渲染的设置表单模型与字段。
-
 - [web](../../web/web/README.zh.md)——下拉框使用的提供方选择与提供方列表。
 
 -----
@@ -79,7 +78,7 @@ Host 提供 `web` 时，浏览器将 `WebSearchCard` 注册到 `plugins.item`。
 ### 开发备注
 
 <details>
-<summary>维护者工作上下文——点击展开</summary>
+<summary>维护者的工作上下文——点击展开</summary>
 
 无。
 

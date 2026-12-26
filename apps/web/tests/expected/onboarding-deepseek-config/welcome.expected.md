@@ -1,5 +1,5 @@
 - dialog "预览版说明":
   - heading "预览版说明" [level=2]
-  - paragraph: Deepsleek 0.3 是预览版。功能和插件 API 可能会发生变化。
+  - paragraph: Deepsleek 是预览版。功能和插件 API 可能会发生变化。
   - paragraph: 模型提供方可能会收到消息、文件和工具执行结果。请选择可信的 API 地址，并在授权前仔细检查访问请求。
   - button "继续"
