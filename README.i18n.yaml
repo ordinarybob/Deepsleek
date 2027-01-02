@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /:
-  en: 2cb5ce25cd16523c
-  zh: 2cb5ce25cd16523c
+  en: 1676ede5b8d39bf7
+  zh: 1676ede5b8d39bf7
 /deepsleek:
   en: fc693ed2f7b39abf
   zh: 1ebc7d112f457f90

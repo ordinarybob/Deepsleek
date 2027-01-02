@@ -1,4 +1,4 @@
-<p align="center"><img src=".github/assets/banner.png" alt="Deepsleek: The de-deepseeked harness. No Telemetry; Pristine &amp; Lean; Harness Compatible." width="720"></p>
+<p align="center"><img src=".github/assets/banner.png" alt="Deepsleek: The same powerful harness, with all telemetry, analytics, and service-specific integrations removed — a clean, privacy-conscious codebase. No Telemetry; Pristine &amp; Lean; Plugin Compatible." width="720"></p>
 
 # Deepsleek
 
