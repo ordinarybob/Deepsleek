@@ -4,7 +4,7 @@
 
 English | [中文](README.zh.md)
 
-Deepsleek is a privacy focused fork of DeepSeek Harness. The shipped profiles omit telemetry, DeepSeek account sign-in, session uploads, remote configuration and other components with a privacy concern. Nothing else is changed.
+Deepsleek is a privacy focused fork of DeepSeek Harness that omits telemetry, DeepSeek account sign-in, session uploads, remote configuration and other components with a material privacy concern. Nothing else is changed.
 
 It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
 
