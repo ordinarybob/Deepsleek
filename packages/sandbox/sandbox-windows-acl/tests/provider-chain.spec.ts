@@ -29,7 +29,7 @@ const HARNESS_DENY_READ = ['--deny-read', join(HARNESS_HOME, '.env')]
 
 async function setup(internals: LocalSandboxProvider['internals'], config: { readDeniedPaths?: string[] } = {}) {
   const ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, config)
+  await ctx.use(LocalSandboxProvider, config)
   const sandbox = ctx.sandbox as LocalSandboxProvider
   sandbox.internals = internals
   return sandbox
@@ -158,7 +158,8 @@ describe.skipIf(process.platform !== 'win32')('windows-acl read denials labeled 
     for (const folder of unlistable) icacls(folder, '/deny', '*S-1-5-11:(RD)')
     try {
       const ctx = new Context()
-      const fiber = await ctx.plugin(LocalSandboxProvider, { readDeniedPaths: [locked, tree] })
+      const fiber = ctx.use(LocalSandboxProvider, { readDeniedPaths: [locked, tree] })
+      await fiber
       const sandbox = ctx.sandbox as LocalSandboxProvider
       sandbox.internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
       const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
@@ -191,7 +192,8 @@ describe.skipIf(process.platform !== 'win32')('windows-acl read denials labeled 
     // An explicit Low label outranks the label the folder passes down, so only the walk itself protects this file.
     icacls(labelable, '/setintegritylevel', 'L')
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSandboxProvider, { readDeniedPaths: [tree] })
+    const fiber = ctx.use(LocalSandboxProvider, { readDeniedPaths: [tree] })
+    await fiber
     const sandbox = ctx.sandbox as LocalSandboxProvider
     sandbox.internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
@@ -224,7 +226,8 @@ describe.skipIf(process.platform !== 'win32')('windows-acl read denials labeled 
     const secret = join(root, 'token')
     writeFileSync(secret, 'secret')
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSandboxProvider, { readDeniedPaths: [secret] })
+    const fiber = ctx.use(LocalSandboxProvider, { readDeniedPaths: [secret] })
+    await fiber
     const sandbox = ctx.sandbox as LocalSandboxProvider
     sandbox.internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
     await sandbox.confine(['true'], RO)

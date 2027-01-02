@@ -102,11 +102,11 @@ describe.skipIf(baseURL === undefined)(
       }
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LocalSubprocessRuntime)
+      await ctx.use(SubagentRuntime)
+      await ctx.use(LocalSubprocessRuntime)
       const handles: SubprocessHandle[] = []
       const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
       vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
@@ -114,7 +114,7 @@ describe.skipIf(baseURL === undefined)(
         handles.push(handle)
         return handle
       })
-      await ctx.plugin(codex, { env, disposeGraceMs: 2_000 })
+      await ctx.use(codex, { env, disposeGraceMs: 2_000 })
       const version = await execFileAsync(process.execPath, [codexEntry, '--version'], {
         env: { ...process.env, ...env },
       })
@@ -136,7 +136,7 @@ describe.skipIf(baseURL === undefined)(
       const result = await run.result
       await run.dispose()
 
-      expect(result.stopReason).toBe('completed')
+      expect(result.stopReason, bridge.failure ?? result.diagnostic).toBe('completed')
       const text = result.output
         .filter(block => block.type === 'text')
         .map(block => block.text)

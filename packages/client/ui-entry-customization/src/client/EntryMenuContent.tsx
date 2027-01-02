@@ -20,7 +20,7 @@ export interface EntryMenuInjected {
   }
   /** Open the Plugins main list. */
   readonly browsePlugins: () => void
-  /** Start a Creator draft with this region's prompt without sending it. */
+  /** Start an Agent Mode draft with this region's prompt without sending it. */
   readonly createPlugin: () => void
 }
 
@@ -71,7 +71,7 @@ function EntryMenuRow({ entry, region, onDismiss, onOpen, onPinnedChange, t, ren
 }
 
 /**
- * Render unpinned sidebar entries or folded Conversation Views, followed by discovery and Creator actions.
+ * Render unpinned sidebar entries or folded Conversation Views, followed by discovery and plugin creation actions.
  * @param props - Owner dismissal callback, injected actions, and localized copy.
  * @returns Menu rows for the region's More menu.
  */

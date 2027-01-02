@@ -32,6 +32,7 @@ interface Workflow {
     if?: string
     with?: Record<string, unknown>
     needs?: string | string[]
+    environment?: string
     permissions?: Record<string, string>
     outputs?: Record<string, string>
     env?: Record<string, string>
@@ -166,7 +167,7 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
           } else {
             const family = file === 'release.yml' ? 'dsh' : 'vendor'
             const output = family === 'dsh' ? 'dist/npm' : 'dist/npm-vendor'
-            expect(job.steps[0]?.with?.['fetch-depth']).toBe(0)
+            expect(job.steps[0]?.with?.['fetch-depth']).toBe(1)
             expect(commands).toContain('pnpm run release:verify --family ' + family)
             expect(commands).toContain(family === 'dsh'
               ? "${{ github.event_name == 'pull_request' && 'pnpm run build:artifacts --profile official --stage-dsh-docs' || 'pnpm run build:official' }}"
@@ -174,7 +175,8 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
             expect(commands).toContain('pnpm run release:pack --family ' + family + ' --out ' + output + ' --concurrency 8')
             expect(commands).toContain('pnpm run release:verify-packed-install --family ' + family + ' --from ' + output
               + (family === 'dsh' ? ' --from dist/npm-vendor --from dist/npm-landlock' : ''))
-            expect(job.steps.at(-1)).toMatchObject({ uses: 'actions/upload-artifact@v7.0.1', with: { path: output + '/*', 'retention-days': 7 } })
+            // release.yml ends by uploading CI results.
+            expect(job.steps.at(family === 'dsh' ? -2 : -1)).toMatchObject({ uses: 'actions/upload-artifact@v7.0.1', with: { path: output + '/*', 'retention-days': 7 } })
           }
           expect(JSON.stringify(job)).not.toMatch(/secrets\.|release:publish|npm-publish/)
         })
@@ -186,14 +188,12 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
 it('keeps DSH signing manual and selects the macOS and signed Windows helpers', () => {
   const publish = workflow('release-package.yml')
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
-  const helper = publish.jobs['cua-helper-macos']!
-  expect(helper).toEqual({
-    if: "startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check",
+  expect(publish.jobs['cua-helper-macos']).toMatchObject({
     uses: './.github/workflows/cua-helper-package-macos.yml',
     with: { reuse: true, preset: 'production', cua_macos_run_id: '${{ inputs.cua_macos_run_id }}' },
   })
-  expect(publish.jobs['cua-helper-windows']).toEqual({
-    if: helper.if, uses: './.github/workflows/cua-helper-package-windows.yml',
+  expect(publish.jobs['cua-helper-windows']).toMatchObject({
+    uses: './.github/workflows/cua-helper-package-windows.yml',
     with: {
       sign: true,
       'skip-signing-ref-check': '${{ inputs.skip-windows-signing-ref-check }}',

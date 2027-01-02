@@ -35,12 +35,12 @@ it.each([
   for (const plugin of [
     LlmRuntime, SessionStore, PersistedSessionDataService, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry,
   ]) {
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
   }
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, {})
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, {})
   const agent = await createTestAgent(ctx, brandString<SessionId>('invalid-route'), { provider: 'deepseek-official', model: 'deepseek-flash' })
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } }))
   await agent.whenIdle()

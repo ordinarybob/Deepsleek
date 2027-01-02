@@ -2,7 +2,7 @@
 
 [English](web.md) | 中文
 
-[Web 访问](../../packages/web/web)是一项可选的[能力 seam](../glossary.zh.md#capability-seam)。`ctx.web` 分别维护搜索和抓取的注册表。基础组合包配置了 [HTTP 抓取](../../packages/web/web-fetch-http)，没有预设搜索提供方。可使用 [Exa](../../packages/web/web-search-exa) 或 [Perplexity](../../packages/web/web-search-perplexity) 等插件提供搜索。[工具插件](../../packages/web/tool-web)负责 `web_search` 和 `web_fetch` 的 schema，切换提供方无需修改 schema。
+[Web 访问](../../packages/web/web)是一项可选的[能力 seam](../glossary.zh.md#capability-seam)。`ctx.web` 分别维护搜索和抓取的注册表，图片搜索是搜索提供方的可选操作。基础组合包配置了 [HTTP 抓取](../../packages/web/web-fetch-http)，没有预设搜索提供方。可使用 [Exa](../../packages/web/web-search-exa) 或 [Perplexity](../../packages/web/web-search-perplexity) 等插件提供搜索。[工具插件](../../packages/web/tool-web)负责 `web_search` 和 `web_fetch` 的 schema，切换提供方无需修改 schema。
 
 源码：[`packages/web/web/src/types.ts`](../../packages/web/web/src/types.ts)
 
@@ -13,7 +13,7 @@
 <a id="search-request-and-result"></a>
 ## 搜索请求与结果
 
-每个 seam 请求只携带一个 `query`。消费方 `dsh-tool-web` 接受必填的 `queries` 数组，并把它扇出为多个独立 seam 请求；单元素数组执行一次搜索。`maxResults` 是消费方自有的上限（`dsh-tool-web` 的 `searchMaxResults` 配置，默认 `10`），通过 seam 传递并在返回时强制执行——如果提供方返回超量，seam 截断 `sources[]` 并设置 `truncated`。`llmProvider` 指明搜索所服务的模型请求的提供方路由；`dsh-tool-web` 把它设为发起调用的 Session 最近一次模型请求的路由。
+每个 seam 请求只携带一个 `query`。消费方 `dsh-tool-web` 接受 `queries` 数组，并把它扇出为多个独立 seam 请求；单元素数组执行一次搜索。`maxResults` 是消费方自有的上限（`dsh-tool-web` 的 `searchMaxResults` 配置，默认 `10`），通过 seam 传递并在返回时强制执行——如果提供方返回超量，seam 截断 `sources[]` 并设置 `truncated`。
 
 ```ts type-equiv
 /**
@@ -73,6 +73,78 @@ interface WebSearchSource {
   readonly summary?: string
   /** Publication/crawl timestamp as a provider-supplied ISO-8601 string. */
   readonly publishedAt?: string
+  /** The matched image on the page at `url`; present on every source of an image search. */
+  readonly image?: WebSearchSourceImage
+}
+```
+
+## 图片搜索请求与结果
+
+搜索提供方通过实现可选的 `searchImages` 来提供图片搜索。`ctx.web.searchImages()` 在 `search()` 会选中的提供方上运行它；该提供方没有图片搜索时以 `WEB_IMAGE_SEARCH_UNSUPPORTED` 失败，不会改用其他提供方。请求给出文本 `query`、查询图片 `image`，或同时给出两者，此时查询用于收窄图片匹配。查询图片是由提供方下载的地址，或图片字节，并可带 `region`，以图片左上角为原点、按宽高的比例指定区域。结果中的每个来源除搜索来源的页面字段外，还带有它匹配到的 `image`；seam 像对 `search()` 一样按 `maxResults` 截断。`web_search` 调用设置了 `type: "image"` 或 `image` 时，`dsh-tool-web` 发送这类请求。
+
+```ts type-equiv
+/**
+ * What one image-search-capable backend is asked to find: images matching
+ * `query`, images matching `image`, or images matching `image` narrowed by
+ * `query`. At least one of the two is present. `maxResults` bounds the sources
+ * as in {@link WebSearchRequest}.
+ */
+type WebImageSearchRequest = { readonly maxResults?: number } & (
+  | { readonly query: string; readonly image?: WebSearchQueryImage }
+  | { readonly query?: string; readonly image: WebSearchQueryImage }
+)
+```
+
+```ts type-equiv
+/**
+ * The image an image search matches against: an address the provider downloads,
+ * or the bytes of a PNG, JPEG, GIF, or WebP image. `region` restricts the match
+ * to that part of the image; omitted = the whole image.
+ */
+type WebSearchQueryImage = (
+  | { readonly kind: 'url'; readonly url: string }
+  | { readonly kind: 'bytes'; readonly data: Uint8Array }
+) & { readonly region?: WebSearchImageRegion }
+```
+
+```ts type-equiv
+/**
+ * Part of a query image as fractions of its width and height, from 0 at the
+ * left and top edges to 1 at the right and bottom edges. `xMin < xMax` and
+ * `yMin < yMax`.
+ */
+interface WebSearchImageRegion {
+  readonly xMin: number
+  readonly yMin: number
+  readonly xMax: number
+  readonly yMax: number
+}
+```
+
+```ts type-equiv
+/** Normalized image-search outcome: every source carries the image it matched. */
+interface WebImageSearchResult {
+  /** Matched images with their source pages, already truncated to the request's `maxResults`. */
+  readonly sources: readonly (WebSearchSource & { readonly image: WebSearchSourceImage })[]
+  /** True when the seam dropped sources to honor `maxResults`. */
+  readonly truncated: boolean
+}
+```
+
+```ts type-equiv
+/** The image one image-search source matched. */
+interface WebSearchSourceImage {
+  /**
+   * Address the image loads from: a provider-hosted copy when the provider has
+   * one, which can expire, otherwise the address on the origin site.
+   */
+  readonly url: string
+  /** Provider-hosted reduced copy; can expire. */
+  readonly thumbnailUrl?: string
+  /** Address on the origin site when it differs from `url`; it can be unreachable. */
+  readonly originUrl?: string
+  /** Alternative text of the image on its page. */
+  readonly alt?: string
 }
 ```
 
@@ -142,7 +214,7 @@ HTTP 提供方不限制目的地址：`web_fetch` 会像访问其他主机一样
 
 ## 错误
 
-`WebError extends HarnessError`（[core.md](core.zh.md) 错误分类体系），带有 `code: string`（开放式，与其他 seam 的错误一致——`LlmError`、`SubagentError`），而非封闭联合类型：提供方可以在不修改 `dsh-web` 的情况下抛出自己的错误代码，消费方必须容忍未知错误代码。错误代码按所有者划分。共享的 `WebRuntime` 约定会抛出与 seam 无关的错误代码：`WEB_PROVIDER_UNAVAILABLE`、`WEB_PROVIDER_CONFIGURED_MISSING`、`WEB_PROVIDER_CONFIGURED_UNAVAILABLE`、`WEB_PROVIDER_AMBIGUOUS`、`WEB_DUPLICATE_PROVIDER`（注册时的编程错误，类似 `LlmRuntime` 的 `DUPLICATE_ADAPTER`）、`WEB_ABORTED`，以及 `WEB_PROVIDER_ERROR`（提供方自身故障经 seam 暴露时使用的兜底代码）。抓取传输层错误代码由 `dsh-web-fetch-http` 实现拥有，不同的抓取后端无需抛出它们：`WEB_INVALID_URL`、`WEB_BLOCKED_URL`、`WEB_REDIRECT_BLOCKED`、`WEB_FETCH_TOO_LARGE`、`WEB_FETCH_TIMEOUT`、`WEB_UNSUPPORTED_CONTENT_TYPE`，以及网络故障类别 `WEB_FETCH_DNS_FAILED`、`WEB_FETCH_CONNECTION_REFUSED`、`WEB_FETCH_CONNECTION_TIMEOUT`、`WEB_FETCH_CERTIFICATE_INVALID`、`WEB_FETCH_CONNECTION_INTERRUPTED`、`WEB_FETCH_NETWORK_UNREACHABLE` 和 `WEB_FETCH_NETWORK_ERROR`。Web 中的 `web_fetch` 行会为网络故障类别显示本地化摘要，并在输出中保留记录的消息。
+`WebError extends HarnessError`（[core.md](core.zh.md) 错误分类体系），带有 `code: string`（开放式，与其他 seam 的错误一致——`LlmError`、`SubagentError`），而非封闭联合类型：提供方可以在不修改 `dsh-web` 的情况下抛出自己的错误代码，消费方必须容忍未知错误代码。错误代码按所有者划分。共享的 `WebRuntime` 约定会抛出与 seam 无关的错误代码：`WEB_PROVIDER_UNAVAILABLE`、`WEB_PROVIDER_CONFIGURED_MISSING`、`WEB_PROVIDER_CONFIGURED_UNAVAILABLE`、`WEB_PROVIDER_AMBIGUOUS`、`WEB_DUPLICATE_PROVIDER`（注册时的编程错误，类似 `LlmRuntime` 的 `DUPLICATE_ADAPTER`）、`WEB_ABORTED`、`WEB_IMAGE_SEARCH_UNSUPPORTED`（选中的搜索提供方没有图片搜索；拒绝图片搜索的提供方也抛出它），以及 `WEB_PROVIDER_ERROR`（提供方自身故障经 seam 暴露时使用的兜底代码）。`dsh-web` 还定义了 `WEB_SEARCH_IMAGE_UNREACHABLE`，图片搜索提供方在其服务无法从 URL 下载查询图片时抛出它。抓取传输层错误代码由 `dsh-web-fetch-http` 实现拥有，不同的抓取后端无需抛出它们：`WEB_INVALID_URL`、`WEB_BLOCKED_URL`、`WEB_REDIRECT_BLOCKED`、`WEB_FETCH_TOO_LARGE`、`WEB_FETCH_TIMEOUT`、`WEB_UNSUPPORTED_CONTENT_TYPE`，以及网络故障类别 `WEB_FETCH_DNS_FAILED`、`WEB_FETCH_CONNECTION_REFUSED`、`WEB_FETCH_CONNECTION_TIMEOUT`、`WEB_FETCH_CERTIFICATE_INVALID`、`WEB_FETCH_CONNECTION_INTERRUPTED`、`WEB_FETCH_NETWORK_UNREACHABLE` 和 `WEB_FETCH_NETWORK_ERROR`。Web 中的 `web_fetch` 行会为网络故障类别显示本地化摘要，并在输出中保留记录的消息。
 
 ## 服务
 
@@ -210,11 +282,22 @@ registerFetchProvider(provider: WebFetchProvider): () => void
  * time with the selection rules above; throws {@link WebError} when the
  * capability cannot run. The seam enforces `request.maxResults` on the result:
  * if the provider over-returns, `sources[]` is truncated and `truncated` set.
- * @param request - the query, the optional result limit, and the route of the model request the search serves.
+ * @param request - the query and the optional result limit.
  * @param signal - optional cancellation signal forwarded to the provider.
  * @returns the provider's results, capped to `request.maxResults`.
  */
 async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>
+
+/**
+ * Run one image search through the provider `search()` would select. Throws
+ * {@link WebError} when the capability cannot run, and `WEB_IMAGE_SEARCH_UNSUPPORTED`
+ * when the selected provider has no image search; no other provider is tried.
+ * The seam enforces `request.maxResults` as `search()` does.
+ * @param request - the query text, the query image, or both, and the optional result limit.
+ * @param signal - optional cancellation signal forwarded to the provider.
+ * @returns the matched images with their source pages, capped to `request.maxResults`.
+ */
+async searchImages(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult>
 
 /**
  * Whether the provider `search()` would select can authenticate a search made for a

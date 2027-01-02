@@ -181,8 +181,8 @@ class TestFileSystem extends FileSystem {
 
 async function setupLocal(home: string, config: Partial<SkillFileSystem.Config> = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SkillRegistry)
-  await ctx.plugin(SkillFileSystem, {
+  await ctx.use(SkillRegistry)
+  await ctx.use(SkillFileSystem, {
     dshHome: join(home, '.dsh'),
     agentsHome: join(home, '.agents'),
     watch: false,
@@ -472,15 +472,15 @@ describe('FileSystemSkillProvider', () => {
     await symlink('/dev/null', join(home, '.dsh/skills/device-link'))
 
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     if (withFileSystem) {
-      await ctx.plugin(class extends TestFileSystem {
+      await ctx.use(class extends TestFileSystem {
         override async resolve(path: string): Promise<FsTarget> {
           return { targetKey: await realpath(path) as never, displayPath: path }
         }
       })
     }
-    const fiber = ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    const fiber = ctx.use(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
     await fiber
 
     try {
@@ -522,7 +522,7 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(join(project, '.agents/skills'), 'backend-root', 'Backend root skill')
 
     const ctx = new Context()
-    await ctx.plugin(TestFileSystem)
+    await ctx.use(TestFileSystem)
     const fs = ctx.fs as TestFileSystem
     fs.failResolvePaths.add(join(root, 'resolve-fail.md'))
     fs.failStatPaths.add(join(root, 'stat-fail.md'))
@@ -533,8 +533,8 @@ describe('FileSystemSkillProvider', () => {
       type: 'directory',
       size: 0,
     })
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    await ctx.use(SkillRegistry)
+    await ctx.use(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
 
     expect((await ctx.skills.list({ cwd: nestedCwd })).map(skill => [skill.name, skill.source])).toEqual([
       ['backend-root', 'project-agents'],
@@ -546,11 +546,11 @@ describe('FileSystemSkillProvider', () => {
     const bundled = await tempDir('skill-backend-bundled')
     await writeSkill(bundled, 'bundled-host', 'Bundled host skill')
     const bundledCtx = new Context()
-    await bundledCtx.plugin(TestFileSystem)
+    await bundledCtx.use(TestFileSystem)
     const bundledFs = bundledCtx.fs as TestFileSystem
     bundledFs.failResolvePaths.add(bundled)
-    await bundledCtx.plugin(SkillRegistry)
-    await bundledCtx.plugin(SkillFileSystem, {
+    await bundledCtx.use(SkillRegistry)
+    await bundledCtx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       bundledSkillDir: bundled,
@@ -569,15 +569,18 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(after, 'after-skill', 'Readable later root')
     await writeSkill(after, 'before-skill', 'Lower-priority duplicate')
     const ctx = new Context()
-    const fsFiber = await ctx.plugin(TestFileSystem)
+    const fsFiber = ctx.use(TestFileSystem)
+    await fsFiber
     onTestFinished(() => fsFiber.dispose())
-    const registryFiber = await ctx.plugin(SkillRegistry)
+    const registryFiber = ctx.use(SkillRegistry)
+    await registryFiber
     onTestFinished(() => registryFiber.dispose())
-    const providerFiber = await ctx.plugin(SkillFileSystem, {
+    const providerFiber = ctx.use(SkillFileSystem, {
       includeDefaultRoots: false,
       customSkillDirs: [before, broken, after],
       watch: false,
     })
+    await providerFiber
     onTestFinished(() => providerFiber.dispose())
     const warnings = vi.spyOn(ctx.logger, 'warn')
     onTestFinished(() => { warnings.mockRestore() })
@@ -606,13 +609,16 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(preferred, 'shared-skill', 'Preferred description', 'Preferred body.')
     await writeSkill(fallback, 'shared-skill', 'Fallback description', 'Fallback body.')
     const ctx = new Context()
-    const fsFiber = await ctx.plugin(TestFileSystem)
+    const fsFiber = ctx.use(TestFileSystem)
+    await fsFiber
     onTestFinished(() => fsFiber.dispose())
-    const registryFiber = await ctx.plugin(SkillRegistry)
+    const registryFiber = ctx.use(SkillRegistry)
+    await registryFiber
     onTestFinished(() => registryFiber.dispose())
-    const providerFiber = await ctx.plugin(SkillFileSystem, {
+    const providerFiber = ctx.use(SkillFileSystem, {
       includeDefaultRoots: false, customSkillDirs: [preferred, fallback], watch: false,
     })
+    await providerFiber
     onTestFinished(() => providerFiber.dispose())
     const fs = ctx.fs as TestFileSystem
     fs.failListDirPaths.add(preferred)
@@ -634,10 +640,10 @@ describe('FileSystemSkillProvider', () => {
     const root = join(home, '.agents/skills')
     await writeSkill(root, 'stable-skill', 'Stable skill')
     const ctx = new Context()
-    await ctx.plugin(TestFileSystem)
+    await ctx.use(TestFileSystem)
     const fs = ctx.fs as TestFileSystem
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    await ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: false,
@@ -669,7 +675,8 @@ describe('FileSystemSkillProvider', () => {
     const root = join(home, 'skills')
     await writeSkill(root, 'abortable-skill', 'Abortable skill')
     const ctx = new Context()
-    const fsFiber = await ctx.plugin(TestFileSystem)
+    const fsFiber = ctx.use(TestFileSystem)
+    await fsFiber
     onTestFinished(() => fsFiber.dispose())
     const provider = new SkillFileSystem.FileSystemSkillProvider(ctx, {
       signal: new AbortController().signal, invalidate: () => {},
@@ -699,10 +706,10 @@ describe('FileSystemSkillProvider', () => {
     const path = join(root, 'stable-skill/SKILL.md')
     await writeSkill(root, 'stable-skill', 'Stable skill')
     const ctx = new Context()
-    await ctx.plugin(TestFileSystem)
+    await ctx.use(TestFileSystem)
     const fs = ctx.fs as TestFileSystem
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    await ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: false,
@@ -803,12 +810,12 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(agents, 'readable-skill', 'Readable skill')
     await writeSkill(dsh, 'hidden-root-skill', 'In a denied root')
     const ctx = new Context()
-    await ctx.plugin(TestFileSystem)
+    await ctx.use(TestFileSystem)
     const fs = ctx.fs as TestFileSystem
     fs.deniedReadPaths.add(join(agents, 'denied-skill/SKILL.md'))
     fs.deniedListDirPaths.add(dsh)
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    await ctx.use(SkillRegistry)
+    await ctx.use(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
 
     expect(await ctx.skills.snapshot()).toMatchObject({ skills: [{ name: 'readable-skill' }], complete: true })
@@ -836,14 +843,14 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(agents, 'missing-stat', 'Disappeared before stat')
     await writeSkill(agents, 'zz-after', 'Listed after the denied entry')
     const ctx = new Context()
-    await ctx.plugin(TestFileSystem)
+    await ctx.use(TestFileSystem)
     const fs = ctx.fs as TestFileSystem
     fs.hostMapped = true
     fs.deniedChildPaths.add(join(agents, 'denied-link'))
     fs.failResolvePaths.add(join(agents, 'vanished'))
     fs.statOverrides.set(join(agents, 'missing-stat'), undefined)
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    await ctx.use(SkillRegistry)
+    await ctx.use(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
 
     const snapshot = await ctx.skills.snapshot()
@@ -869,7 +876,8 @@ describe('FileSystemSkillProvider', () => {
     const file = join(root, 'denied.md')
     await writeFile(file, '')
     const ctx = new Context()
-    const fiber = await ctx.plugin(TestFileSystem)
+    const fiber = ctx.use(TestFileSystem)
+    await fiber
     onTestFinished(() => fiber.dispose())
     const fs = ctx.fs as TestFileSystem
     if (operation === 'listing') fs.deniedChildPaths.add(file)
@@ -890,10 +898,10 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(join(home, '.dsh/skills'), 'abortable-skill', 'Abortable skill')
 
     const ctx = new Context()
-    await ctx.plugin(TestFileSystem)
+    await ctx.use(TestFileSystem)
     const fs = ctx.fs as TestFileSystem
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    await ctx.use(SkillRegistry)
+    await ctx.use(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['abortable-skill'])
 
     fs.statSignals = []
@@ -924,14 +932,15 @@ describe('FileSystemSkillProvider', () => {
     const home = await tempDir('skill-watch-home')
     const agentsRoot = join(home, '.agents/skills')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: true,
       watchStabilityThresholdMs: 20,
       watchPollIntervalMs: 10,
     })
+    await fiber
     try {
       expect(await ctx.skills.list()).toEqual([])
 
@@ -1033,8 +1042,8 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(join(first, '.agents/skills'), 'first-project', 'First project')
     await writeSkill(join(second, '.agents/skills'), 'second-project', 'Second project')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       customSkillDirs: [join(first, '.agents/skills')],
@@ -1043,6 +1052,7 @@ describe('FileSystemSkillProvider', () => {
       watchStabilityThresholdMs: 20,
       watchPollIntervalMs: 10,
     })
+    await fiber
     try {
       expect((await ctx.skills.list({ cwd: first })).map(skill => skill.name)).toContain('first-project')
       expect((await ctx.skills.list({ cwd: second })).map(skill => skill.name)).toContain('second-project')
@@ -1055,8 +1065,8 @@ describe('FileSystemSkillProvider', () => {
     }
 
     const noWatch = new Context()
-    await noWatch.plugin(SkillRegistry)
-    await noWatch.plugin(SkillFileSystem, {
+    await noWatch.use(SkillRegistry)
+    await noWatch.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: false,
@@ -1072,7 +1082,7 @@ describe('FileSystemSkillProvider', () => {
     await writeFile(nonDirectoryRoot, 'not a skill root')
     await writeSkill(join(home, '.agents/skills'), 'disposed-skill', 'Disposed skill')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     let provider!: SkillFileSystem.FileSystemSkillProvider
     const disposeProvider = ctx.skills.registerProvider((control) => {
       provider = new SkillFileSystem.FileSystemSkillProvider(ctx, control, {
@@ -1107,8 +1117,8 @@ describe('FileSystemSkillProvider', () => {
     await mkdir(root, { recursive: true })
     await symlink(join(external, 'linked-skill'), join(root, 'linked-skill'), process.platform === 'win32' ? 'junction' : 'dir')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: true,
@@ -1116,6 +1126,7 @@ describe('FileSystemSkillProvider', () => {
       watchStabilityThresholdMs: 20,
       watchPollIntervalMs: 10,
     })
+    await fiber
     try {
       expect((await ctx.skills.list())[0]?.description).toBe('First linked description')
       await writeSkill(external, 'linked-skill', 'Second linked description')
@@ -1131,11 +1142,11 @@ describe('FileSystemSkillProvider', () => {
 
   it('validates watcher tunables at plugin load', async () => {
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
 
-    await expect(ctx.plugin(SkillFileSystem, { watchMaxProjects: 0 })).rejects.toThrow('watchMaxProjects')
-    await expect(ctx.plugin(SkillFileSystem, { watchPollIntervalMs: 1.5 })).rejects.toThrow('watchPollIntervalMs')
-    await expect(ctx.plugin(SkillFileSystem, { watchStabilityThresholdMs: 0 })).rejects.toThrow('watchStabilityThresholdMs')
+    await expect(ctx.use(SkillFileSystem, { watchMaxProjects: 0 })).rejects.toThrow('watchMaxProjects')
+    await expect(ctx.use(SkillFileSystem, { watchPollIntervalMs: 1.5 })).rejects.toThrow('watchPollIntervalMs')
+    await expect(ctx.use(SkillFileSystem, { watchStabilityThresholdMs: 0 })).rejects.toThrow('watchStabilityThresholdMs')
   })
 
   it('uses default home root resolution without exposing builtin skills', async () => {
@@ -1151,18 +1162,18 @@ describe('FileSystemSkillProvider', () => {
       await writeSkill(join(envHome, '.dsh/skills'), 'env-skill', 'Env skill')
       await writeSkill(bundled, 'env-bundled-skill', 'Env bundled skill')
       const ctx = new Context()
-      await ctx.plugin(SkillRegistry)
-      await ctx.plugin(SkillFileSystem, { watch: false })
+      await ctx.use(SkillRegistry)
+      await ctx.use(SkillFileSystem, { watch: false })
       expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['env-bundled-skill', 'env-skill'])
 
       // Isolated providers see only their explicit roots: the environment
       // bundled root is a default root, so includeDefaultRoots: false must
       // drop it — isolated providers never re-claim the app's builtins.
       const isolated = new Context()
-      await isolated.plugin(SkillRegistry)
+      await isolated.use(SkillRegistry)
       const customOnly = join(envHome, 'custom-only')
       await writeSkill(customOnly, 'custom-isolated-skill', 'Custom isolated skill')
-      await isolated.plugin(SkillFileSystem, {
+      await isolated.use(SkillFileSystem, {
         providerName: 'isolated',
         includeDefaultRoots: false,
         customSkillDirs: [customOnly],
@@ -1175,7 +1186,7 @@ describe('FileSystemSkillProvider', () => {
       delete process.env.DSH_BUNDLED_SKILL_DIR
       process.env.DSH_AGENTS_HOME = join(envHome, 'empty-agents')
       const empty = new Context()
-      await empty.plugin(SkillRegistry)
+      await empty.use(SkillRegistry)
       SkillFileSystem.apply(empty, { watch: false })
       expect(await empty.skills.list()).toEqual([])
 
@@ -1208,7 +1219,8 @@ describe('FileSystemSkillProvider', () => {
     const root = join(home, '.dsh/skills')
     await writeSkill(root, 'ephemeral-skill', 'Ephemeral skill')
     const ctx = new Context()
-    const fsFiber = await ctx.plugin(TestFileSystem)
+    const fsFiber = ctx.use(TestFileSystem)
+    await fsFiber
     onTestFinished(() => fsFiber.dispose())
     const fs = ctx.fs as TestFileSystem
     const provider = new SkillFileSystem.FileSystemSkillProvider(

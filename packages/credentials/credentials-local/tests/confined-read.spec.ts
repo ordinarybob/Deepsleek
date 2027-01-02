@@ -75,7 +75,7 @@ async function boot(): Promise<{ ctx: Context; file: string; warnings: () => str
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
   try {
-    const fiber = ctx.plugin(LocalCredentialProvider, { path: file, watch: false })
+    const fiber = ctx.use(LocalCredentialProvider, { path: file, watch: false })
     cleanups.push(async () => { await fiber.dispose() })
     await fiber
   } finally {
@@ -98,7 +98,7 @@ describe('credentials document and confined readers', () => {
     const child = sandbox.spawn({ command: process.execPath, args: ['-e', READ_PROBE, go, file, control] })
 
     const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path: file, watch: false })
+    const fiber = ctx.use(LocalCredentialProvider, { path: file, watch: false })
     cleanups.push(async () => { await fiber.dispose() })
     await fiber
     await ctx.credentials.set(KEY, 'first') // the document does not exist yet: created while the child runs

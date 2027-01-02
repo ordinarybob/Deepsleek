@@ -12,6 +12,8 @@ import type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebImageSearchRequest,
+  WebImageSearchResult,
   WebProviderAvailability,
   WebProviderAvailabilityList,
   WebProviderInfo,
@@ -30,14 +32,19 @@ export type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebImageSearchRequest,
+  WebImageSearchResult,
   WebProviderAvailability,
   WebProviderAvailabilityList,
   WebProviderInfo,
   WebProviderList,
+  WebSearchImageRegion,
   WebSearchProvider,
+  WebSearchQueryImage,
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
+  WebSearchSourceImage,
 } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -190,13 +197,30 @@ export class WebRuntime extends TypertRemoteService {
    * time with the selection rules above; throws {@link WebError} when the
    * capability cannot run. The seam enforces `request.maxResults` on the result:
    * if the provider over-returns, `sources[]` is truncated and `truncated` set.
-   * @param request - the query, the optional result limit, and the route of the model request the search serves.
+   * @param request - the query and the optional result limit.
    * @param signal - optional cancellation signal forwarded to the provider.
    * @returns the provider's results, capped to `request.maxResults`.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
     const result = await this.selectSearchProvider().search(request, signal)
     return capSources(result, request.maxResults)
+  }
+
+  /**
+   * Run one image search through the provider `search()` would select. Throws
+   * {@link WebError} when the capability cannot run, and `WEB_IMAGE_SEARCH_UNSUPPORTED`
+   * when the selected provider has no image search; no other provider is tried.
+   * The seam enforces `request.maxResults` as `search()` does.
+   * @param request - the query text, the query image, or both, and the optional result limit.
+   * @param signal - optional cancellation signal forwarded to the provider.
+   * @returns the matched images with their source pages, capped to `request.maxResults`.
+   */
+  async searchImages(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult> {
+    const provider = this.selectSearchProvider()
+    if (provider.searchImages === undefined) {
+      throw new WebError(`web search provider "${provider.id}" has no image search`, 'WEB_IMAGE_SEARCH_UNSUPPORTED')
+    }
+    return capSources(await provider.searchImages(request, signal), request.maxResults)
   }
 
   /**
@@ -315,8 +339,8 @@ function resolveProvider<P extends ResolvableProvider>(selection: Selection<P>):
   return single
 }
 
-/** Enforce `maxResults` on a search result: truncate `sources[]` and flag it. */
-function capSources(result: WebSearchResult, maxResults: number | undefined): WebSearchResult {
+/** Enforce `maxResults` on a search or image-search result: truncate `sources[]` and flag it. */
+function capSources<R extends WebSearchResult | WebImageSearchResult>(result: R, maxResults: number | undefined): R {
   if (maxResults === undefined || result.sources.length <= maxResults) return result
   return { ...result, sources: result.sources.slice(0, maxResults), truncated: true }
 }

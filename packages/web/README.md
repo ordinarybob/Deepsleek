@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The `web/` packages expose `web_search` and `web_fetch`. Mount a search provider such as Exa or Perplexity and configure its key to search. The HTTP fetch provider can retrieve pages without a search credential.
+The `web/` packages expose `web_search` (for pages and images) and `web_fetch`. Mount a search provider such as Exa or Perplexity and configure its key to search. The HTTP fetch provider can retrieve pages without a search credential.
 
 ## Table of Contents
 

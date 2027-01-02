@@ -7,11 +7,17 @@ import type {
 import { completeResponsesEvents } from './responses-fixture.ts'
 
 const MAX_REQUEST_BYTES = 1_048_576
+const REQUEST_FAILED = 'DeepSeek bridge request failed'
+
+/** Only bridge-authored messages may reach the test assertion. */
+class BridgeFailure extends Error {}
 
 /** One running test-only Responses-to-DeepSeek bridge. */
 export interface DeepSeekResponsesBridge {
   readonly baseUrl: string
   readonly completedRequests: number
+  /** The first request's safe diagnostic, preserved across Codex retries. */
+  readonly failure: string | undefined
   close(): Promise<void>
 }
 
@@ -22,7 +28,7 @@ function readRequest(request: IncomingMessage): Promise<string> {
     request.on('data', (chunk: string) => {
       body += chunk
       if (Buffer.byteLength(body) > MAX_REQUEST_BYTES) {
-        request.destroy(new Error('DeepSeek bridge request exceeded its byte limit'))
+        request.destroy(new BridgeFailure('DeepSeek bridge request exceeded its byte limit'))
       }
     })
     request.on('end', () => { resolve(body) })
@@ -56,8 +62,9 @@ async function completeWithDeepSeek(
   baseURL: string,
   authorization: string,
   task: string,
+  fetchUpstream: typeof fetch,
 ): Promise<string> {
-  const response = await fetch(`${baseURL}/chat/completions`, {
+  const response = await fetchUpstream(`${baseURL}/chat/completions`, {
     method: 'POST',
     redirect: 'error',
     headers: {
@@ -74,20 +81,29 @@ async function completeWithDeepSeek(
         { role: 'user', content: task },
       ],
       temperature: 0,
+      // Reasoning shares the nonce's output budget.
+      thinking: { type: 'disabled' },
       max_tokens: 64,
       stream: false,
     }),
   })
   if (!response.ok) {
     void response.body?.cancel()
-    throw new Error(`DeepSeek bridge upstream returned HTTP ${response.status}`)
+    throw new BridgeFailure(`DeepSeek bridge upstream returned HTTP ${response.status}`)
   }
   const payload = await response.json() as {
-    choices?: Array<{ message?: { content?: unknown } }>
+    choices?: Array<{ finish_reason?: unknown; message?: { content?: unknown } }>
   }
-  const content = payload.choices?.[0]?.message?.content
+  const choice = payload.choices?.[0]
+  if (choice?.finish_reason === 'length') {
+    throw new BridgeFailure('DeepSeek bridge upstream hit the token limit (finish_reason=length)')
+  }
+  if (choice?.finish_reason !== 'stop') {
+    throw new BridgeFailure('DeepSeek bridge upstream did not report finish_reason=stop')
+  }
+  const content = choice.message?.content
   if (typeof content !== 'string' || content.trim().length === 0) {
-    throw new Error('DeepSeek bridge upstream returned no text')
+    throw new BridgeFailure('DeepSeek bridge upstream returned no text')
   }
   return content
 }
@@ -103,17 +119,20 @@ function closeServer(server: Server): Promise<void> {
 }
 
 /**
- * Start the single-purpose loopback bridge used by the Codex credentialed e2e.
+ * Forward only nonempty text from a normally completed Chat Completions request.
  * @param nonce - unique answer the incoming Responses task must request.
  * @param baseURL - explicitly configured Chat Completions API root.
- * @returns loopback endpoint, completion count, and close operation.
+ * @param fetchUpstream - Chat Completions transport for this bridge.
+ * @returns caller-owned loopback bridge with the first request's outcome.
  */
 export async function startDeepSeekResponsesBridge(
   nonce: string,
   baseURL: string,
+  fetchUpstream: typeof fetch = fetch,
 ): Promise<DeepSeekResponsesBridge> {
   let seenRequests = 0
   let completedRequests = 0
+  let failure: string | undefined
   const openResponses = new Set<ServerResponse>()
   const server = createServer((request, response) => {
     openResponses.add(response)
@@ -136,14 +155,14 @@ export async function startDeepSeekResponsesBridge(
         || !authorization.startsWith('Bearer ')
         || authorization.length === 'Bearer '.length
       ) {
-        throw new Error('Codex DeepSeek bridge received no bearer credential')
+        throw new BridgeFailure('Codex DeepSeek bridge received no bearer credential')
       }
       const body = JSON.parse(await readRequest(request)) as Record<string, unknown>
       const task = taskText(body)
       if (!task.includes(nonce)) {
-        throw new Error('Codex DeepSeek bridge request omitted the expected nonce')
+        throw new BridgeFailure('Codex DeepSeek bridge request omitted the expected nonce')
       }
-      const text = await completeWithDeepSeek(baseURL, authorization, task)
+      const text = await completeWithDeepSeek(baseURL, authorization, task, fetchUpstream)
       completedRequests += 1
       response.writeHead(200, {
         'content-type': 'text/event-stream',
@@ -155,11 +174,12 @@ export async function startDeepSeekResponsesBridge(
         response.write(`data: ${JSON.stringify(event)}\n\n`)
       }
       response.end('data: [DONE]\n\n')
-    })().catch(() => {
+    })().catch((error: unknown) => {
+      failure ??= error instanceof BridgeFailure ? error.message : REQUEST_FAILED
       if (!response.headersSent) {
         response.writeHead(502, { 'content-type': 'application/json' })
       }
-      response.end(JSON.stringify({ error: { message: 'DeepSeek bridge request failed' } }))
+      response.end(JSON.stringify({ error: { message: REQUEST_FAILED } }))
     })
   })
   await new Promise<void>((resolve, reject) => {
@@ -176,6 +196,7 @@ export async function startDeepSeekResponsesBridge(
   return {
     baseUrl: `http://127.0.0.1:${address.port}/v1`,
     get completedRequests(): number { return completedRequests },
+    get failure(): string | undefined { return failure },
     async close(): Promise<void> {
       for (const response of openResponses) response.destroy()
       await closeServer(server)

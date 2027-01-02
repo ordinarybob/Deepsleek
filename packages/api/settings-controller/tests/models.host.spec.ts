@@ -57,12 +57,12 @@ const REASONING: LlmModelReasoningInfo = {
 async function boot() {
   const ctx = new Context()
   let selection: ModelCatalogSelection = { provider: 'deepseek-official', model: 'deepseek-chat' }
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => selection,
     saveSelection: (next: ModelCatalogSelection) => { selection = next; return Promise.resolve() },
   } as never)
-  await ctx.plugin(ModelController)
+  await ctx.use(ModelController)
   return { ctx, models: ctx.modelController }
 }
 
@@ -73,8 +73,8 @@ describe('models catalog', () => {
       expect(await models.catalog()).not.toHaveProperty('auxiliarySlots')
       const task = { id: 'title', label: 'Title', defaultModel: 'auxiliary', defaultEffort: 'lowest' } as const
       AuxiliaryModel.bindSlot(ctx, task)
-      await ctx.plugin(AuxiliaryModel)
-      await ctx.fiber.await()
+      await ctx.use(AuxiliaryModel)
+      await ctx.fiber
       expect((await models.catalog()).auxiliarySlots).toEqual([{ ...task, settingsNs: 'auxiliary-model-title' }])
     } finally {
       await ctx.fiber.dispose()
@@ -85,7 +85,7 @@ describe('models catalog', () => {
     const { ctx, models } = await boot()
     try {
       const target = { provider: 'custom', model: 'light' }
-      await ctx.plugin(AuxiliaryModel, { candidates: [{ provider: 'primary', model: 'first' }, target] })
+      await ctx.use(AuxiliaryModel, { candidates: [{ provider: 'primary', model: 'first' }, target] })
       expect((await models.catalog()).auxiliaryAutomatic).toBe('primary')
       const adapter = new CatalogAdapter('Custom', [{ provider: target.provider, id: target.model, name: 'Light' }])
       const reads = vi.spyOn(adapter, 'listModels')

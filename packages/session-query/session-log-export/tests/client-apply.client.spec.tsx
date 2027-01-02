@@ -38,7 +38,7 @@ function injectedOf(entry: { inject?: ((...args: never[]) => object) | undefined
 async function bench() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const slots = ctx.get('slots') as SlotRegistry
   const declaration = declare(slots)
   ctx.provide('locale', new LocaleRuntime(ctx))
@@ -50,8 +50,8 @@ async function bench() {
   const close = vi.fn(() => { active.set(null) })
   ctx.provide('contextMenus', { active, open, close, register: registry.register.bind(registry) } as never)
   const menu = () => registry.resolve({ kind: 'sessionHeader', value: { sessionId: SID } })
-  const fiber = ctx.plugin({ inject: [...inject], apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply })
+  await fiber
   return { ctx, slots, declaration, fiber, registry, menu, active, open, close, failed }
 }
 

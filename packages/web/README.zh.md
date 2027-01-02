@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-`web/` 包提供 `web_search` 与 `web_fetch` 工具。挂载 Exa 或 Perplexity 等搜索提供方并配置密钥后即可搜索。HTTP 抓取提供方无需搜索凭据即可获取页面。
+`web/` 包提供 `web_search`（页面与图片搜索）与 `web_fetch` 工具。挂载 Exa 或 Perplexity 等搜索提供方并配置密钥后即可搜索。HTTP 抓取提供方无需搜索凭据即可获取页面。
 
 ## 目录
 

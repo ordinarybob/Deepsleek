@@ -11,13 +11,12 @@
 各平台可执行文件是构建产物，不检入 git。请在仓库根目录运行构建：
 
 ```sh
-pnpm install
 pnpm exec tsx scripts/build-exe-for-python-sdk.ts
 ```
 
 使用 `--skip-build` 可复用已有的 `lib/` 文件。在 Linux 上，SDK 构建脚本仍会在部署前准备原生资源。仓库根目录的 `pnpm run build:native-system` 只构建当前主机的扩展。构建 SDK 无需单独执行原生构建步骤。
 
-如需选择平台，请使用 `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64`。每个目标都应在其原生架构上构建。产物写入 `dist-exe/`，脚本会将所选载体同步到 `python/sdk-runtime/`。Windows 会生成 `.exe` 与 `-rg.exe`。macOS 构建还会同步 `node-pty` 所需的配套 spawn 辅助程序。
+如需选择平台，请使用 `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64`。每个目标都应在其原生架构上构建。产物写入 `dist-exe/`，脚本会将所选载体同步到 `python/sdk-runtime/`。Linux 会在可执行文件旁放置 `-landlock-run` 启动器。Windows 会生成 `.exe` 与 `-rg.exe`。macOS 构建还会同步 `node-pty` 所需的配套 spawn 辅助程序。
 
 通过 `--serial-build` 让工作区构建每次只执行一项检查或编译任务。
 

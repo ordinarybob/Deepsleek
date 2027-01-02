@@ -4,7 +4,7 @@ Identify the running installation before using any checkout. Keep lookups read-o
 
 ## Identify the installation
 
-Print only the needed variables. In bash use `printf '%s\n' "$DSH_PROFILE" "$DSH_INSTALL_DIR" "$DSH_NODE_EXECUTABLE"`. In PowerShell use `$env:DSH_PROFILE; $env:DSH_INSTALL_DIR; $env:DSH_NODE_EXECUTABLE`. Keep the loaded skill's Base directory. Check ASAR or source markers even for `DSH_PROFILE=desktop` (includes development launches) or `web` (installed or source). `DSH_PROFILE_DIR` is for the user's profile and plugins. Standard and Creator identify agent modes.
+Print only the needed variables. In bash use `printf '%s\n' "$DSH_PROFILE" "$DSH_INSTALL_DIR" "$DSH_NODE_EXECUTABLE"`. In PowerShell use `$env:DSH_PROFILE; $env:DSH_INSTALL_DIR; $env:DSH_NODE_EXECUTABLE`. Keep the loaded skill's Base directory. Check ASAR or source markers even for `DSH_PROFILE=desktop` (includes development launches) or `web` (installed or source). `DSH_PROFILE_DIR` is for the user's profile and plugins. Agent Mode and Legacy mode are session modes; neither identifies an installation layout.
 
 Use `cordis_inspect` on Host `Runtime.getVersion` if available. Check `DSH_INSTALL_DIR/package.json` for `@deepseek-ai/dsh` and its version. A copy in the profile's `node_modules` may be stale. Resolve symlinks before comparing directories. If variables are missing, check the loaded skill's location or an inspected package directory and report any unverified facts. Never change profiles to obtain tools.
 

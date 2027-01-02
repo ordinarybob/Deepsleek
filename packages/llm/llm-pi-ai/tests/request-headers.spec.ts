@@ -24,8 +24,8 @@ async function harness(baseURL: string, otherURL?: string, headers?: Record<stri
   vi.stubEnv('PI_HEADERS_KEY', 'fixture-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { deepseek: {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { deepseek: {
     apiKeyEnv: 'PI_HEADERS_KEY', baseURL,
     headers: { 'X-Company': 'static', 'X-Request-Session': 'static-session', ...headers },
   }, ...otherURL === undefined ? {} : { gateway: {
@@ -45,8 +45,8 @@ it.each([
   vi.stubEnv('PI_HEADERS_KEY', 'fixture-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { gateway: {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { gateway: {
     apiKeyEnv: 'PI_HEADERS_KEY', api, models: [{ id: 'gateway-model' }],
     baseURL: api === 'google-generative-ai' ? `${source.url}/v1beta` : source.url,
     headers: { 'X-Deployment-Key': 'fixture-deployment' },

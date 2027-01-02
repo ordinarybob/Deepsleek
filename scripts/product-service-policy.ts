@@ -10,6 +10,7 @@ export const REMOVED_SERVICES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-client-ui-settings-session-log',
   '@deepseek-ai/dsh-command-feedback',
   '@deepseek-ai/dsh-deepseek-account',
+  '@deepseek-ai/dsh-deepseek-account-notifications',
   '@deepseek-ai/dsh-deepseek-account-platform',
   '@deepseek-ai/dsh-deepseek-chat-import',
   '@deepseek-ai/dsh-desktop-publisher',

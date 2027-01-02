@@ -46,7 +46,7 @@ async function host(key: string | undefined = 'fixture-api-key') {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   return { ctx, diagnostics, warn }
 }
 const ids = async (ctx: Context) => (await ctx.llm.listModels('deepseek-official')).map(model => model.id)
@@ -55,7 +55,7 @@ it('discovers the built-in catalog without using the API key when no endpoint is
   const { ctx } = await host()
   vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
   const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'))
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const live = await liveConfig(ctx, ApiKey, {})
   const directory = () => ctx.llm.listConfigurableProviders()[0]
   expect(directory()?.baseURLEnv).toEqual(['DEEPSEEK_BASE_URL'])
@@ -73,7 +73,7 @@ it('withholds the key when the endpoint is removed before a pending listing read
   const { ctx } = await host()
   vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
   const requests = officialListing(listing(FLASH))
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const live = await liveConfig(ctx, ApiKey, { baseURL: 'https://api.deepseek.com/anthropic' })
   // The caller has selected the old listing URL. Let the Loader remove it before the cache asks for a key.
   const lookup = vi.spyOn(ModelListingCache.prototype, 'view')
@@ -93,8 +93,8 @@ it('withholds the key when the endpoint is removed before a pending listing read
 it('follows the official listing while the catalog is the built-in one', async () => {
   const requests = officialListing(listing(FLASH, { ...PRO, id: 'deepseek-v5', ...requires('0.0.1') }, PRO))
   const { ctx, diagnostics } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, {})
   expect(await ids(ctx)).toEqual(['deepseek-flash', 'deepseek-v5', 'deepseek-v4-pro'])
   await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-flash')).resolves.toMatchObject({
     context: { contextWindow: 1_048_576 }, systemPromptUpdate: 'in-history', toolUpdate: 'addition-only', inputModalities: ['text', 'image'],
@@ -107,23 +107,23 @@ it('advertises listed badges only while it follows the listing', async () => {
   const badge = { text: '1017', tone: 'info' }
   officialListing(listing({ ...FLASH, client_metadata: { 'deepseek-harness': { badge } } }, PRO))
   const { ctx } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, {})
   const listed = await ctx.llm.listModels('deepseek-official')
   expect(listed.map(model => [model.id, model.badge])).toEqual([['deepseek-flash', badge], ['deepseek-v4-pro', undefined]])
   await expect(ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-flash')).resolves.not.toHaveProperty('badge')
 
   const other = await host()
-  await other.ctx.plugin(DeepSeekAuth)
-  await other.ctx.plugin(ApiKey, { baseURL: 'http://127.0.0.1:9/anthropic' })
+  await other.ctx.use(DeepSeekAuth)
+  await other.ctx.use(ApiKey, { baseURL: 'http://127.0.0.1:9/anthropic' })
   expect((await other.ctx.llm.listModels('deepseek-official')).some(model => model.badge !== undefined)).toBe(false)
 })
 
 it('keeps a customized catalog without requesting the listing', async () => {
   const requests = officialListing(listing(FLASH))
   const { ctx } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, { models: [{ id: 'custom', name: 'Custom' }] })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, { models: [{ id: 'custom', name: 'Custom' }] })
   expect(await ids(ctx)).toEqual(['custom'])
   await expect(ctx.llm.resolveModelInfo('deepseek-official', 'custom')).resolves.toMatchObject({ name: 'Custom' })
   expect(requests).toEqual([])
@@ -132,8 +132,8 @@ it('keeps a customized catalog without requesting the listing', async () => {
 it('serves the built-in catalog on another endpoint without requesting a listing', async () => {
   const requests = officialListing(listing(FLASH))
   const { ctx } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, { baseURL: 'http://127.0.0.1:9/anthropic' })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, { baseURL: 'http://127.0.0.1:9/anthropic' })
   expect(await ids(ctx)).toEqual(BUILT_IN)
   expect(requests).toEqual([])
 })
@@ -141,8 +141,8 @@ it('serves the built-in catalog on another endpoint without requesting a listing
 it('falls back to the built-in catalog when the listing fails', async () => {
   officialListing(() => new Response('down', { status: 503 }))
   const { ctx, warn } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, {})
   expect(await ids(ctx)).toEqual(BUILT_IN)
   expect(warn).toHaveBeenCalledExactlyOnceWith('[llm-deepseek-api-key]', expect.stringContaining('using the bundled catalog') as string)
 })
@@ -152,8 +152,8 @@ it('refuses listed models this build cannot serve before any inference request',
     FLASH, { ...PRO, id: 'deepseek-v5' }, { ...PRO, id: 'deepseek-v5-next', ...requires('99.0.0-alpha.1') }, { id: 'deepseek-v4-pro' },
   ))
   const { ctx, warn } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, {})
   expect(await ids(ctx)).toEqual(['deepseek-flash'])
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v4-pro' })).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v5' })).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
@@ -167,7 +167,7 @@ it("leaves a malformed replacement key to the request instead of refusing by the
   const requests = officialListing(listing(FLASH, PRO, { ...PRO, id: 'deepseek-v5-next', ...requires('99.0.0-alpha.1') }))
   const { ctx } = await host()
   vi.stubEnv('MALFORMED_DEEPSEEK_API_KEY', 'invalid\nheader')
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const live = await liveConfig(ctx, ApiKey, {})
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-official', model: 'deepseek-v5-next' })).rejects.toMatchObject({ code: 'CLIENT_UPGRADE_REQUIRED' })
   await live.update({ apiKeyEnv: 'MALFORMED_DEEPSEEK_API_KEY' })
@@ -184,8 +184,8 @@ it('lets a caller abandon the first listing wait', async () => {
     }, { once: true })
   }))
   const { ctx } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, {})
   const caller = new AbortController()
   const pending = ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-flash', caller.signal)
   await started.promise
@@ -196,8 +196,8 @@ it('lets a caller abandon the first listing wait', async () => {
 it.each([[{}], [{ models: [{ id: 'custom' }] }]])('hides the route without a key and requests nothing for %j', async (config) => {
   const requests = officialListing(listing(FLASH))
   const { ctx } = await host('')
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, config)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, config)
   expect(await ids(ctx)).toEqual([])
   expect(requests).toEqual([])
 })
@@ -205,7 +205,7 @@ it.each([[{}], [{ models: [{ id: 'custom' }] }]])('hides the route without a key
 it('reloads the listing once when the catalog returns to the built-in one', async () => {
   const requests = officialListing((_request, index) => (index === 0 ? listing(FLASH, PRO) : listing(FLASH, PRO, { ...PRO, id: 'deepseek-v5', ...requires('0.0.1') }))())
   const { ctx } = await host()
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const live = await liveConfig(ctx, ApiKey, {})
   expect(await ids(ctx)).toEqual(BUILT_IN)
   await live.update({ models: [{ id: 'custom' }] })
@@ -219,7 +219,7 @@ it('reloads the listing once when the catalog returns to the built-in one', asyn
 it('keeps following the listing across an update the adapter rejects', async () => {
   const requests = officialListing(listing(FLASH, PRO))
   const { ctx } = await host()
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const live = await liveConfig(ctx, ApiKey, {})
   expect(await ids(ctx)).toEqual(BUILT_IN)
   await live.update({ thinking: 'disabled', reasoningEffort: 'high' })
@@ -234,8 +234,8 @@ it.each([undefined, null])('refreshes badges on the next catalog access and stay
   let badge: { text: string; tone: string } | null | undefined = { text: 'New', tone: 'info' }
   const requests = officialListing(() => listing({ ...FLASH, client_metadata: { 'deepseek-harness': { badge } } })())
   const { ctx } = await host()
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(ApiKey, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(ApiKey, {})
   const changed = vi.fn()
   ctx.on('llm/models-updated', changed)
   expect((await ctx.llm.listModels('deepseek-official'))[0]?.badge?.text).toBe('New')

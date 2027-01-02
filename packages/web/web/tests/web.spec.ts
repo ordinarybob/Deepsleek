@@ -4,6 +4,8 @@ import WebRuntime, {
   WebError,
   type WebFetchProvider,
   type WebFetchResult,
+  type WebImageSearchRequest,
+  type WebImageSearchResult,
   type WebSearchProvider,
   type WebSearchRequest,
   type WebSearchResult,
@@ -36,7 +38,7 @@ function fetchResult(marker: string): WebFetchResult {
 /** Mount a WebRuntime on a fresh root context with the given config. */
 async function mountWeb(config: { searchProvider?: string; fetchProvider?: string } = {}): Promise<{ ctx: Context; web: WebRuntime }> {
   const ctx = new Context()
-  await ctx.plugin(WebRuntime, config)
+  await ctx.use(WebRuntime, config)
   return { ctx, web: ctx.web }
 }
 
@@ -66,9 +68,10 @@ describe('WebRuntime registration', () => {
 
   it('disposes provider registrations when the contributing fiber is disposed (HMR safety)', async () => {
     const { ctx, web } = await mountWeb()
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.web.registerSearchProvider(makeSearchProvider('exa', available, () => Promise.resolve(searchResult('exa'))))
     }, { inject: ['web'] }))
+    await fiber
     await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'exa' })
     await fiber.dispose()
     await expect(web.search({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_UNAVAILABLE' }))
@@ -148,9 +151,10 @@ describe('WebRuntime provider listing', () => {
     const { ctx, web } = await mountWeb()
     let changes = 0
     ctx.on('web/providers-changed', () => { changes += 1 })
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.web.registerSearchProvider({ ...makeSearchProvider('custom', available, () => Promise.resolve(searchResult('custom'))), title: 'Custom' })
     }, { inject: ['web'] }))
+    await fiber
     expect(web.listProviders().search).toEqual([{ id: 'custom', title: 'Custom' }])
     expect(changes).toBe(1)
     await fiber.dispose()
@@ -341,6 +345,70 @@ describe('WebRuntime maxResults enforcement', () => {
     const result = await web.search({ query: 'q' })
     expect(result.sources).toHaveLength(2)
     expect(result.truncated).toBe(false)
+  })
+})
+
+describe('WebRuntime image search', () => {
+  const image = { url: 'https://img.test/a.png' }
+
+  /** A search provider that also answers image searches and records their requests. */
+  function imageProvider(id: string, sources: WebImageSearchResult['sources'], seen: WebImageSearchRequest[] = []): WebSearchProvider {
+    return {
+      ...makeSearchProvider(id, available, () => Promise.resolve(searchResult('pages'))),
+      searchImages: (request) => {
+        seen.push(request)
+        return Promise.resolve({ sources, truncated: false })
+      },
+    }
+  }
+
+  it('runs the image search of the provider search() selects and passes the request through', async () => {
+    const { web } = await mountWeb({ searchProvider: 'img' })
+    const seen: WebImageSearchRequest[] = []
+    web.registerSearchProvider(imageProvider('img', [{ url: 'https://page.test', image }], seen))
+    web.registerSearchProvider(makeSearchProvider('other', available, () => Promise.resolve(searchResult('pages'))))
+    const request: WebImageSearchRequest = { query: 'q', image: { kind: 'url', url: 'https://query.test/q.png' }, maxResults: 5 }
+    await expect(web.searchImages(request)).resolves.toEqual({ sources: [{ url: 'https://page.test', image }], truncated: false })
+    expect(seen).toEqual([request])
+  })
+
+  it('fails as WEB_IMAGE_SEARCH_UNSUPPORTED when the selected provider has no image search, without trying another', async () => {
+    const { web } = await mountWeb({ searchProvider: 'deepseek-official' })
+    const seen: WebImageSearchRequest[] = []
+    web.registerSearchProvider(imageProvider('deepseek-search-api', [], seen))
+    web.registerSearchProvider(makeSearchProvider('deepseek-official', available, () => Promise.resolve(searchResult('messages'))))
+    await expect(web.searchImages({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_IMAGE_SEARCH_UNSUPPORTED' }))
+    expect(seen).toEqual([])
+  })
+
+  it('reports the selection failure of search()', async () => {
+    const { web } = await mountWeb()
+    await expect(web.searchImages({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_UNAVAILABLE' }))
+  })
+
+  it('truncates sources to maxResults and sets truncated', async () => {
+    const { web } = await mountWeb()
+    web.registerSearchProvider(imageProvider('img', [
+      { url: 'https://1', image }, { url: 'https://2', image }, { url: 'https://3', image },
+    ]))
+    const result = await web.searchImages({ query: 'q', maxResults: 2 })
+    expect(result.sources.map(source => source.url)).toEqual(['https://1', 'https://2'])
+    expect(result.truncated).toBe(true)
+  })
+
+  it('propagates the abort signal to the provider', async () => {
+    const { web } = await mountWeb()
+    let received: AbortSignal | undefined
+    web.registerSearchProvider({
+      ...makeSearchProvider('img', available, () => Promise.resolve(searchResult('pages'))),
+      searchImages: (_request, signal) => {
+        received = signal
+        return Promise.resolve({ sources: [], truncated: false })
+      },
+    })
+    const controller = new AbortController()
+    await web.searchImages({ query: 'q' }, controller.signal)
+    expect(received).toBe(controller.signal)
   })
 })
 

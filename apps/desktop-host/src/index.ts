@@ -146,8 +146,8 @@ async function main(): Promise<void> {
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
   control.inspectQuit = installDesktopQuitInspection(ctx)
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
-  await ctx.plugin(sharedTexture)
-  await ctx.plugin(DesktopAuthentication, { readSecret: () => secret }).await()
+  await ctx.use(sharedTexture)
+  await ctx.use(DesktopAuthentication, { readSecret: () => secret })
   if (!canPublish()) return
   const admission = ctx.connection.authentication.authenticate({
     headers: { cookie: `dsh-desktop-session=${secret}` },

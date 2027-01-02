@@ -180,7 +180,7 @@ def test_explicit_mode_wins_over_env_mode(monkeypatch: pytest.MonkeyPatch) -> No
     assert args[0].endswith(("-x64", "-arm64", "-win-x64.exe"))
 
 
-def test_runtime_requires_spawn_helper_only_on_macos(
+def test_runtime_requires_platform_helpers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     executable = _runtime_files(tmp_path)
@@ -191,6 +191,13 @@ def test_runtime_requires_spawn_helper_only_on_macos(
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "macos-arm64")
     with pytest.raises(FileNotFoundError, match="node-pty spawn helper"):
         runtime.bundled_runtime_path()
+    linux = _runtime_files(tmp_path, "linux-x64")
+    _resource_sidecars(linux)
+    monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
+    with pytest.raises(FileNotFoundError, match="Landlock launcher"):
+        runtime.bundled_runtime_path()
+    Path(f"{linux}-landlock-run").touch(mode=0o755)
+    assert runtime.bundled_runtime_path() == linux
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: _INSTALLED_TARGET)
     assert runtime.bundled_runtime_path() == executable
 
@@ -240,6 +247,8 @@ def test_runtime_requires_complete_resource_sidecars(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     executable = _runtime_files(tmp_path)
+    if _INSTALLED_TARGET.startswith("linux-"):
+        Path(f"{executable}-landlock-run").touch(mode=0o755)
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: _INSTALLED_TARGET)
 
@@ -357,6 +366,8 @@ def test_runtime_starts_independently_of_office_engine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, native_targets: tuple[str, ...],
 ) -> None:
     executable = _runtime_files(tmp_path, target)
+    if target.startswith("linux-"):
+        Path(f"{executable}-landlock-run").touch(mode=0o755)
     if target.startswith("macos-"):
         Path(f"{executable}-spawn-helper").touch()
     office = _resource_sidecars(executable, native_targets)

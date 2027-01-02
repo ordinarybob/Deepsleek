@@ -100,10 +100,10 @@ class E2eAttachmentStore extends AttachmentStore {
 async function harness(model: string, config: Partial<Config> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(E2eAttachmentStore)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(LlmDeepSeek, {
+  await ctx.use(LlmRuntime)
+  await ctx.use(E2eAttachmentStore)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(LlmDeepSeek, {
     baseURL,
     ...model === VISION ? { models: [{ id: VISION, inputModalities: ['text', 'image'] }] } : {},
     ...config,
@@ -145,10 +145,10 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !baseURL)('llm-deepseek e2e (re
   it.skipIf(process.env.DEEPSEEK_FLASH_E2E !== '1')('deepseek-flash accepts images and retains system updates', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LocalAttachments)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL, maxTokens: 4096 })
+    await ctx.use(LlmRuntime)
+    await ctx.use(LocalAttachments)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL, maxTokens: 4096 })
     const model = 'deepseek-flash'
     await expect(ctx.llm.resolveModelInfo('deepseek-official', model)).resolves.toMatchObject({
       inputModalities: ['text', 'image'], systemPromptUpdate: 'in-history',
@@ -176,7 +176,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !baseURL)('llm-deepseek e2e (re
     const key = process.env.DEEPSEEK_API_KEY
     if (key === undefined) throw new Error('e2e ran without DEEPSEEK_API_KEY')
     const ctx = await harness(VISION, { baseURL })
-    await ctx.plugin(E2eAttachmentStore)
+    await ctx.use(E2eAttachmentStore)
     const attachments = ctx.attachments as E2eAttachmentStore
     let uploadedFile: Protocol.DeepSeekFileIdType | undefined
     const nativeFetch = globalThis.fetch
@@ -229,10 +229,10 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !baseURL)('llm-deepseek e2e (re
       vi.stubEnv('DEEPSEEK_API_KEY', '')
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-      await ctx.plugin(DeepSeekAuth)
-      await ctx.plugin(LlmDeepSeek, { baseURL })
+      await ctx.use(LlmRuntime)
+      await ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+      await ctx.use(DeepSeekAuth)
+      await ctx.use(LlmDeepSeek, { baseURL })
 
       const result = await assemble(ctx, {
         model: FLASH,

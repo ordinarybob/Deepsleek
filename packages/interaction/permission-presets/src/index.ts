@@ -1,6 +1,6 @@
 /**
  * Records preset intent even when two presets share settings. Write changed sandbox and approval values
- * through their own setters. Session-only presets cannot become defaults.
+ * through their own setters. A saved Auto default uses the composed preset, if available, while Auto is absent.
  * @see [Write path](../README.md#write-path)
  * @module dsh-permission-presets
  */
@@ -23,10 +23,10 @@ import { SANDBOX_MODES, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-shell'
 import type { ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { APPROVAL_POLICIES, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
-import { RUN_CODE_NAME, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 // Type-only: resolves the required projection service and optional settings/command children.
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-commands'
+import { RUN_CODE_NAME, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {
   PermissionCatalog,
   PermissionPresetSetRequest,
@@ -72,13 +72,14 @@ export interface PresetSpec {
  */
 export const CUSTOM_PRESET = 'custom'
 
-/** Canonical identity of the experimental per-call review preset. */
+/** Canonical identity of the experimental per-response review preset. */
 export const AUTO_PRESET = 'auto'
 
 /**
- * Fixed execution bundle for the live Auto integration. `ask` routes reviewer
- * denials to the user; a stored Auto identity also matches `never`, which a
- * delegated child pins so its reviewer denials stay final.
+ * Fixed execution bundle for the live Auto integration. Reviewer denials are
+ * final under either policy; the approval policy only decides whether a failed
+ * review can ask the user. `ask` lets it ask; a stored Auto identity also
+ * matches `never`, which a delegated child pins so a failed review fails its calls.
  */
 const AUTO_PRESET_SPEC: PresetSpec = {
   sandbox: 'danger-full-access',
@@ -161,35 +162,36 @@ export interface PermissionSettings {
   defaultPreset: string
 }
 
-/** The {@link PermissionPresetService} config: preset table and composition default. */
+/** The {@link PermissionPresetService} config: preset table, composition default, and confirmation opt-outs. */
 export interface Config {
   /**
    * The preset table: name → knob bundle. Defaults to `workspace-write`
    * (workspace-write + ask) and `danger-full-access` (danger-full-access +
    * never). The names `custom` and `auto` are reserved for derived state and
-   * the Auto review integration respectively.
+   * the Auto mode integration respectively.
    */
   presets: Record<string, PresetSpec>
   /**
    * Default for new sessions. When omitted, the preset matching the composed
-   * sandbox and approval defaults is used.
+   * sandbox and approval defaults is used. May name a dynamically contributed
+   * preset such as `auto`; when that integration is absent, it falls back to
+   * the composed default.
    */
   defaultPreset: Volatile<string | undefined>
+  /**
+   * Preset ids whose GUI risk confirmation dialog is skipped. Persisted on the
+   * permission namespace so any gated mode can opt out of repeated prompts.
+   */
+  skipConfirmations: Volatile<string[]>
 }
 
 /**
- * Render a failed switch for the Remote caller. `emit()` aggregates listener
- * failures, so prefer their messages over the wrapper text; a fence or
- * validation hint must survive the round trip.
+ * Render a failed switch for the Remote caller, keeping the admission or
+ * validation reason visible instead of a wrapper message.
  * @param error - the thrown value from the preset application.
- * @returns the actionable message, joined when several listeners failed.
+ * @returns the actionable message.
  */
 function failureMessage(error: unknown): string {
-  if (error instanceof AggregateError) {
-    /* v8 ignore next -- listener failures are Error instances */
-    return error.errors.map(member => member instanceof Error ? member.message : String(member)).join('; ')
-  }
-  /* v8 ignore next -- the setters and the log append only throw Error subclasses */
   return error instanceof Error ? error.message : String(error)
 }
 
@@ -218,6 +220,7 @@ export class PermissionPresetService extends TypertRemoteService {
       },
     }),
     defaultPreset: z.string().volatile(),
+    skipConfirmations: z.array(z.string()).default([]).volatile(),
   })
 
   static inject = ['shell', 'approval', 'sessions', 'agents', 'sessionProjections']
@@ -244,15 +247,21 @@ export class PermissionPresetService extends TypertRemoteService {
       throw new Error('permission: the mounted bash executor does not confine (no sandboxMode) — presets bundle a sandbox mode, so composing this plugin over an unconfined executor is a misconfiguration')
     }
     const inferredDefault = this.derive(EMPTY_KNOBS)
-    const defaultPreset = config.defaultPreset.get() ?? inferredDefault
-    if (defaultPreset === CUSTOM_PRESET) {
+    const configuredDefault = config.defaultPreset.get()
+    if (configuredDefault === CUSTOM_PRESET) {
+      throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`permission: unknown default preset "${CUSTOM_PRESET}"`)
+    }
+    if (configuredDefault === undefined && inferredDefault === CUSTOM_PRESET) {
       throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')
     }
-    this.resolve(defaultPreset)
+    if (configuredDefault !== undefined && configuredDefault !== AUTO_PRESET) {
+      this.resolve(configuredDefault)
+    }
     this.defaultSettings = () => {
       const defaultPreset = config.defaultPreset.get() ?? inferredDefault
-      if (!Object.hasOwn(this.presets, defaultPreset)) throw new Error(`permission: unknown default preset "${defaultPreset}"`)
-      return { defaultPreset }
+      if (this.specOf(defaultPreset) !== undefined) return { defaultPreset }
+      if (defaultPreset === AUTO_PRESET && inferredDefault !== CUSTOM_PRESET) return { defaultPreset: inferredDefault }
+      throw new Error(`permission: unknown default preset "${defaultPreset}"`)
     }
   }
 
@@ -313,9 +322,8 @@ export class PermissionPresetService extends TypertRemoteService {
             this.apply(agent.session, name, (policy) => { this.ctx.approval.setPolicy(agent, policy) })
             return { kind: 'success', text: `preset ${name}` }
           } catch (error: unknown) {
-            // The write path is a dispatch (`sandbox/mode`, `approval/policy`),
-            // so a listener veto arrives as an AggregateError; surface the
-            // veto reason instead of the aggregate message.
+            // The write path rejects through `session/before-append`; surface
+            // its reason instead of a wrapper message.
             return { kind: 'error', text: failureMessage(error) }
           }
         },
@@ -338,9 +346,10 @@ export class PermissionPresetService extends TypertRemoteService {
    */
   @Remote('catalog')
   catalog(): PermissionCatalog {
+    const options = this.names.map(name => this.optionOf(name))
     return {
-      options: this.names.map(name => this.optionOf(name)),
-      defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)),
+      options,
+      defaultOptions: options,
       defaultPreset: this.defaultSettings().defaultPreset,
     }
   }
@@ -408,9 +417,9 @@ export class PermissionPresetService extends TypertRemoteService {
   }
 
   /**
-   * Publish the fixed current-session Auto preset for the calling
-   * integration's effect lifetime.
-   * @param admit - synchronous gate run before live Auto selection or restore.
+   * Publish the fixed Auto preset for the calling integration's effect
+   * lifetime.
+   * @param admit - synchronous gate run before live Auto selection, fresh-session default seeding, or restore.
    * @returns the async effect disposer that removes Auto.
    */
   registerAuto(admit: () => void): () => Promise<void> {
@@ -515,7 +524,13 @@ export class PermissionPresetService extends TypertRemoteService {
       return { value: CUSTOM_PRESET, name: 'Custom', description: 'Current sandbox and approval settings do not match a preset.' }
     }
     const spec = this.resolve(name)
-    return { value: name, name: spec.name ?? name, ...spec.description !== undefined ? { description: spec.description } : {} }
+    return {
+      value: name,
+      name: spec.name ?? name,
+      ...spec.description !== undefined ? { description: spec.description } : {},
+      // Auto runs without a sandbox and its warning comes from a separately loaded browser plugin.
+      ...name === AUTO_PRESET ? { requiresConfirmation: true as const } : {},
+    }
   }
 
   /**
@@ -550,9 +565,10 @@ export class PermissionPresetService extends TypertRemoteService {
    * Fill every missing permission fact during Agent creation. A
    * genuinely fresh session uses the current user default; seeded or partially
    * initialized sessions preserve their effective knob values and only gain
-   * the missing durable facts. During restore a registered Auto reviewer checks
-   * admission. Otherwise the saved Auto identity stays guarded until it registers.
-   * Creation before the permission reader is ready fails so the caller can roll back.
+   * the missing durable facts. A stored Auto identity requires its live
+   * integration and passes its admission check before
+   * creation completes. Creation while the permission reader is still registering
+   * fails so the publishing caller can roll back.
    */
   private pinInitialPermission(session: Session): void {
     const state = this.permissionState(session)
@@ -561,6 +577,7 @@ export class PermissionPresetService extends TypertRemoteService {
     if (preset === null && sandbox === null && approval === null && !seeded) {
       const name = this.defaultPreset
       const spec = this.resolve(name)
+      if (name === AUTO_PRESET) this.autoAdmit?.()
       session.append('permission/preset', { preset: name })
       setSandboxMode(session, spec.sandbox)
       setApprovalPolicy(session, spec.approval)

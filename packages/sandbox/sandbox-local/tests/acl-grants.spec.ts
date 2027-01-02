@@ -89,7 +89,8 @@ const HARNESS_DENY_READ = ['--deny-read', join(HARNESS_HOME, '.env')]
 
 async function setup(config: { readDeniedPaths?: string[] } = {}) {
   const ctx = new Context()
-  const fiber = await ctx.plugin(LocalSandboxProvider, config)
+  const fiber = ctx.use(LocalSandboxProvider, config)
+  await fiber
   const sandbox = ctx.sandbox as LocalSandboxProvider
   sandbox.internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
   return { ctx, sandbox, fiber }

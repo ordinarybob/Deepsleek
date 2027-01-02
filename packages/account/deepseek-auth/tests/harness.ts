@@ -39,7 +39,7 @@ export async function mount(planes: Planes = {}): Promise<Context> {
       describe: (ref: string) => Promise.resolve({ configured: (stored[ref]?.length ?? 0) > 0 }),
     } as never)
   }
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   return ctx
 }
 

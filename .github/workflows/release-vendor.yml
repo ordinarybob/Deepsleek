@@ -37,10 +37,10 @@ jobs:
         && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
         || 'ubuntu-24.04' }}
     steps:
-      # Complete history: the release scripts read tags.
+      # One commit is enough: the release steps read the working tree, not Git history or tags.
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
           clean: true
 

@@ -3,14 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/web.md
 /web-access:
-  en: d2b168afe048147f
-  zh: 9576573de7f93c67
+  en: 71c4bffde326a4b4
+  zh: 52484bdd1b61ddc4
 /web-access/why-one-capability-has-two-operations:
   en: 380da3cd0aabd52b
   zh: b6862290af670850
 /web-access/search-request-and-result:
-  en: aae36206db7d881a
-  zh: 3db415334859f12a
+  en: 3a517ee65e42ae13
+  zh: fce0b8f8d54f2e53
+/web-access/image-search-request-and-result:
+  en: 0e37d1eaf94d34ce
+  zh: d58ed226a571400d
 /web-access/fetch-request-and-result:
   en: b96bcdf42ced9eab
   zh: aa927e2450238557
@@ -21,8 +24,8 @@
   en: 6851874be5841d90
   zh: dc085bf3b82d77df
 /web-access/errors:
-  en: cda399e195258b07
-  zh: c544c11fa7f7d217
+  en: c9d1c46f01e31307
+  zh: 07eb1f24637d707d
 /web-access/the-service:
   en: c9e7dc85c08e64e1
   zh: 277c52aac58f42dc

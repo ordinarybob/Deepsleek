@@ -8,7 +8,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 async function mount(config: Partial<Config> = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config({ registryProbeEnabled: true, ...config }))
+  await ctx.use(PluginRegistryProbe, PluginRegistryProbe.Config({ registryProbeEnabled: true, ...config }))
   return { ctx, probe: ctx.pluginRegistryProbe }
 }
 
@@ -61,7 +61,7 @@ it('is disabled by default and performs no request', async () => {
   expect(PluginRegistryProbe.Config({}).registryProbeEnabled).toBe(false)
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config({}))
+  await ctx.use(PluginRegistryProbe, PluginRegistryProbe.Config({}))
   expect(await ctx.pluginRegistryProbe.fastest()).toBeNull()
   expect(fetch).not.toHaveBeenCalled()
 })

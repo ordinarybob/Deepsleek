@@ -100,7 +100,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
     const errors = captureErrors(ctx)
     const onCleanup = vi.fn()
     const onListening = vi.fn()
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'loopback-fixture-lifecycle-test',
       apply: testCtx => applyLoopbackServerEffect(testCtx, {
         label: 'loopback-fixture-lifecycle-test',

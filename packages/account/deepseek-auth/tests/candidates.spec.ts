@@ -38,9 +38,10 @@ describe('connections', () => {
 
   it('removes a connection with the plugin that made it', async () => {
     const ctx = await mount()
-    const plugin = await ctx.plugin({ name: 'route', inject: ['deepseekAuth'], apply: (scope: typeof ctx) => {
+    const plugin = ctx.use({ name: 'route', inject: ['deepseekAuth'], apply: (scope: typeof ctx) => {
       scope.effect(() => scope.deepseekAuth.connect('api-key', 'deepseek-official', () => ({ baseURL: ROUTE })))
     } })
+    await plugin
     expect(summary(ctx.deepseekAuth.candidates(request()))).toEqual(AUTHORIZED)
     expect(ctx.deepseekAuth.routeKind('deepseek-official')).toBe('api-key')
     expect(ctx.deepseekAuth.routeKind('custom')).toBeUndefined()

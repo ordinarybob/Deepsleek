@@ -207,8 +207,9 @@ describe('web-search-exa plugin registration', () => {
   it('registers the provider into ctx.web (HMR-safe)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ results: [] })))
     const ctx = new Context()
-    await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-    const fiber = await ctx.plugin(exaPlugin, { apiKey: 'exa-key' })
+    await ctx.use(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
+    const fiber = ctx.use(exaPlugin, { apiKey: 'exa-key' })
+    await fiber
     expect(ctx.web.listProviders().search).toEqual([{ id: 'exa', title: 'Exa' }])
     expect(ctx.web.providers().search).toEqual([{ id: 'exa', available: true }])
     await expect(ctx.web.search({ query: 'q' })).resolves.toMatchObject({ sources: [], truncated: false })
@@ -224,8 +225,9 @@ describe('web-search-exa plugin registration', () => {
   it('threads searchType, highlightsPerResult and numResults config into the request', async () => {
     const fetchMock = stubSearch()
     const ctx = new Context()
-    await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-    const fiber = await ctx.plugin(exaPlugin, { apiKey: 'exa-key', searchType: 'keyword', highlightsPerResult: 2, numResults: 9 })
+    await ctx.use(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
+    const fiber = ctx.use(exaPlugin, { apiKey: 'exa-key', searchType: 'keyword', highlightsPerResult: 2, numResults: 9 })
+    await fiber
     await ctx.web.search({ query: 'q' })
     const [, init] = fetchMock.mock.calls[0]!
     expect(JSON.parse(init.body)).toMatchObject({ type: 'keyword', contents: { highlights: { highlightsPerUrl: 2 } }, numResults: 9 })
@@ -238,8 +240,9 @@ describe('web-search-exa plugin registration', () => {
     try {
       const fetchMock = stubSearch()
       const ctx = new Context()
-      await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-      const fiber = await ctx.plugin(exaPlugin, {})
+      await ctx.use(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
+      const fiber = ctx.use(exaPlugin, {})
+      await fiber
       await ctx.web.search({ query: 'q' })
       const [url] = fetchMock.mock.calls[0]!
       expect(url).toBe('https://api.exa.ai/search')
@@ -255,8 +258,8 @@ describe('web-search-exa plugin registration', () => {
     delete process.env.EXA_API_KEY
     try {
       const ctx = new Context()
-      await ctx.plugin(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
-      await ctx.plugin(exaPlugin, {})
+      await ctx.use(WebRuntime, { searchProvider: EXA_PROVIDER_ID })
+      await ctx.use(exaPlugin, {})
       await expect(ctx.web.search({ query: 'q' }))
         .rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' }))
     } finally {
