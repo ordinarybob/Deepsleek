@@ -16,7 +16,7 @@ Status: implemented
 
 设置 `DSH_CI_FAILOVER_WINDOWS=blacksmith` 时，两个 [Windows 覆盖率分片](../../../../.github/workflows/ci-windows.yml) 各使用 8 个 vCPU。默认托管的 Windows 分片使用 16 核。
 
-[CI standby](../../../../.github/workflows/ci-standby.yml) 每天在 UTC 07:00 和 19:00 对 master 运行演练，独立于 [CI master](../../../../.github/workflows/ci-master.yml)。演练只运行 `check:ci:linux-primary` 和 `check:ci:windows-complete` 两个未分片的聚合检查，不覆盖拉取请求的全部检查。每个池各用一个作业串行执行门禁，覆盖率检查内部并行运行四个分区。新演练不会中断正在执行的演练。切换前请核实最近一次已完成演练的提交、时间和结果。
+上游的定时 `CI standby` 工作流每天在 UTC 07:00 和 19:00 对 master 运行演练，独立于 [CI master](../../../../.github/workflows/ci-master.yml)（Deepsleek 使用标准 GitHub 托管运行器，不含该工作流）。演练只运行 `check:ci:linux-primary` 和 `check:ci:windows-complete` 两个未分片的聚合检查，不覆盖拉取请求的全部检查。每个池各用一个作业串行执行门禁，覆盖率检查内部并行运行四个分区。新演练不会中断正在执行的演练。切换前请核实最近一次已完成演练的提交、时间和结果。
 
 ### 发布演练共用 Linux 开关
 
@@ -44,7 +44,7 @@ Status: implemented
 
 ## 切换期间的容量
 
-为匹配的 PR 的[会话升级报告](../../../../.github/workflows/session-upgrades.yml)额外预留一个 Linux 运行器。构建使用与必需作业相同的 Linux 运行器池选择规则，四个并发回放共用该运行器。
+为匹配的 PR 的会话升级报告（`.github/workflows/session-upgrades.yml`，Deepsleek 中已移除）额外预留一个 Linux 运行器。构建使用与必需作业相同的 Linux 运行器池选择规则，四个并发回放共用该运行器。
 
 启用 `DSH_CI_FAILOVER_LINUX=selfhosted` 时，除定时演练外，还需为每个符合条件的 PR 或 master 推送预留主 CI 和三个发布演练作业的容量。估算时要计入两个 Node 兼容性作业。每个作业一次只运行一个门禁，并将运行时下载到临时目录；Node 24.22.3 作业还要构建工作区。
 

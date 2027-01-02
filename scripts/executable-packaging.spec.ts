@@ -1,8 +1,8 @@
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { restoreLegacyHoists, verifyStagedDependencies } from './executable-packaging.ts'
+import { restoreLegacyHoists, stageNativeSystem, verifyStagedDependencies } from './executable-packaging.ts'
 import { materializeStagedLinks } from './build-exe-for-python-sdk-staging.ts'
 
 async function fixture() {
@@ -14,6 +14,32 @@ async function fixture() {
   await mkdir(join(staging, 'node_modules'), { recursive: true })
   return { root, source, staging, modules: join(staging, 'node_modules') }
 }
+
+it.each([
+  { platform: 'linux', binaries: ['bin/landlock-run', 'bin/glibc/system.node'] },
+  { platform: 'darwin', binaries: ['bin/system.node'] },
+])('stages the $platform native package beside its executable', async ({ platform, binaries }) => {
+  const { source, staging } = await fixture()
+  const destination = join(staging, 'native/system')
+  const files = ['package.json', ...binaries]
+  for (const file of [...files, 'bin/musl/system.node']) {
+    await mkdir(dirname(join(source, file)), { recursive: true })
+    await writeFile(join(source, file), file)
+  }
+  await stageNativeSystem(source, staging, platform)
+  for (const file of files) expect(await readFile(join(destination, file), 'utf8')).toBe(file)
+  await expect(lstat(join(destination, 'bin/musl'))).rejects.toThrow('ENOENT')
+  if (platform === 'linux' && process.platform !== 'win32') {
+    expect((await lstat(join(destination, 'bin/landlock-run'))).mode & 0o111).toBe(0o111)
+  }
+})
+
+it('rejects a directory in place of the Linux launcher', async () => {
+  const { source, staging } = await fixture()
+  await writeFile(join(source, 'package.json'), '{}')
+  await mkdir(join(source, 'bin/landlock-run'), { recursive: true })
+  await expect(stageNativeSystem(source, staging, 'linux')).rejects.toThrow('Expected a regular native resource')
+})
 
 it('restores omitted direct peers without copying their nested module instances', async () => {
   const test = await fixture()

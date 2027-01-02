@@ -24,7 +24,7 @@ import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
+import { ToolNotFoundError, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import z from '@deepseek-ai/schemastery'
 import { compactContext } from './compact.ts'
@@ -49,12 +49,7 @@ export type * from './types.ts'
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'experimental-auto-review'
 /** Host services required before Auto may be advertised. */
-export const inject = ['approval', 'llm', 'permissionPresets', 'sessionProjections', 'sessions', 'tools']
-
-/** Preset live Auto Sessions move to when the plugin is removed while the application runs. */
-const REMOVAL_PRESET = 'workspace-write'
-/** Preset for a Session that cannot narrow its sandbox to {@link REMOVAL_PRESET}. */
-const FALLBACK_PRESET = 'danger-full-access'
+export const inject = ['approval', 'llm', 'permissionPresets', 'sessionProjections', 'tools']
 
 /** Plugin config. */
 export interface Config {
@@ -125,16 +120,11 @@ function priorRejections(history: readonly Message[], facts: AutoReviewFacts, re
   return streak
 }
 
-/** Install the Auto preset and its review gate; preserve Session selection on application shutdown. */
+/** Install the Auto preset and its review gate; preserve Session selection across shutdown and plugin removal. */
 export async function apply(ctx: Context, config: Config): Promise<void> {
   // Retain injected services while this context drains on disposal.
-  const { permissionPresets, approval, sessions } = ctx
+  const { permissionPresets, approval } = ctx
   const logger = ctx.logger('auto-review')
-  for (const preset of [REMOVAL_PRESET, FALLBACK_PRESET]) {
-    if (!permissionPresets.names.includes(preset)) {
-      throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`auto-review: the permission preset "${preset}" must be configured; Auto Sessions move to it when this plugin is removed`)
-    }
-  }
   const slot = AuxiliaryModel.bindSlot(ctx, {
     id: 'auto-review', defaultModel: 'primary', defaultEffort: 'inherit', notice: 'fullAccess',
     label: {
@@ -335,26 +325,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }
 
-  /**
-   * Move one live Auto Session to Workspace write. A Session that cannot
-   * narrow its sandbox, such as one with open persistent terminals, moves to
-   * Full access instead, which keeps its sandbox and states that its calls are
-   * no longer reviewed. A failure is logged and never stops the withdrawal.
-   */
-  function migrate(session: Session): void {
-    try {
-      permissionPresets.set(session, REMOVAL_PRESET)
-      return
-    } catch (error) {
-      logger.warn(`auto-review: could not move Session ${session.id} to ${REMOVAL_PRESET}; moving it to ${FALLBACK_PRESET}: ${String(error)}`)
-    }
-    try {
-      permissionPresets.set(session, FALLBACK_PRESET)
-    } catch (error) {
-      logger.warn(`auto-review: could not move Session ${session.id} to ${FALLBACK_PRESET}: ${String(error)}`)
-    }
-  }
-
   ctx.effect(function* () {
     yield ctx.on('session/event', (session, event) => {
       if (permissionPresets.current(session) === AUTO_PRESET) eventCache.observe(session.id, event)
@@ -372,6 +342,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // Inner run_code calls are covered by the outer call's review.
       if (agent === undefined || exec.parent !== undefined) return next()
       if (permissionPresets.current(agent.session) !== AUTO_PRESET) return next()
+      // A native call to a tool this agent does not have can only fail; nothing to review.
+      // It ends here with the runtime's own `unknown tool "<name>"` result, not a missing-schema
+      // review failure; dispatch looks the tool up again, and one registered meanwhile must not run unreviewed.
+      if (ctx.tools.get(exec.name, agent) === undefined) {
+        const unknown = new ToolNotFoundError(exec.name)
+        return { kind: 'deny', reason: unknown.message, info: { name: unknown.name, code: unknown.code } }
+      }
       if (!accepting || lifecycle.signal.aborted) return { kind: 'cancel' }
 
       const message = responseOf(agent.session.deriveMessages(), exec.rootCallId)
@@ -407,21 +384,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (!accepting) throw new Error('auto-review: integration is closing')
     })
 
+    // Live Sessions keep their Auto identity: without the integration, permission-presets asks before
+    // each of their tool calls (a `never` child is refused), so no switch to Workspace write or Full access is needed.
     yield async () => {
       accepting = false
-      try {
-        // Root unload begins before child cleanup; only live plugin removal changes Session policy.
-        if (ctx[Context.root].fiber.isReady) {
-          for (const session of sessions.list()) {
-            if (permissionPresets.current(session) === AUTO_PRESET) migrate(session)
-          }
-        }
-      } finally {
-        lifecycle.abort(new Error('auto-review integration disposed'))
-        await Promise.allSettled([...active])
-        responses.clear()
-        eventCache.clear()
-      }
+      lifecycle.abort(new Error('auto-review integration disposed'))
+      await Promise.allSettled([...active])
+      responses.clear()
+      eventCache.clear()
     }
   }, 'auto-review lifecycle')
 }

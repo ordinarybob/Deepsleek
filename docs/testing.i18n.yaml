@@ -6,14 +6,14 @@
   en: edadaa29343c9331
   zh: 97c1910f87f17bb2
 /testing-policy/tiers:
-  en: db4fd19bd851dd72
-  zh: 85d60da0830856ec
+  en: f31a6cc6e1c9aed2
+  zh: 23a537e9d3475c68
 /testing-policy/how-specs-execute:
   en: a59795e48fa7639b
   zh: 407c9ffc3f5ddf05
-/testing-policy/the-with-key-policy-inference-is-cheap-here:
-  en: d555af53068bf523
-  zh: ddc4265e5de5b3be
+/testing-policy/testing-with-live-providers:
+  en: d0e13e221848b117
+  zh: 769f9af0d83e3b9a
 /testing-policy/prefer-the-real-implementation-over-a-mock:
   en: 96a5bdcea4960b25
   zh: 98ad9d468e55a5ed

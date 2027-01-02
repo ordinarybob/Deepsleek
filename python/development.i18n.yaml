@@ -6,17 +6,17 @@
   en: e14647f4d39e03f6
   zh: 354bd37e6aea1e86
 /python-contributor-workflows/build-runtime-artifacts:
-  en: 72f822bfd9a7d19f
-  zh: 77da7479d240aaa1
+  en: 517d181bf083b597
+  zh: fe830fb89da61020
 /python-contributor-workflows/validate-the-sdk:
-  en: 678c29fb5a50aac4
-  zh: 8c0903da4fdd9b31
+  en: b70f225b50fde2a0
+  zh: 7fdc7d7f28a8b8d7
 /python-contributor-workflows/run-against-node-source:
-  en: 7eecbc4856b3ee2f
-  zh: 3acb88b5b7be80cb
+  en: 9e662b0089c9917f
+  zh: b04c8907011a40d0
 /python-contributor-workflows/build-distributions:
-  en: 27fce85076c44f8f
-  zh: 8ace6ee70fc22e6a
+  en: 657ee2c9add696ae
+  zh: 34ef9163b7e68806
 /python-contributor-workflows/validate-a-release-candidate:
-  en: eefa6ea11f5f2787
-  zh: 7a99aae80572b6ce
+  en: 85c90c6c34eddd0c
+  zh: f3e1d00f08e98414

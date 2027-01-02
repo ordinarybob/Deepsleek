@@ -8,6 +8,7 @@ import ts from 'typescript'
 import type { Provider } from '@earendil-works/pi-ai'
 import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'
 import { builtinProviders, getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
+import { requiresConfiguredEndpoint } from '../src/catalog.ts'
 
 interface ProviderData {
   env: readonly string[]
@@ -145,7 +146,7 @@ export async function generateProviderData(providers: readonly Provider[] = reco
     ])]
     data[provider.id] = {
       env,
-      ...fixed && !fixed.includes('{') ? { defaultBaseURL: fixed } : {},
+      ...fixed && !fixed.includes('{') && !requiresConfiguredEndpoint(provider.id) ? { defaultBaseURL: fixed } : {},
       ...baseURLEnv.length === 0 ? {} : { baseURLEnv },
     }
   }

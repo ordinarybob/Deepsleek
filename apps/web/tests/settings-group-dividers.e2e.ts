@@ -44,17 +44,15 @@ async function assertLines(outlet: Locator, hairline: string) {
 }
 
 async function assertBuiltInCardEdges(settings: Locator, hairline: string) {
-  // The default composition registers two Data management rows, Session-log upload and the DeepSeek chat import,
-  // and one Updates row.
-  for (const [group, registrations] of [['data', 2], ['updates', 1]] as const) {
-    const outlet = settings.locator(`[data-slot="settings.general.group.${group}.item"]`)
-    const roots = outlet.locator(':scope > [data-slot-item] > *')
-    await roots.last().waitFor()
-    expect(await roots.count()).toBe(registrations)
-    await assertLines(outlet, hairline)
-    expect(await outlet.evaluate(element => getComputedStyle(element.parentElement!.parentElement!.parentElement!).borderBottomWidth))
-      .toBe(hairline)
-  }
+  // General has a version row and no built-in data transfer actions.
+  expect(await settings.locator('[data-slot="settings.general.group.data.item"] > [data-slot-item]').count()).toBe(0)
+  const outlet = settings.locator('[data-slot="settings.general.group.updates.item"]')
+  const version = outlet.locator(':scope > [data-slot-item] > *')
+  await version.waitFor()
+  expect(await version.count()).toBe(1)
+  await assertLines(outlet, hairline)
+  expect(await outlet.evaluate(element => getComputedStyle(element.parentElement!.parentElement!.parentElement!).borderBottomWidth))
+    .toBe(hairline)
 }
 
 for (const { fixture, slot } of CASES) {

@@ -143,9 +143,11 @@ describe('llm-pi-ai real dormant composition', () => {
     expect(methods('anthropic')).toEqual(['oauth', 'api-key'])
   })
 
-  it('uses settings-only route headers for model discovery', async () => {
+  it('limits saved discovery credentials and headers to the configured deployment', async () => {
     vi.stubEnv('PI_COMPOSITION_KEY', '')
-    const server = await mockServer([{ body: JSON.stringify({ data: [{ id: 'acme-private' }] }) }])
+    const listing = { body: JSON.stringify({ data: [{ id: 'acme-private' }] }) }
+    const server = await mockServer([listing, listing])
+    const other = await mockServer([listing, listing])
     const { ctx, settingsPath } = await loadComposition()
 
     await writeFile(settingsPath, [
@@ -155,7 +157,7 @@ describe('llm-pi-ai real dormant composition', () => {
       '      acme-gateway:',
       '        apiKeyEnv: PI_COMPOSITION_KEY',
       '        api: openai-completions',
-      `        baseURL: ${server.url}`,
+      `        baseURL: ${server.url}/tenant/`,
       '        headers:',
       '          X-Company-Code: private-tenant',
       '          Accept: text/plain',
@@ -168,16 +170,34 @@ describe('llm-pi-ai real dormant composition', () => {
       expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['acme-gateway'])
     }, { timeout: 5000 })
 
-    await expect(ctx.llm.discoverModels('llm-pi-ai', {
-      provider: 'acme-gateway',
-      baseURL: server.url,
-      api: 'openai-completions',
-    })).resolves.toEqual([{ id: 'acme-private', name: 'acme-private' }])
-    expect(server.paths).toEqual(['/models'])
+    const route = { provider: 'acme-gateway', api: 'openai-completions' }
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${server.url}/tenant` }))
+      .resolves.toEqual([{ id: 'acme-private', name: 'acme-private' }])
+    await ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${server.url}/another` })
+    await ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${other.url}/tenant` })
+    await ctx.llm.discoverModels('llm-pi-ai', { ...route, baseURL: `${other.url}/tenant`, apiKey: 'draft-key' })
+
+    expect(server.paths).toEqual(['/tenant/models', '/another/models'])
     expect(server.headers[0]?.['x-company-code']).toBe('private-tenant')
     expect(server.headers[0]?.authorization).toBe('Bearer key-from-store')
     expect(server.headers[0]?.accept).toBe('application/json')
     expect(server.headers[0]?.['user-agent']).toBe(userAgent())
+    expect(server.headers[1]?.authorization).toBeUndefined()
+    expect(server.headers[1]?.['x-company-code']).toBeUndefined()
+    expect(other.paths).toEqual(['/tenant/models', '/tenant/models'])
+    expect(other.headers.map(headers => headers.authorization)).toEqual([undefined, 'Bearer draft-key'])
+    expect(other.headers.map(headers => headers['x-company-code'])).toEqual([undefined, undefined])
+  })
+
+  it('refuses model listing redirects before forwarding a draft key', async () => {
+    const other = await mockServer([])
+    const server = await mockServer([{ status: 307, headers: { location: `${other.url}/v1/models` } }])
+    const { ctx } = await loadComposition()
+    await expect(ctx.llm.discoverModels('llm-pi-ai', {
+      baseURL: server.url, api: 'anthropic-messages', apiKey: 'draft-key',
+    })).rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
+    expect(server.headers[0]?.['x-api-key']).toBe('draft-key')
+    expect(other.paths).toEqual([])
   })
 
   it('continues natively after max-token assembly drops a tool call, with pruned replay metadata', async () => {

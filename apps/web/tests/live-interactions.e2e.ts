@@ -241,11 +241,10 @@ describe('web e2e: live-turn interactions (cancel / error / retry)', () => {
     expect(tripwire.warnings).toEqual([])
   }, 120_000)
 
-  it.skipIf(MODE === 'record').each([
-    ['QUOTA', 'The API balance or quota is used up'],
-    ['ACCOUNT_QUOTA', 'Your DeepSeek account has no balance available'],
-  ])(
-    'retains a %s failure after its Web notice expires and history reloads', async (code, cause) => {
+  it.skipIf(MODE === 'record')(
+    'retains a quota failure after its Web notice expires and history reloads', async () => {
+      const code = 'QUOTA'
+      const cause = 'The API balance or quota is used up'
       await launch(() => ({
         patches: [{ at: 0, entry: { kind: 'throw', chunks: [], message: 'Provider quota exhausted', code } }],
       }))

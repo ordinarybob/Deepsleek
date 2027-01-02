@@ -1,4 +1,5 @@
 /** DeepSeek Messages transport, request configuration, and model capabilities. */
+export { BASE_URL_ENV, MISSING_ENDPOINT_MESSAGE } from './config.ts'
 export { catalogModelFields, deepSeekConfigFields, Config, isBuiltInCatalog, plainOptions, resolveAdapterOptions, PUBLIC_BASE_URL } from './config.ts'
 export type { Options, ResolvedDeepSeekOptions } from './config.ts'
 export {

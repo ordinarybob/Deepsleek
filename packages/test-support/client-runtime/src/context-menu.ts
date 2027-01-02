@@ -11,7 +11,7 @@ export function contextMenuHook<Target extends object = ContextMenuTarget>(
   open: (target: Target, point: MenuPoint, opener?: string) => void = () => { throw new Error('Unexpected context menu') },
 ): () => {
   getTriggerProps: (
-    target: Target | (() => Target) | undefined, handlers?: ContextMenuTriggerProps, opener?: string,
+    target: Target | ((trigger: HTMLElement) => Target) | undefined, handlers?: ContextMenuTriggerProps, opener?: string,
   ) => ContextMenuTriggerProps
 } {
   const bindings = createContextMenuBindings(open, () => true)

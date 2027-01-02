@@ -87,6 +87,7 @@ async function realInstanceFixture(
     'sandbox_mode = "read-only"',
     'disable_response_storage = true',
     'check_for_update_on_startup = false',
+    'features.plugins = false',
     '',
     '[model_providers.fixture]',
     'name = "Fixture Responses"',

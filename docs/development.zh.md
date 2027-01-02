@@ -15,7 +15,7 @@
 - 启用了 Corepack 的 pnpm。仓库在 `package.json` 中固定使用 `pnpm@11.28.5`；如果 `pnpm --version` 无法通过 Corepack 解析，请先运行 `corepack enable`。
 - Git 2.26 或更高版本；钩子设置会启用 Git 的 worktree 专属配置扩展。
 - 构建自动电脑操作辅助程序时，macOS 需要安装包含 Swift 6 和 Python 3 的 Apple Command Line Tools，Windows 需要安装 .NET 10 SDK。不需要自动电脑操作时，参见[辅助程序选择](#cua-helper-build)。
-- 可选：一个 DeepSeek API key，用于 Web、headless 和 ACP（Agent Client Protocol）自动化 agent（智能体）演示以及真实 API 的 e2e 测试。
+- 如需运行 Web、headless 和 ACP（Agent Client Protocol）自动化 agent（智能体）演示或真实 API 测试，请配置兼容的模型端点及其 API 密钥。
 
 ### Windows 与 WSL 2
 
@@ -141,7 +141,7 @@ Typert 通过 `tsconfig.host.json` 分析 Host 类型，在包编译之前生成
 
 `pnpm run dev:web` 先执行 `build:artifacts`（`--skip-build` 则复用现有产物）。设置 `DSH_BUILD_CLIENT_PROFILE=official` 可以让初次构建和后续客户端重建都使用正式配置。本次会话的所有 watcher 共享同一份版本、Git 状态和解析后的构建配置。由于 watcher 会重写客户端产物，`dev:web` 不校验完整构建记录。
 
-`pnpm run build --profile local` 显式选择本地客户端品牌，保留仓库版本、commit 与 dirty 元数据，并丢弃继承的客户端标题及其他公开覆盖值。`build:official` 保留其精确的官方值。[Desktop 打包](../apps/desktop/packaging/README.zh.md#configuration-and-local-builds) 按签名模式选择 profile。
+`pnpm run build --profile local` 显式选择本地客户端品牌，保留仓库版本、commit 与 dirty 元数据，并丢弃继承的客户端标题及其他公开覆盖值。`build:official` 保留其精确的官方值。[Desktop 打包](../apps/desktop/packaging/README.zh.md#configuration-and-local-builds) 始终使用 `build:official`（包括未签名构建）。
 
 静态分析和测试通过 base 的 `paths` 映射把工作区 import 解析到 `src`，且必须在干净树上通过；消费构建产物 `lib/` 的门禁显式声明该依赖。生成的 Host-for-Client Remote 声明是有意设置的例外：公共 `typecheck`、`lint` 和 `doc-typecheck` 命令会先生成这些声明，而内部 `*:contracts-ready` 脚本假定调用它的公共命令或调度器门禁已经依赖 Typert 约定生成阶段或完整构建。
 
@@ -158,14 +158,14 @@ pnpm run build
 
 ### 环境变量
 
-真实的 DeepSeek 适配器和需要密钥的 agent 演示从环境变量或仓库根目录一个被 gitignore 的 `.env` 文件读取凭证：
+如需向 DeepSeek Messages 服务发送真实请求，请在启动 shell 中或 `$DSH_HOME/.env` 文件中设置以下两个变量。请将示例端点与密钥换成自己的值。
 
 ```sh
-DEEPSEEK_API_KEY=sk-...
-DEEPSEEK_BASE_URL=https://... # optional
+export DEEPSEEK_BASE_URL=https://gateway.example/anthropic
+export DEEPSEEK_API_KEY=sk-...
 ```
 
-`DEEPSEEK_BASE_URL` 可选，默认为公开 API。e2e 与 Web 的 Vitest 配置，以及 `DSH_SNAPSHOT=record` 时的快照配置，会自行加载根目录 `.env`；而从仓库根目录启动的 `pnpm dsh` 和 `pnpm run demo:ptc` 会把它当作项目 `.env` 读取，项目 `.env` 不能设置 `DEEPSEEK_BASE_URL`，因此这些启动需要导出该变量，或把它写入 `$DSH_HOME/.env`。请勿提交真实凭证。未设置 `DEEPSEEK_API_KEY` 时，真实 API 的 e2e 套件会自动跳过。
+CLI 拒绝项目 `.env` 中的 `DEEPSEEK_BASE_URL`，防止检出的项目决定密钥的发送目标。e2e 和 Web 的 Vitest 配置及快照录制模式（`DSH_SNAPSHOT=record`）可以为测试加载仓库中被 Git 忽略的 `.env`。pi-ai 和 Codex 的 Chat Completions 测试使用 `DEEPSEEK_PI_BASE_URL` 指定 API 根地址。真实请求测试需要相应的端点和密钥，普通快照回放无需设置。请勿提交凭据。
 
 ### Git 集成
 
@@ -215,7 +215,7 @@ keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若�
 
 在分支保护中，将 `windows checks passed` 设为拉取请求的必需检查。两个 `windows-coverage` 分片都必须成功，且 `windows-coverage-report` 必须确认每个文件的覆盖率都已达标。分片和报表均无需单独设置分支保护规则。Windows 观察性步骤失败不会阻止合并。
 
-[CI standby](../.github/workflows/ci-standby.yml) 每天定时检查两次自托管运行器池，不随推送触发。不带凭据的依赖布局检查和 dsh/vendor 打包演练仅在 `DSH_CI_FAILOVER_LINUX=selfhosted` 且事件为受信任的 master 推送或同仓库、非 fork、非 Dependabot 拉取请求时使用 Linux 自托管池。手动演练和发布仍使用托管运行器。运行器选择和容量限制见[故障切换手册](../.agents/notes/implemented/process/2026-07-26-ci-failover-runbook.zh.md)。
+不带凭据的依赖布局检查和 dsh/vendor 打包演练仅在 `DSH_CI_FAILOVER_LINUX=selfhosted` 且事件为受信任的 master 推送或同仓库、非 fork、非 Dependabot 拉取请求时使用 Linux 自托管池。手动演练和发布仍使用托管运行器。运行器选择和容量限制见[故障切换手册](../.agents/notes/implemented/process/2026-07-26-ci-failover-runbook.zh.md)。
 
 ### 日常命令
 
@@ -229,7 +229,7 @@ keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若�
 pnpm run build
 ```
 
-单次运行的 Headless coding agent 需要环境变量或仓库根目录 `.env` 中的 `DEEPSEEK_API_KEY`：
+配置 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_API_KEY` 后，运行一次 Headless 编程任务。
 
 ```sh
 pnpm dsh --profile headless "summarize this workspace"

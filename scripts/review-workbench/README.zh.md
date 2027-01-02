@@ -19,7 +19,7 @@ pnpm review 123 --fetch
 pnpm review 123 --fetch --reviewers reviewers.json
 pnpm review 123 --with-stack --fetch -o review-123.html
 pnpm review --stack 456 --fetch
-pnpm review 123 --base origin/master --head HEAD
+pnpm review 123 --base origin/main --head HEAD
 ```
 
 输入 PR 编号时只加载该 PR。显式指定 `--single` 也有同样的效果。加上 `--with-stack` 可分析堆栈的全部层并打开指定成员。使用 `--stack` 加堆栈编号可从底层开始。查找堆栈可能需要翻阅多页 GitHub 结果。每层都从各自的合并基点开始比较。
@@ -57,30 +57,6 @@ pnpm review 123 --base origin/master --head HEAD
 **Incomplete analysis** 横幅列出受影响的部分。无法定位源码时，请查看完整差异。零表示在已检查的输入中没有匹配项。二进制文件仅显示元数据。
 
 单条 Git 命令输出超过 256 MiB 时停止生成。如果任一版本的编译输入超过 4096 个源文件或 32 MiB，则跳过两侧的源码分析。替换分析跳过超过 4096 个字符或 256 次词元编辑的行对。报告会标明这些跳过的分析和非 UTF-8 输入。Node 发起网络请求时，`REVIEW_NETWORK_TIMEOUT_MS` 默认为 120000。
-
-## 从 GitHub Actions 运行
-
-创建、重新打开 PR，向 PR 推送提交或更换目标分支时，GitHub 会刷新报告。变基或强制推送后，只针对最新提交生成一份报告。草稿和堆栈中的各层 PR 都适用。编辑标题或描述不会发布报告。发布结果不影响合并。
-
-PR 分支包含 #10803 的合并提交后，工作流才会自动运行。旧分支可以通过变基启用。已有 PR 不批量补发报告。把仓库变量 `REVIEW_WORKBENCH_MODE` 设为 `off` 可暂停自动运行。取消设置或设为 `report` 可启用自动运行。
-
-[发生合并冲突时，GitHub 会跳过常规 PR 工作流](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)。由于 GitHub 可能将 PR 的令牌权限限制为只读，试运行期间，来自 fork 或 Dependabot 的 PR 也需要手动发布。同仓库的其他机器人仍按常规条件自动运行。
-
-要为这些 PR 生成报告、重试失败的上传，或在暂停自动运行期间刷新报告，请在默认分支打开 **Actions → Review workbench → Run workflow**，输入一个处于打开状态的 PR 编号。PR 的最新提交必须包含生成器。手动运行前，请检查 PR 中的生成器及其依赖。
-
-```sh
-gh workflow run review-workbench.yml -f pull_number=123
-```
-
-默认情况下，独立任务用只有 `deepseek-harness-check` 仓库内容读取权限的 GitHub App 令牌加载当前评审领域。所有变更路径都按领域中明确列名的评审人匹配，不应用免审条件，也不包含仅由通配符推荐的人。任务只将路径和匹配到的 GitHub 登录名存入保留一天的 Actions 产物。若查询失败，工作流会报告失败，并尝试发布不含评审人筛选器的完整比较。
-
-[工作流](../../.github/workflows/review-workbench.yml) 以只读权限运行 PR 最新提交中的生成器。每次只比较一个 PR。符合条件的分支缺少生成器时，生成会失败。使用报告前请检查生成器的改动。报告取决于 PR 作者提交的代码。
-
-核验通过后，在 Actions 运行摘要中查看报告链接。生成摘要列出改动文件数、HTML 字节数、生成耗时和分析警告数。生成耗时不包括检出、安装和发布。
-
-另一台运行器使用默认分支中的发布程序核对 PR 最新提交、目标分支名称、合并基点和差异统计。手动和自动发布的写入操作按 PR 排队。只要四项一致，目标分支可以包含其他新提交。发布程序读回并核对产物编号、关联提交和完整 HTML。这些检查不能确定分析结论是否准确。工作流指定 Actions 中间产物的保留期为一天。
-
-分析不完整时，工作流会发布带警告的报告并将本次运行标记为失败。写入前发现 PR 已关闭、比较结果有变或预览无效时，不上传报告。写入失败后请先查看 PR 再重试。此工作流不影响合并。
 
 ## 从命令行发布
 

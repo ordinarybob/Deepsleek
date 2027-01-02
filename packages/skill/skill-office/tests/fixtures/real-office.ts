@@ -6,6 +6,9 @@ import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
+/** Each Office test protocol uses the endpoint explicitly selected by the caller. */
+export const officeModelConfigured = Boolean(process.env.DEEPSEEK_API_KEY?.trim() && process.env.DEEPSEEK_BASE_URL?.trim())
+
 /** @returns Model provider patches for the configured development or official API. */
 export function officeModelPatches() {
   const model = process.env.MODEL_NAME ?? 'deepseek-flash'

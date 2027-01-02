@@ -52,7 +52,7 @@ The loopback endpoint checks the historical code, message order, tool exchanges,
 <a id="report"></a>
 ## Read the coverage report
 
-Use `--html` with a new filename on `verify` or `replay`. The [PR workflow](../../../../.github/workflows/session-upgrades.yml) publishes `session-upgrade-coverage` for changes to the catalog and reader paths it lists. Download the artifact and open `index.html` offline. Select a release or cell to see the cases and retry commands. Use **Removed** for tools missing from the newest cataloged tag.
+Use `--html` with a new filename on `verify` or `replay`. Open `index.html` offline. Select a release or cell to see the cases and retry commands. Use **Removed** for tools missing from the newest cataloged tag.
 
 Coverage measures the union of the selected releases. A tool counts only with a successful result in a release that declared it. `!` means a historical tool error and `?` means the writer stopped before a result. Both can pass replay. The [tag inventory](releases.json) comes from the tool catalog, known event types, application bundles and preset files. The [coverage tests](report.spec.ts) require an example for every declared name. Tool modes include `native`, `code`, `both` and `ptc`. Other mechanisms include Ralph handoff, parallel workflows, autonomous goal rounds, subagent trees, team communication, forks, rewinds, hooks, approvals, schedules and jobs. The report reads tool modes and parallel calls from the logs. Writer profiles and delegate names come from the launch plan. Gray cells indicate no sample for that version.
 

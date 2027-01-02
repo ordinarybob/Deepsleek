@@ -27,13 +27,13 @@ Experimental Auto mode is off by default in Web and headless profiles. Once enab
 
 ### Install into a profile
 
-From this source checkout, install the package into the Web profile through the existing CLI:
+From **Plugins** in Web, enable **Auto permission mode**. To link the built source package explicitly from this checkout, run:
 
 ```sh
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets or loading fails.
+The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. No `workspace-write` or `danger-full-access` preset is required to load the plugin.
 
 Select `Auto` with its `EXP` badge in the composer menu or `/permission` picker to switch the current Session. You can also choose Auto as the default for new Sessions in General settings. These controls require the warning supplied by this package’s browser plugin. If Auto is the saved default and this layer is absent, new Sessions use the composed default. An explicit `/permission auto` command switches the current Session directly.
 
@@ -103,13 +103,13 @@ Every tool row of an Auto mode response ends with a shield. A call the reviewer 
 Enable the experimental layer explicitly for the headless profile:
 
 ```sh
-dsh plugin --profile headless add @deepseek-ai/dsh-experimental-auto-review
-dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
+pnpm dsh plugin --profile headless add ./packages/experimental/auto-review
+pnpm dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
 ```
 
 For a one-off run from this checkout, pass `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml` instead of installing a profile layer. An unavailable Auto integration fails preset selection before reading stdin or starting model work. Select `--approval-policy never` after Auto selection so that review failures fail the calls instead of waiting for an answer. The JSON output carries each `tool_result.error` code and reason. Review the task report even when `final.reason` is completed: the model can finish after a rejected call.
 
-Resume with the same worktree and `--session-id`. Omit both policy flags to retain saved policy, or pass both to select unattended Auto explicitly. A supervisor can send an explicit scoped instruction after a denial; a new call receives a fresh review. Headless has no channel for approving a pending call. `ask` uses any composed approval answerer and fails closed when none is available; it does not turn stdin into an approval channel. Application shutdown preserves Auto. The same integration must be loaded when restoring its Session, even to select another preset. Removing the plugin from a running application moves its live Auto Sessions to Workspace write, or to Full access when their sandbox cannot narrow.
+Resume with the same worktree and `--session-id`. Omit both policy flags to retain saved policy, or pass both to select unattended Auto explicitly. A supervisor can send an explicit scoped instruction after a denial; a new call receives a fresh review. Headless has no channel for approving a pending call. `ask` uses any composed approval answerer and fails closed when none is available; it does not turn stdin into an approval channel. The Session keeps its Auto selection across shutdown and plugin removal. If you resume without the plugin, the permission picker shows `custom`. Choose another preset or load the plugin again to resume automatic review.
 
 -----
 
@@ -127,7 +127,7 @@ Every reviewed, exempt or failed response appends one ignorable `plugin:auto-rev
 
 The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot, whose entries [the tool UI](../../client/ui-tool/README.md) supplies to the row of every tool call. The Plugins page uses the shared task model picker. The Auto plugin’s own settings control writes only `safeCalls` to the `auto-review` row.
 
-Unloading closes admission. If the application root remains active, unload migrates live Auto Sessions to Workspace write through the existing preset writer, which also sets the `ask` approval policy; a Session whose sandbox cannot narrow, such as one with open persistent terminals, moves to Full access instead, and a failed migration is logged without stopping the unload. Application shutdown preserves the selected preset; calls an agent turn still dispatches afterwards are refused by [the permission owner's guard](../../interaction/permission-presets/README.md) with `AUTO_PRESET_UNAVAILABLE`. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the rationale.
+Unloading closes admission, cancels pending reviews and waits for them to settle, and clears cached events and response decisions. The [permission service](../../interaction/permission-presets/README.md) preserves the recorded selection, sandbox and approval policy; until the reviewer returns, the Session reads as `custom` and supported calls require explicit approval (`never` or a missing approval answerer blocks them, and downstream denials or cancellations still take precedence). Reloading the plugin restores Auto for Sessions that kept the selection. A native call to a tool the agent does not have fails fast with `ToolNotFoundError` before contacting the review model. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the response-review design.
 
 </details>
 
@@ -172,7 +172,7 @@ One additional model request per response that needs review, plus transient prov
 
 #### KV Cache effect
 
-Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, and a compaction request appends a single trailing `compaction instruction` element onto the pre-compaction prefix, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a reset of the tool declarations, a system prompt rewrite, a change of review model, and any other change to the policy, the verdict tool or the rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. When [DeepSeek Session log uploads](../../session/session-log-deepseek/README.md#request-field) are enabled, eligible requests also carry Session log data unless an exclusion applies. Auto mode adds nothing to the main agent's requests.
+Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, and a compaction request appends a single trailing `compaction instruction` element onto the pre-compaction prefix, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a reset of the tool declarations, a system prompt rewrite, a change of review model, and any other change to the policy, the verdict tool or the rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. Auto mode adds nothing to the main agent's requests.
 
 ### Tool results
 
@@ -192,7 +192,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Auto requires this layer to be enabled, including when you restore a Session that already uses Auto.
+- Auto requires this layer to be enabled; a Session restored without it keeps its recorded selection and reads as `custom`, requiring approval for supported calls until the layer returns.
 - One denied call stops every call of its response, including calls the reviewer allowed.
 - The strict judging rules are chosen by whether the model id contains `deepseek`. A DeepSeek model whose route uses an id without that name gets the standard rules, and any other model whose id contains it gets the strict ones. They were measured with a single DeepSeek model only. They are not stricter than the standard rules in every case: they rate a plain network fetch low however likely it is to be wrong.
 - The reviewer omits tool results and host-delivered tool or job outputs, so it does not see what earlier calls returned, whether one failed, or whether the reviewer or user rejected one; it judges from the user's messages, the agent's text and the calls alone.

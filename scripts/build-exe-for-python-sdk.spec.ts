@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 const root = resolve(import.meta.dirname, '..')
 const script = resolve(root, 'scripts/build-exe-for-python-sdk.ts')
 const temporaryDirectories: string[] = []
+// Dry-run command lines quote paths containing spaces, including Node under Program Files.
+const shown = (part: string) => part.includes(' ') ? JSON.stringify(part) : part
+const shownNode = shown(process.execPath)
 
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
@@ -44,6 +47,26 @@ describe('Python runtime executable builder CLI', () => {
     expect(commands[1]?.endsWith(' ' + command)).toBe(true)
     expect(commands[2]).toContain(' --filter dsh-python-runtime-closure deploy ')
   })
+
+  it.skipIf(process.platform !== 'linux').each(['--serial-build', '--build-artifacts', '--skip-build'])(
+    'builds the Linux native payload before deploying with %s',
+    (flag) => {
+      const result = run(
+        { npm_execpath: 'C:\\tools\\pnpm.cjs' },
+        '--dry-run',
+        '--targets=node24-linux-' + process.arch,
+        flag,
+      )
+
+      expect(result.status, result.stderr).toBe(0)
+      const commands = result.stdout.split('\n').filter(line => line.includes('C:\\tools\\pnpm.cjs '))
+      const native = commands.findIndex(line => line.endsWith(' --dir native/system run build:native'))
+      const deploy = commands.findIndex(line => line.includes(' --filter dsh-python-runtime-closure deploy '))
+      expect(native).toBeGreaterThan(0)
+      expect(deploy).toBeGreaterThan(native)
+      if (flag === '--skip-build') expect(commands.some(line => / run build(?::artifacts)?(?: |$)/.test(line))).toBe(false)
+    },
+  )
 
   it.each(['--build-artifacts', '--serial-build'])('rejects --skip-build with %s before invoking pnpm', (flag) => {
     const setup = mkdtempSync(join(tmpdir(), 'dsh-python-build-mode-'))
@@ -154,13 +177,13 @@ describe('Python runtime executable builder CLI', () => {
     )
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain(`${process.execPath} C:\\tools\\pnpm.cjs run verify-runtime-closure`)
+    expect(result.stdout).toContain(`${shownNode} C:\\tools\\pnpm.cjs run verify-runtime-closure`)
     expect(result.stdout).not.toMatch(/\[dry-run\] .* run build(?::src)?$/m)
-    expect(result.stdout).toContain(`${process.execPath} C:\\tools\\pnpm.cjs --filter dsh-python-runtime-closure deploy`)
+    expect(result.stdout).toContain(`${shownNode} C:\\tools\\pnpm.cjs --filter dsh-python-runtime-closure deploy`)
     const deploy = result.stdout.split('\n').find(line => line.includes(' --filter dsh-python-runtime-closure deploy'))
     expect(deploy).toContain('--prod --config.allow-unused-patches=true')
     expect(deploy).toContain('--config.hoist-workspace-packages=false')
-    expect(deploy).toContain(`--config.pnpmfile=${join(root, 'scripts/python-runtime-deploy.pnpmfile.mjs')}`)
+    expect(deploy).toContain(shown(`--config.pnpmfile=${join(root, 'scripts/python-runtime-deploy.pnpmfile.mjs')}`))
     expect(deploy).not.toContain('--legacy')
     expect(deploy).not.toContain('--config.auto-install-peers=false')
     expect(result.stdout.split('--config.allow-unused-patches=true')).toHaveLength(2)
@@ -171,12 +194,12 @@ describe('Python runtime executable builder CLI', () => {
       expect(result.stdout).toContain(`"**/node_modules/@google/genai/${unloaded}"`)
     }
     expect(result.stdout).not.toContain('@google/genai/dist/node')
-    expect(result.stdout).toContain(`${process.execPath} C:\\tools\\pnpm.cjs exec pkg`)
+    expect(result.stdout).toContain(`${shownNode} C:\\tools\\pnpm.cjs exec pkg`)
     expect(result.stdout).not.toMatch(/pnpm\.cmd/i)
   })
 
   it('resolves the pnpm package behind a Windows command shim', () => {
-    const setup = mkdtempSync(join(tmpdir(), 'dsh-pnpm-home-'))
+    const setup = mkdtempSync(join(tmpdir(), 'dsh pnpm home-'))
     temporaryDirectories.push(setup)
     const home = join(setup, 'node_modules', '.bin')
     const entrypoint = join(setup, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
@@ -192,7 +215,7 @@ describe('Python runtime executable builder CLI', () => {
     )
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain(`${process.execPath} ${entrypoint} run verify-runtime-closure`)
+    expect(result.stdout).toContain(`${shownNode} ${JSON.stringify(entrypoint)} run verify-runtime-closure`)
     expect(result.stdout).not.toMatch(/pnpm\.cmd/i)
   })
 

@@ -6,9 +6,9 @@
 
 ## 层级
 
-- **单元测试**（`pnpm run test`）：vitest 运行包和示例各自的 `tests/**` 目录下的测试，以及匹配 `scripts/**/*.spec.ts` 的仓库脚本测试；测试文件与其所覆盖的代码区域放在一起。每个注册表都有一个 HMR（热模块替换）安全测试（对向该注册表贡献内容的 fiber 执行 dispose（资源释放），并断言清理完成）。优先覆盖边界情况、错误路径、事件顺序、并发竞态，以及针对约定回归的永久测试（见 `packages/core/agent-loop/tests/contract-regressions.spec.ts`）。
-- **覆盖率门禁**（`pnpm run test:coverage`）：门禁级运行，对 `packages/*/*/src` 按文件 100% 覆盖。未覆盖的行往往是门禁正确标记出的死代码（应删除），而非需要补写的测试。行覆盖率是必要条件，但永远不是充分条件：它证明行被执行过，不证明功能按交付预期工作。`packages/shell/pwsh-local/src` 的按文件 100% 覆盖需要真实的 `pwsh`：缺少它时其执行器套件会自动跳过，`vitest.config.ts` 会豁免该文件以使无 pwsh 的主机保持绿色，而 CI runner 自带 pwsh，仍按完整标准执行门禁。
-- **真实 API e2e**（`pnpm run test:e2e`）：带密钥测试调用真实提供方 API，包括 DeepSeek 模型以及各提供方特有的冒烟测试；这些测试各自由自己的密钥控制，缺少密钥时套件会自动跳过，使 keyless CI 保持绿色（[e2e 工作流](../.github/workflows/e2e.yml)）。
+- **单元测试**（`pnpm run test`）用 Vitest 运行包和示例的 `tests/**` 以及 `scripts/**/*.spec.ts`。验证 HMR 释放 fiber 后注册表已清理。覆盖边界情况、错误、事件顺序、竞态和[契约回归](../packages/core/agent-loop/tests/contract-regressions.spec.ts)。
+- **覆盖率**（`pnpm run test:coverage`）要求 `packages/*/*/src` 每个文件达到 100%。检查未覆盖的行是否为死代码，另行验证产品行为。缺少 `pwsh` 时，执行器测试会跳过，`vitest.config.ts` 会豁免 `packages/shell/pwsh-local/src` 下的相关文件。CI 安装 `pwsh` 并要求完整覆盖。
+- **真实 API e2e**（`pnpm run test:e2e`）使用你指定的服务地址和密钥。本地测试在缺少对应地址或密钥时会跳过。手动运行 [DeepSeek 工作流](../.github/workflows/e2e.yml) 需要 `DEEPSEEK_API_KEY`、Messages 接口地址 `DEEPSEEK_BASE_URL` 和 Chat Completions 接口地址 `DEEPSEEK_PI_BASE_URL`。手动运行 [pi-ai 工作流](../.github/workflows/pi-ai-provider-e2e.yml) 需要两组配置，分别为 `DSH_PI_AI_OPENAI_BASE_URL` 与 `AZURE_OPENAI_API_KEY`、`DSH_PI_AI_ANTHROPIC_BASE_URL` 与 `ANTHROPIC_API_KEY`。在 GitHub Actions 中，将地址设为仓库变量，在每个密钥名称后加上 `_EXTERNAL`，将其保存为仓库机密。
 - **所属位置的预期输出**（`pnpm run test:expected`）：无录制会话往返的无密钥组装 CLI/进程预期。驱动使用 `*.expected.e2e.ts`，并与 `tests/expected/` 同属一处；CI 针对构建产物运行。包/脚本预期使用 `test`，浏览器预期使用 `test:web`。
 - **性能基准**（`pnpm run test:bench`；必需的 Linux PR gate `node 24 / benchmarks 1/3`、`2/3` 与 `3/3`）：`benchmarks/` 按用户路径组织门禁。它先构建 library 和 worker；被计时代码在纯 Node 下运行，不使用 TSX。合成输入执行耗时、堆和缩放预算；包内 `.perf.ts` 保留为诊断（[基准规则](../benchmarks/AGENTS.md)）。
 - **快照**（`pnpm run test:snapshot`）：顶层场景数值最高的已录制 parent generation 同时提供用户输入和模型回放，并作为持久化结果的预期值。parent 文件名是 `session[.vN].jsonl`；child 角色使用 `session.<ordinal>[.vN].jsonl`；v0 省略 `.v0`，正版本必须使用小写 `.vN`，且每个文件名必须与其 header 一致。进程级场景都通过 `dsh` 启动：headless 负责一次性行为，SDK 负责持久控制，ACP 负责自动化协议行为，Web 在同一 Session 旁保留浏览器与 ARIA 证据。`snapshot.yml` 声明 profile、组合与请求头类别、录制策略、例外回放或输入元数据以及 workspace 事实。带类型的 token 保留父子身份关系；只有请求头 pin 拥有 prompt/schema sidecar。变更 workspace 的场景会独立比较完整的 `workspace.expected/` 目录，record 与 refresh 绝不改写该目录。当模型 transcript（文本记录）变化时使用 `test:snapshot:record`，回放输入仍有效时使用 `test:snapshot:refresh`；请审查所有结果差异。
@@ -22,9 +22,13 @@ fork 进程和[覆盖率分区](../scripts/coverage-partitions.ts)并发运行�
 
 CI 默认对失败的 Vitest spec 用例重试一次，预期失败的用例除外。重试时跳过仍算失败。[Web 回放](../scripts/run-web-vitest.ts)会在原分片内用新进程从头重跑一次符合条件的 E2E 文件。只有首轮失败的用例计入重试。报告保留最终状态、重试次数和可获取的首次错误。显式重试次数、快照检查和本地默认值保持不变。
 
-## 带密钥策略：推理（inference）在这里很便宜
+## 使用真实模型服务进行测试
 
-我们是 DeepSeek，不要吝惜真实 API 测试。无密钥测试只能证明底层通路；只有带密钥运行才能证明 agent（智能体）能对接真实模型正常工作。覆盖文件写入提示词、包含多个轮次的对话、工具使用和流中取消。价值最高的是**冒烟测试**：启动已交付的 `dsh` profile、发送一条提示词，并检查外部世界；它们能捕获「单元测试全绿、产品却坏了」这一类 mock 无法发现的问题（[事故复盘 0001](postmortem/0001-acp-default-export-drops-inject.zh.md)）。自动跳过让无密钥 CI 和无密钥贡献者不受阻塞；它不是成本信号。Profile 级集成测试位于 `apps/cli/tests/profiles/`；包专属组合留在对应包的测试目录中。
+真实 API 测试会向你配置的端点发送提示词，可能产生费用。请选择可信的服务商，缺少凭据时只跳过依赖这些凭据的用例。
+
+在测试用的 shell 中导出服务商所需的变量。DeepSeek Messages 使用 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_API_KEY`。请从项目的 `.env` 中移除 `DEEPSEEK_BASE_URL`。即使 shell 已设置此变量，[启动器](../packages/boot/app-boot/src/index.ts)仍会拒绝项目中的端点配置。
+
+**冒烟测试**启动已交付的 `dsh` profile，发送一条提示词并直接验证结果。例如，读取让智能体创建的文件（[事故复盘 0001](postmortem/0001-acp-default-export-drops-inject.zh.md)）。还应覆盖多轮对话、工具调用和流中取消。Profile 级集成测试放在 `apps/cli/tests/profiles/` 中，包专属场景放在对应包的测试目录中。
 
 ## 优先使用真实实现而非 mock
 

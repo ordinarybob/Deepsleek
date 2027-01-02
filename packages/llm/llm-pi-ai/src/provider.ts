@@ -10,7 +10,8 @@ import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messag
 import { googleGenerativeAIApi } from '@earendil-works/pi-ai/api/google-generative-ai.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
-import { catalogProvider, PiAiCatalogError } from './catalog.ts'
+import { LlmError } from '@deepseek-ai/dsh-llm'
+import { catalogProvider, endpointBase, PiAiCatalogError } from './catalog.ts'
 import { createProvider } from './models.ts'
 
 /**
@@ -75,14 +76,34 @@ export interface ProviderSpec {
 }
 
 /**
- * Preserve native credential discovery even when the protocol changes. An explicit key needs an apiKey
- * method for pi-ai to honor it, including on an OAuth-only route. Leave keyless profiles unchanged.
+ * Preserve native credential discovery even when the protocol changes. Check Copilot OAuth
+ * endpoint selection against an explicit `baseURL`. An explicit key needs an apiKey method for
+ * pi-ai to honor it, including on an OAuth-only route. Leave keyless profiles unchanged.
  * @param spec - the resolved route facts.
  * @param catalog - the installed catalog provider, when pi-ai ships one.
  * @returns the auth to construct this route's provider with.
  */
 function routeAuth(spec: ProviderSpec, catalog: Provider | undefined): Provider['auth'] {
   if (catalog === undefined) return { apiKey: harnessApiKeyAuth(spec.displayName) }
+  const { oauth } = catalog.auth
+  const configured = spec.baseURL
+  if (spec.provider === 'github-copilot' && configured !== undefined && oauth !== undefined) {
+    // Copilot OAuth selects an account endpoint after the profile's headers have been prepared.
+    // An explicit API key still takes the ordinary apiKey path, bypassing OAuth entirely.
+    return {
+      ...catalog.auth,
+      oauth: {
+        ...oauth,
+        async toAuth(credential) {
+          const auth = await oauth.toAuth(credential)
+          if (auth.baseUrl !== undefined && endpointBase(auth.baseUrl) !== endpointBase(configured)) {
+            throw new LlmError('GitHub Copilot sign-in selected a different endpoint. Check the configured baseURL.', 'AUTH')
+          }
+          return auth
+        },
+      },
+    }
+  }
   if (catalog.auth.apiKey !== undefined || !spec.namesCredential) return catalog.auth
   return { ...catalog.auth, apiKey: harnessApiKeyAuth(spec.displayName) }
 }

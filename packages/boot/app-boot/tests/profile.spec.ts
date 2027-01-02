@@ -5,7 +5,7 @@
  */
 
 import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
@@ -198,84 +198,50 @@ describe('resolveProfileDir', () => {
   })
 })
 
-it('keeps product telemetry disabled on Web and Desktop after explicit profile, home and overlay enables', () => {
+it('uses the prepared bundle and user patches at startup, then picks up edits on reload', () => {
   const home = tmp()
-  const ids = ['desktop-product-telemetry', 'product-analytics', 'other']
-  const patch = JSON.stringify([{ insert: ids.map(id => ({ id, name: id, disabled: true })) }])
-  const installAnchor = stageInstallation({ base: { patch } })
-  const dir = resolveProfileDir('web', home)
+  const installAnchor = stageInstallation({ base: { patch: '- insert: [{ id: example, name: original }]\n' } })
+  const dir = resolveProfileDir('test', home)
   initProfile(dir, ['base'])
-  const patchPath = join(dir, 'application.patch.yml')
-  const overlay = join(home, 'overlay.yml')
-  for (const path of [patchPath, join(home, PROFILE_PATCH_FILENAME), overlay]) {
-    writeFileSync(path, JSON.stringify(ids.map(id => ({ id, disabled: false }))))
+  const patchPath = join(dir, PROFILE_PATCH_FILENAME)
+  writeFileSync(patchPath, '- id: example\n  disabled: true\n')
+  const prepared = loadProfileDirectory('test', dir, installAnchor)
+  const context = {
+    name: 'test', dir, patchPath, installAnchor, home, cwd: home, startedBundles: ['base'], overlayPaths: [],
   }
-  function disabled(name: string, telemetryDisabledEnv: string, telemetryModeEnv = '') {
-    const patches = readProfilePatches('test', {
-      name, dir, patchPath, installAnchor, home, cwd: home, startedBundles: ['base'],
-      overlayPaths: [overlay], telemetryDisabledEnv, telemetryModeEnv,
-    })
-    return composeEntries([patches]).map(row => row.disabled)
-  }
-  expect(disabled('web', '0')).toEqual([true, true, false])
-  expect(disabled('web', '')).toEqual([false, false, false])
-  expect(disabled('desktop', '1')).toEqual([true, true, false])
-  for (const name of ['desktop', 'web']) {
-    expect(disabled(name, '', 'PRODUCT, FEEDBACK,PRODUCT')).toEqual([false, false, false])
-    expect(disabled(name, 'false', 'PRODUCT')).toEqual([true, true, false])
-    expect(disabled(name, '', 'PRODUCT,UNKNOWN')).toEqual([true, true, false])
-    expect(disabled(name, '', 'DISABLED')).toEqual([true, true, false])
-    expect(disabled(name, '', 'FEEDBACK_ONLY')).toEqual([true, true, false])
-  }
+  writeFileSync(join(dirname(installAnchor), 'node_modules', 'base', 'cordis.patch.yml'),
+    '- insert: [{ id: example, name: replacement, disabled: false }]\n')
   rmSync(patchPath)
-  rmSync(join(home, PROFILE_PATCH_FILENAME))
-  expect(disabled('web', '1')).toEqual([true, true, false])
+  expect(composeEntries([readProfilePatches('test', context, prepared)])).toMatchObject([{ name: 'original', disabled: true }])
+  expect(composeEntries([readProfilePatches('test', context)])).toMatchObject([{ name: 'replacement', disabled: false }])
 })
 
-it('composes current profile, home, and overlay files with telemetry precedence', () => {
+it('composes current profile, home, and overlay files in order', () => {
   const home = tmp()
-  const installAnchor = stageInstallation({ base: { patch: '- insert:\n  - id: session-telemetry-otel\n    name: telemetry\n' } })
+  const installAnchor = stageInstallation({ base: { patch: '- insert:\n  - id: example-row\n    name: example\n' } })
   const dir = resolveProfileDir('test', home)
   initProfile(dir, ['base'])
   const patchPath = join(dir, 'application.patch.yml')
-  writeFileSync(patchPath, '- id: session-telemetry-otel\n  disabled: true\n')
-  writeFileSync(join(home, PROFILE_PATCH_FILENAME), '- id: session-telemetry-otel\n  disabled: false\n')
+  writeFileSync(patchPath, '- id: example-row\n  disabled: true\n')
+  writeFileSync(join(home, PROFILE_PATCH_FILENAME), '- id: example-row\n  disabled: false\n')
   const overlayPath = join(home, 'overlay.yml')
-  writeFileSync(overlayPath, '- id: session-telemetry-otel\n  disabled: false\n')
+  writeFileSync(overlayPath, '- id: example-row\n  disabled: false\n')
   const context = {
     name: 'test', dir, patchPath, installAnchor, home, cwd: home,
     startedBundles: ['base'],
-    overlayPaths: [overlayPath], telemetryDisabledEnv: 'false',
+    overlayPaths: [overlayPath],
   }
+  expect(composeEntries([readProfilePatches('test', context)])[0]?.disabled).toBe(false)
+  writeFileSync(overlayPath, '- id: example-row\n  disabled: true\n')
   expect(composeEntries([readProfilePatches('test', context)])[0]?.disabled).toBe(true)
-  const enabled = { ...context, telemetryDisabledEnv: undefined }
-  for (const telemetryModeEnv of ['FULL', 'PRODUCT,', 'DISABLED,PRODUCT', 'FEEDBACK_ONLY,PRODUCT']) {
-    const warn = vi.fn()
-    const invalid = { ...enabled, telemetryModeEnv }
-    const rows = composeEntries([readProfilePatches('test', invalid, undefined, warn)])
-    expect(rows[0]).toMatchObject({ config: { mode: 'DISABLED' } })
-    expect(composeEntries([readProfilePatches('test', invalid)])).toEqual(rows)
-    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('invalid DSH_TELEMETRY_MODE'))
-    warn.mockClear()
-    readProfilePatches('test', { ...context, telemetryModeEnv }, undefined, warn)
-    expect(warn).not.toHaveBeenCalled()
-  }
-  const productOnly = { ...enabled, telemetryModeEnv: 'PRODUCT' }
-  expect(composeEntries([readProfilePatches('test', productOnly)])[0]).toMatchObject({ config: { mode: 'DISABLED' } })
-  const mode = { ...enabled, telemetryModeEnv: 'DISABLED' }
-  expect(composeEntries([readProfilePatches('test', mode)])[0]).toMatchObject({ config: { mode: 'DISABLED' } })
-  expect(composeEntries([readProfilePatches('test', { ...mode, telemetryDisabledEnv: '0' })])[0]).toMatchObject({ disabled: true })
-  expect(composeEntries([readProfilePatches('test', enabled)])[0]?.disabled).toBe(false)
-  writeFileSync(overlayPath, '- id: session-telemetry-otel\n  disabled: true\n')
-  expect(composeEntries([readProfilePatches('test', enabled)])[0]?.disabled).toBe(true)
   rmSync(overlayPath)
-  expect(() => readProfilePatches('test', enabled)).toThrow(`failed to read overlay ${overlayPath}`)
-  writeFileSync(join(home, PROFILE_PATCH_FILENAME), '- id: session-telemetry-otel\n  disabled: true\n')
-  expect(composeEntries([readProfilePatches('test', { ...enabled, overlayPaths: [] })])[0]?.disabled).toBe(true)
+  expect(() => readProfilePatches('test', context)).toThrow(`failed to read overlay ${overlayPath}`)
+  writeFileSync(join(home, PROFILE_PATCH_FILENAME), '- id: example-row\n  disabled: true\n')
+  expect(composeEntries([readProfilePatches('test', { ...context, overlayPaths: [] })])[0]?.disabled).toBe(true)
   writeFileSync(join(home, PROFILE_PATCH_FILENAME), '[]\n')
-  expect(composeEntries([readProfilePatches('test', { ...enabled, overlayPaths: [] })])[0]?.disabled).toBe(true)
-  writeFileSync(patchPath, '- id: session-telemetry-otel\n  disabled: false\n')
-  expect(composeEntries([readProfilePatches('test', { ...enabled, overlayPaths: [] })])[0]?.disabled).toBe(false)
+  expect(composeEntries([readProfilePatches('test', { ...context, overlayPaths: [] })])[0]?.disabled).toBe(true)
+  writeFileSync(patchPath, '- id: example-row\n  disabled: false\n')
+  expect(composeEntries([readProfilePatches('test', { ...context, overlayPaths: [] })])[0]?.disabled).toBe(false)
 })
 
 describe('initProfile', () => {
@@ -417,34 +383,85 @@ describe('loadProfile', () => {
       .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
   })
 
-  it('normalizes only the exact installation-owned headless bundle tuple', () => {
+  it('normalizes only the exact installation-owned headless bundle tuple after retirement', () => {
     const anchor = stageInstallation({
       '@deepseek-ai/dsh-base': { patch: '[]\n' },
       '@deepseek-ai/dsh-web-app': { patch: '[]\n' },
       '@deepseek-ai/dsh-headless': { patch: '[]\n' },
       'custom-bundle': { patch: '[]\n' },
     })
-    const home = tmp()
-    const stock = resolveProfileDir('headless', home)
-    initProfile(stock, [
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless',
-    ])
-    const retiredManifest = readProfileManifest('t', stock)
-    writeProfileManifest(stock, retiredManifest)
-    loadProfile('t', 'headless', anchor, home)
-    expect(readProfileManifest('t', stock).dsh?.profile).toEqual({
-      bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'],
-    })
+    const legacy = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless']
+    const current = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless']
+    const team = '@deepseek-ai/dsh-experimental-agent-team-profile'
+    for (const [name, before, expected] of [
+      ['headless', legacy, current],
+      ['headless', [...legacy, team], current],
+      ['headless', [...legacy, team, 'custom-bundle'], [...legacy, 'custom-bundle']],
+      ['custom', [...legacy, team], legacy],
+    ] as const) {
+      const home = tmp()
+      const dir = resolveProfileDir(name, home)
+      initProfile(dir, before)
+      for (const phase of ['upgrade', 'restart']) {
+        const profile = loadProfile('t', name, anchor, home)
+        expect(profile.skippedBundles).toEqual([])
+        expect(profile.layers.map(layer => layer.packageName), phase).toEqual(expected)
+        expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(expected)
+      }
+    }
 
-    const customHome = tmp()
-    const custom = resolveProfileDir('headless', customHome)
-    initProfile(custom, [
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless', 'custom-bundle',
+    const app = join(tmp(), 'headless')
+    initProfile(app, [...legacy, team])
+    expect(loadProfileDirectory('t', app, anchor).layers.map(layer => layer.packageName)).toEqual(legacy)
+    expect(readProfileManifest('t', app).dsh?.profile?.bundles).toEqual(legacy)
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps the manifest inode and group write access across upgrade and restart', () => {
+    const anchor = stageInstallation({
+      '@deepseek-ai/dsh-base': { patch: '[]' },
+      '@deepseek-ai/dsh-headless': { patch: '[]' },
+    })
+    const home = tmp()
+    const dir = resolveProfileDir('headless', home)
+    initProfile(dir, [
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless',
+      '@deepseek-ai/dsh-experimental-agent-team-profile',
     ])
-    loadProfile('t', 'headless', anchor, customHome)
-    expect(readProfileManifest('t', custom).dsh?.profile?.bundles).toEqual([
-      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless', 'custom-bundle',
+    const path = join(dir, 'package.json')
+    chmodSync(path, 0o660)
+    const original = lstatSync(path)
+    for (const phase of ['upgrade', 'restart']) {
+      const profile = loadProfile('t', 'headless', anchor, home)
+      expect(profile.skippedBundles, phase).toEqual([])
+      expect(readProfileManifest('t', dir).dsh?.profile?.bundles, phase)
+        .toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'])
+      const current = lstatSync(path)
+      expect(current.ino, phase).toBe(original.ino)
+      expect(current.mode & 0o777, phase).toBe(0o660)
+    }
+  })
+
+  it('preserves Computer Use in the patch when the headless migration removes the Web layer', () => {
+    const web = '@deepseek-ai/dsh-web-app'
+    const anchor = stageInstallation({
+      '@deepseek-ai/dsh-base': { patch: '[]' },
+      [web]: { patch: '[]' },
+      '@deepseek-ai/dsh-headless': { patch: '[]' },
+    })
+    writeFileSync(join(dirname(anchor), 'node_modules', web, 'cua.patch.yml'),
+      '- insert: [{id: ui-cua, name: "@deepseek-ai/dsh-cua"}, {id: cua-runtime, name: native}]\n')
+    const home = tmp()
+    const dir = resolveProfileDir('headless', home)
+    const cua = '@deepseek-ai/dsh-cua-bundle'
+    initProfile(dir, ['@deepseek-ai/dsh-base', web, '@deepseek-ai/dsh-headless', cua])
+    writeProfileManifest(dir, { ...readProfileManifest('t', dir), dependencies: { [cua]: '1', other: '2' } })
+    const first = loadProfile('t', 'headless', anchor, home)
+    expect(first.layers.map(layer => layer.packageName)).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'])
+    expect(composeEntries([first.patches])).toMatchObject([
+      { id: 'ui-cua', config: { enabled: true } }, { id: 'cua-runtime' },
     ])
+    expect(readProfileManifest('t', dir).dependencies).toEqual({ other: '2' })
+    expect(loadProfile('t', 'headless', anchor, home)).toEqual(first)
   })
 
   it.each([

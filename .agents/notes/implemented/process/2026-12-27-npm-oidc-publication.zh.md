@@ -14,7 +14,7 @@ npm 将停止用绕过 2FA 的 token 直接发布，而[发布序列](2026-08-10
 
 ### 初始化
 
-[`oidc.ts`](../../../../scripts/release/oidc.ts) 实现以下步骤：
+`scripts/release/oidc.ts`（Deepsleek 中已移除）实现以下步骤：
 
 1. **检查。** 列出没有任何版本由 trusted publisher 发布的包。
 2. **占位。** 用 `npm stage publish` 和 `npm-stage` environment 中的 stage-only token 创建缺失的包名，因为 OIDC 不能创建包名。npm 会公开一个空的 `0.0.0-stage`，并暂存上传的内容。
@@ -33,7 +33,7 @@ npm 将停止用绕过 2FA 的 token 直接发布，而[发布序列](2026-08-10
 
 ### 移动 dist-tag
 
-`npm-dist-tag.yml` 把 dsh 各包的一个 dist-tag（通常是 `latest`）指向一个发布版本。它使用 stage-only token（npm 允许它移动 dist-tag），只需要一次 `npm-stage` 审批。目标版本是运行所在的 tag，也可以在输入中指定，因为早于该 workflow 的 tag 无法运行它。包列表从该版本的检出中读取。第一个 job 列出改动并标出降级；随后 [`dist-tag.ts`](../../../../scripts/release/dist-tag.ts) 按该版本自身的依赖关系移动，被依赖的包在前。审批同样适用于降级。该 job 与 publish job 共用队列，因为发版可能移动同一个 tag。
+`npm-dist-tag.yml` 把 dsh 各包的一个 dist-tag（通常是 `latest`）指向一个发布版本。它使用 stage-only token（npm 允许它移动 dist-tag），只需要一次 `npm-stage` 审批。目标版本是运行所在的 tag，也可以在输入中指定，因为早于该 workflow 的 tag 无法运行它。包列表从该版本的检出中读取。第一个 job 列出改动并标出降级；随后 `scripts/release/dist-tag.ts`（Deepsleek 中已移除）按该版本自身的依赖关系移动，被依赖的包在前。审批同样适用于降级。该 job 与 publish job 共用队列，因为发版可能移动同一个 tag。
 
 ## 曾考虑的替代方案
 

@@ -46,11 +46,11 @@ describe('Conversation state survives on its store seat', () => {
     const body = storeFor(b, 'conversation.session', reference)
     const header = storeFor(b, 'conversation.session.header', reference)
 
-    body.actions.setDraft('half-typed')
+    body.actions.openView('chat', { kind: 'tool-call', callId: 'call-1' })
     header.actions.setView('trajectory')
 
     expect(header).toBe(body)
-    expect(body.store.getSnapshot()).toMatchObject({ draft: 'half-typed', view: 'trajectory' })
+    expect(body.store.getSnapshot()).toMatchObject({ view: 'trajectory', viewRequest: { view: 'chat', focus: { kind: 'tool-call', callId: 'call-1' } } })
     await b.runtime.dispose()
   })
 
@@ -65,14 +65,14 @@ describe('Conversation state survives on its store seat', () => {
     await second.ready
     const one = storeFor(b, 'conversation.session', retained)
     const two = storeFor(b, 'conversation.session', second)
-    one.actions.setDraft('only one')
-    two.actions.setDraft('only two')
+    one.actions.setView('only one')
+    two.actions.setView('only two')
 
     await b.runtime.sessions.updateSummary(oneId, { displayTitle: 'projected' })
 
     expect(storeFor(b, 'conversation.session', retained)).toBe(one)
-    expect(one.store.getSnapshot().draft).toBe('only one')
-    expect(two.store.getSnapshot().draft).toBe('only two')
+    expect(one.store.getSnapshot().view).toBe('only one')
+    expect(two.store.getSnapshot().view).toBe('only two')
     await b.runtime.dispose()
   })
 
@@ -82,7 +82,7 @@ describe('Conversation state survives on its store seat', () => {
     using reference = b.runtime.sessions.retain(sid('s1'))
     await reference.ready
     const doomed = storeFor(b, 'conversation.session', reference)
-    doomed.actions.setDraft('to be buried')
+    doomed.actions.openView('trajectory', { kind: 'request', turn: 1, step: 2 })
     doomed.actions.setView('chat')
     expect(localStorage.getItem('dsh.conversation.s1')).not.toBeNull()
 
@@ -97,7 +97,7 @@ describe('Conversation state survives on its store seat', () => {
     expect(replacement.binding).toBe(b.runtime.sessions.binding(sid('s1')))
     const reborn = storeFor(b, 'conversation.session', replacement)
     expect(reborn).not.toBe(doomed)
-    expect(reborn.store.getSnapshot()).toEqual({ draft: 'to be buried', view: 'chat', viewRequest: null })
+    expect(reborn.store.getSnapshot()).toEqual({ view: 'chat', viewRequest: { view: 'trajectory', focus: { kind: 'request', turn: 1, step: 2 } } })
     await b.runtime.dispose()
   })
 })

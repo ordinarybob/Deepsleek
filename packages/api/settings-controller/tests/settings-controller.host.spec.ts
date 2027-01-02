@@ -28,7 +28,7 @@ describe('settings Remote', () => {
     await ctx.use(SettingsController)
     const models = ctx.modelController
     expect(models.typertRemote.namespace).toBe('models')
-    expect(remoteMethods(models).map(method => method.method).sort()).toEqual(['catalog', 'initializeDefaultModel'])
+    expect(remoteMethods(models).map(method => method.method).sort()).toEqual(['catalog'])
     expect(await models.catalog()).toEqual({
       default: ctx.agentDefaultModel.currentSelection(), groups: [], failures: [], routableProviders: [],
     })

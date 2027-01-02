@@ -39,10 +39,6 @@ const ROOT_PANE: Pane = { kind: 'root' }
 const MODEL_PANE: DrilledPane = { kind: 'model' }
 const EFFORT_PANE: DrilledPane = { kind: 'effort' }
 
-// DeepSeek's own routes accept `off` in requests, but conversations with thinking
-// disabled give poor results, so the seat offers it only as the model's default.
-const OFF_HIDDEN_PROVIDERS: ReadonlySet<string> = new Set(['deepseek-account', 'deepseek-official'])
-
 /** One dynamic effort row; undefined means preserve the provider default. */
 interface EffortChoice {
   key: string
@@ -91,10 +87,9 @@ export function ModelSelect(
     '--dsh-model-anchor': `--dsh-model-${id.replace(/[^\w-]/g, '')}`,
   }
 
-  const accountProviderName = t('provider.account')
-  const groups = useMemo(() => pickerGroups(state.groups, accountProviderName).map(group => ({
+  const groups = useMemo(() => pickerGroups(state.groups).map(group => ({
     ...group, provider: { id: group.id, name: group.name },
-  })), [state.groups, accountProviderName])
+  })), [state.groups])
   const choices = useMemo(() => groups.flatMap(group => group.models.map(model => ({ group, model }))), [groups])
   const showSearch = choices.length > 4
   const groupIndexes = useMemo(() => groups.map(group => ({
@@ -122,7 +117,7 @@ export function ModelSelect(
       : effectiveEffort === undefined
         ? t('effort.providerDefault')
         : reasoning.efforts.find(level => level.id === effectiveEffort)?.name ?? effectiveEffort
-  const hidesOff = currentChoice !== undefined && OFF_HIDDEN_PROVIDERS.has(currentChoice.group.id)
+  const hidesOff = currentChoice?.group.id === 'deepseek-official'
   const effortChoices = useMemo<readonly EffortChoice[]>(() => {
     if (reasoning === undefined) return []
     const offered = hidesOff
@@ -593,7 +588,7 @@ export function ModelSelect(
               )}
               {state.failures.map(failure => (
                 <div className={css.warning} key={failure.id}>
-                  <span>{t('warning.groupLoad', { name: failure.id === 'deepseek-account' ? t('provider.account') : failure.name, message: failure.message })}</span>
+                  <span>{t('warning.groupLoad', { name: failure.name, message: failure.message })}</span>
                   <button type="button" className={css.retry} onClick={reload}>{t('retry')}</button>
                 </div>
               ))}

@@ -14,7 +14,7 @@ Publication has two stages. **Initialization** makes every package publishable t
 
 ### Initialization
 
-[`oidc.ts`](../../../../scripts/release/oidc.ts) implements the steps:
+`scripts/release/oidc.ts` (omitted in Deepsleek) implements the steps:
 
 1. **Check.** List the packages with no version published by a trusted publisher.
 2. **Stage.** Create missing names with `npm stage publish` and a stage-only token from the `npm-stage` environment, because OIDC cannot create a name. npm makes an empty `0.0.0-stage` public and holds the upload.
@@ -33,7 +33,7 @@ The registry is the only record of progress. Every step recomputes what is left,
 
 ### Moving a dist-tag
 
-`npm-dist-tag.yml` points one dist-tag of the dsh packages, usually `latest`, at a release. It uses the stage-only token, which npm lets move dist-tags, and one `npm-stage` approval. The release is the tag it runs from, or one named in its input, because a tag older than the workflow cannot run it. The packages come from a checkout of that release. A first job lists the changes and marks downgrades; [`dist-tag.ts`](../../../../scripts/release/dist-tag.ts) then moves each package after the ones it depends on in that release. The approval covers downgrades too. The job shares the queue of the publish jobs, since a release may move the same tag.
+`npm-dist-tag.yml` points one dist-tag of the dsh packages, usually `latest`, at a release. It uses the stage-only token, which npm lets move dist-tags, and one `npm-stage` approval. The release is the tag it runs from, or one named in its input, because a tag older than the workflow cannot run it. The packages come from a checkout of that release. A first job lists the changes and marks downgrades; `scripts/release/dist-tag.ts` (omitted in Deepsleek) then moves each package after the ones it depends on in that release. The approval covers downgrades too. The job shares the queue of the publish jobs, since a release may move the same tag.
 
 ## Alternatives considered
 

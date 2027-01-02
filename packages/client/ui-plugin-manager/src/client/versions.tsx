@@ -5,7 +5,7 @@
  * installation.
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type {
   IncompatiblePlugin, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry, RegistryAttempt,
 } from '@deepseek-ai/dsh-api-remotes/client'
@@ -74,8 +74,8 @@ interface Summary {
   newer: number
 }
 
-function summaryOf(check: VersionCheck | undefined, t: Translate): Summary {
-  if (check === undefined || check.phase === 'checking') {
+function summaryOf(check: VersionCheck, t: Translate): Summary {
+  if (check.phase === 'checking') {
     return { tone: 'neutral', glyph: <StateDot state="ongoing" size={14} />, title: t('versionsChecking'), newer: 0 }
   }
   const { list } = check
@@ -236,47 +236,47 @@ function VersionList({ list, checkedAt, t, busy, onUpdate }: {
 }
 
 /**
- * Version information heading and optional registry update panel. Registry bundles check once when the page opens
- * and fold newer versions behind a summary row.
+ * Version information heading and optional registry update panel. The registry is queried only when the user
+ * requests a check or refreshes the plugin list.
  */
-export function VersionSection({ pkg, check, t, busy, onEnsure, onCheck, onUpdate }: {
+export function VersionSection({ pkg, check, t, busy, onCheck, onUpdate }: {
   readonly pkg: PackageView
   readonly check: VersionCheck | undefined
   readonly t: Translate
   readonly busy: boolean
-  /** Check a package's versions unless a check already started. */
-  readonly onEnsure: (packageName: string) => void
   readonly onCheck: () => void
   readonly onUpdate: (version: string) => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  const { name } = pkg
   const listsVersions = pkg.update === 'registry'
-  useEffect(() => { if (listsVersions) onEnsure(name) }, [name, listsVersions, onEnsure])
   const done = check?.phase === 'done' ? check : undefined
-  const summary = summaryOf(check, t)
+  const summary = check === undefined ? undefined : summaryOf(check, t)
   const refused = done?.list.status === 'refused' ? done.list : undefined
   const listed = done?.list.status === 'listed' ? done.list : undefined
-  const unfolds = summary.newer > 0 || (refused !== undefined && refused.attempts.length > 0)
+  const unfolds = summary !== undefined && (summary.newer > 0 || (refused !== undefined && refused.attempts.length > 0))
   const expanded = open && unfolds
-  const text = (
-    <span className={css.versionSummaryText}>
-      <span className={css.versionSummaryTitle}>{summary.title}</span>
-      {summary.sub === undefined ? null : <span className={css.versionSummarySub}>{summary.sub}</span>}
-    </span>
-  )
+  let text: ReactNode = null
+  if (summary !== undefined) {
+    text = (
+      <span className={css.versionSummaryText}>
+        <span className={css.versionSummaryTitle}>{summary.title}</span>
+        {summary.sub === undefined ? null : <span className={css.versionSummarySub}>{summary.sub}</span>}
+      </span>
+    )
+  }
+  const checkLabel = t(check === undefined ? 'versionsCheck' : 'versionsRecheck')
   return (
     <div className={css.versionOverview}>
       <div className={css.sectionHead}>
         <h4 className={css.sectionTitle}>{t('versionsTitle')}</h4>
         <span className={css.versionSpacer} />
         {listsVersions && refused === undefined ? (
-          <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={13} />} disabled={check?.phase !== 'done'} onClick={onCheck}>
-            {t('versionsRecheck')}
+          <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={13} />} disabled={busy || check?.phase === 'checking'} onClick={onCheck}>
+            {checkLabel}
           </Button>
         ) : null}
       </div>
-      {listsVersions && (
+      {listsVersions && summary !== undefined && (
         <div className={css.versionPanel}>
           {listed !== undefined && summary.newer > 0 ? (
             <button type="button" className={css.versionSummary} aria-expanded={expanded} onClick={() => { setOpen(!open) }}>

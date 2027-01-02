@@ -1,3 +1,4 @@
+import { keylessModelEnv, liveModelConfigured } from '../../../fixtures/live-model.ts'
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -25,8 +26,8 @@ import { cleanupAcpExampleTest } from './cleanup.ts'
  * sandbox executor AND the approval service. No prompt is sent, so neither the
  * model nor a sandbox runner is ever exercised.
  *
- * With-key escalation flow (self-skips without DEEPSEEK_API_KEY or a usable
- * platform runner): a scripted ACP client supplies machine policy. The subprocess
+ * The live escalation flow requires an endpoint, a key and a usable platform
+ * runner. A scripted ACP client supplies machine policy. The subprocess
  * starts read-only, its first real bash write is denied, the model retries with
  * `sandbox_permissions` + `justification`, and the bridge prompts THIS client
  * over `session/request_permission`. An approved workspace-write retry must
@@ -35,7 +36,7 @@ import { cleanupAcpExampleTest } from './cleanup.ts'
 
 const AGENT: AgentUnderTest = {
   binScript: fileURLToPath(new URL('../../../../src/bin.ts', import.meta.url)),
-  configPath: fileURLToPath(new URL('../cordis.yml', import.meta.url)),
+  configPath: fileURLToPath(new URL('../../../../../../snapshots/acp/escalation-approved/cordis.yml', import.meta.url)),
   profile: 'acp',
   tsconfigPath: fileURLToPath(new URL('../../../../../../tsconfig.json', import.meta.url)),
 }
@@ -72,21 +73,17 @@ function expectStandardExecutionUpdates(updates: LaunchedAcpTestAgent['updates']
   expect(updates.every(update => STANDARD_EXECUTION_UPDATES.has(update.sessionUpdate))).toBe(true)
 }
 
-/** Boot the example with an optional sandbox override; the scripted client answers every permission prompt with `answer`. */
+/** Boot the example with the scenario environment and answer each permission prompt. */
 function launchExampleAcpAgent(
   cwd: string,
   answer: 'allow-once' | 'reject-once',
-  sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access',
+  env: NodeJS.ProcessEnv,
 ): Spawned {
   const permissionRequests: RequestPermissionRequest[] = []
   const launched = launchAcpTestAgent({
     agent: AGENT,
     cwd,
-    // A dummy key lets the adapter boot keylessly; live tests carry the real key.
-    env: {
-      DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY ?? 'sk-dummy-for-boot',
-      DSH_PERMISSION_MODE: sandboxMode,
-    },
+    env,
     requestPermission(params) {
       permissionRequests.push(params)
       const option = params.options.find(o => o.optionId === answer)
@@ -119,11 +116,9 @@ afterEach(async () => {
 describe('default sandbox composition keyless smoke (real cordis.yml via the Loader)', () => {
   it('boots the tree — sandbox executor + approval service + bridge — and opens a session', async () => {
     workdir = await mkdtemp(join(tmpdir(), 'sandbox-acp-smoke-'))
-    spawned = launchExampleAcpAgent(workdir, 'reject-once')
+    spawned = launchExampleAcpAgent(workdir, 'reject-once', keylessModelEnv)
     const { client } = spawned
-    // A dummy key boots the adapter; no prompt is ever sent, so no model call
-    // and no sandbox runner probe happen. This drives the fiber tree the same
-    // way an ACP caller would, which catches broken exports or injection.
+    // Opening a session exercises registration without running a model turn.
     const init = await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     expect(init.protocolVersion).toBe(PROTOCOL_VERSION)
     expect(init.agentCapabilities).toEqual({
@@ -137,10 +132,10 @@ describe('default sandbox composition keyless smoke (real cordis.yml via the Loa
 
 })
 
-describe.skipIf(!process.env.DEEPSEEK_API_KEY || !hasRunner)('default sandbox composition e2e: the live approval loop', () => {
+describe.skipIf(!liveModelConfigured || !hasRunner)('default sandbox composition e2e: the live approval loop', () => {
   it('denial → model escalation → machine allow-once → the retried write lands on disk', async () => {
     workdir = await mkdtemp(join(tmpdir(), 'sandbox-acp-e2e-'))
-    spawned = launchExampleAcpAgent(workdir, 'allow-once', 'read-only')
+    spawned = launchExampleAcpAgent(workdir, 'allow-once', { DSH_PERMISSION_MODE: 'read-only' })
     const { client, permissionRequests, updates } = spawned
 
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
@@ -172,7 +167,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !hasRunner)('default sandbox co
 
   it('a rejected escalation stays denied: no write lands, the turn still ends', async () => {
     workdir = await mkdtemp(join(tmpdir(), 'sandbox-acp-e2e-'))
-    spawned = launchExampleAcpAgent(workdir, 'reject-once', 'read-only')
+    spawned = launchExampleAcpAgent(workdir, 'reject-once', { DSH_PERMISSION_MODE: 'read-only' })
     const { client, permissionRequests, updates } = spawned
 
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })

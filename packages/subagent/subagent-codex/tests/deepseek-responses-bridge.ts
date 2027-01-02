@@ -6,7 +6,6 @@ import type {
 } from 'node:http'
 import { completeResponsesEvents } from './responses-fixture.ts'
 
-const OFFICIAL_DEEPSEEK_BASE_URL = 'https://api.deepseek.com'
 const MAX_REQUEST_BYTES = 1_048_576
 const REQUEST_FAILED = 'DeepSeek bridge request failed'
 
@@ -60,12 +59,14 @@ function taskText(body: Record<string, unknown>): string {
 }
 
 async function completeWithDeepSeek(
+  baseURL: string,
   authorization: string,
   task: string,
   fetchUpstream: typeof fetch,
 ): Promise<string> {
-  const response = await fetchUpstream(`${OFFICIAL_DEEPSEEK_BASE_URL}/chat/completions`, {
+  const response = await fetchUpstream(`${baseURL}/chat/completions`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       authorization,
       'content-type': 'application/json',
@@ -120,11 +121,13 @@ function closeServer(server: Server): Promise<void> {
 /**
  * Forward only nonempty text from a normally completed Chat Completions request.
  * @param nonce - unique answer the incoming Responses task must request.
+ * @param baseURL - explicitly configured Chat Completions API root.
  * @param fetchUpstream - Chat Completions transport for this bridge.
  * @returns caller-owned loopback bridge with the first request's outcome.
  */
 export async function startDeepSeekResponsesBridge(
   nonce: string,
+  baseURL: string,
   fetchUpstream: typeof fetch = fetch,
 ): Promise<DeepSeekResponsesBridge> {
   let seenRequests = 0
@@ -159,7 +162,7 @@ export async function startDeepSeekResponsesBridge(
       if (!task.includes(nonce)) {
         throw new BridgeFailure('Codex DeepSeek bridge request omitted the expected nonce')
       }
-      const text = await completeWithDeepSeek(authorization, task, fetchUpstream)
+      const text = await completeWithDeepSeek(baseURL, authorization, task, fetchUpstream)
       completedRequests += 1
       response.writeHead(200, {
         'content-type': 'text/event-stream',

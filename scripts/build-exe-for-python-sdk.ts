@@ -9,12 +9,13 @@
 import { createHash } from 'node:crypto'
 import { build as bundle } from 'tsdown'
 import { spawn } from 'node:child_process'
-import { pnpmInvocation, verifyStagedDependencies } from './executable-packaging.ts'
+import { pnpmInvocation, stageNativeSystem, verifyStagedDependencies } from './executable-packaging.ts'
 import { existsSync, statSync } from 'node:fs'
 import { chmod, copyFile, cp, glob, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
+import { PACKAGE_ASSET_FILES_ENTRY } from '../packages/client/modules/src/assets.ts'
 import { resolveLinuxNodePtyAddon, resolveWindowsNodePtyAddons } from './executable-native-pty.ts'
 import { officeSidecarArchives, runtimeNpmArchive, OFFICE_ASSET_IGNORES } from './build-exe-for-python-sdk-office.ts'
 import { syncPythonRuntimeProduct } from './build-exe-for-python-sdk-resources.ts'
@@ -56,10 +57,19 @@ const ASSET_GLOBS = [
   'node_modules/**/*.json',
   // Plugin display metadata resolves these package-owned images at runtime.
   'node_modules/@deepseek-ai/dsh-*/**/*.{svg,png,jpg,jpeg,webp}',
+  // The Web host resolves client assets such as KaTeX fonts through package exports.
+  `node_modules/@deepseek-ai/dsh-*/${PACKAGE_ASSET_FILES_ENTRY}/**/*`,
+  // The opt-in inspector serves a complete DevTools distribution, including extensionless files.
+  'node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/**/*',
+  // SQLite loads its statements by name when the selected store opens.
+  'node_modules/@deepseek-ai/dsh-session-persistence-sqlite/resources/sql/**/*.sql',
+  'node_modules/@deepseek-ai/dsh-session-search-sqlite/resources/sql/**/*.sql',
   // Package-owned Markdown includes runtime skill instructions.
   'node_modules/**/*.md',
   'node_modules/**/*.dylib',
   'node_modules/**/*.dll',
+  // node-pty loads conpty.dll with its matching console host from the selected Windows prebuild.
+  'node_modules/node-pty/prebuilds/win32-*/conpty/OpenConsole.exe',
   'node_modules/**/*.node',
   'node_modules/**/*.so',
   'node_modules/**/*.so.*',
@@ -279,7 +289,7 @@ class BuildCli {
       '',
       '  --targets=<t1,t2,...>  pkg targets, e.g. node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64.',
       `                         Default: the host platform only. Every executable embeds Node ${NODE_VERSION}.`,
-      '  --skip-build           skip `pnpm run build` (lib/ artifacts must already exist).',
+      '  --skip-build           reuse workspace lib/ artifacts. Linux still builds the native sandbox and lock helpers.',
       '  --build-artifacts      run `pnpm run build:artifacts` instead, omitting the aggregate test and script typechecks.',
       '  --serial-build         pass --serial to the workspace build.',
       '  --compress=<type>      pkg archive compression: None | GZip | Brotli | Zstd. Default: Brotli (smallest, slowest).',
@@ -337,6 +347,11 @@ class SingleExeBuild {
     if (this.staging === root || root.startsWith(this.staging + sep)) {
       throw new Error(`build-exe-for-python-sdk: refusing to clear staging dir ${this.staging}: it contains the repo root.`)
     }
+    // The workspace build emits only the host addon. pnpm deploy copies the
+    // platform package, so its Landlock launcher must exist before deployment.
+    if (process.platform === 'linux' && this.cli.targets.some(target => target.platform === 'linux' && target.arch === process.arch)) {
+      await this.runPnpm('Linux native resources', ['--dir', 'native/system', 'run', 'build:native'])
+    }
     if (this.cli.dryRun) console.log(`build-exe-for-python-sdk: [dry-run] rm -rf ${this.staging}`)
     else await rm(this.staging, { recursive: true, force: true })
     await this.runPnpm('deploy', [
@@ -381,6 +396,8 @@ class SingleExeBuild {
       ...OFFICE_ASSET_IGNORES,
       ...PUBLISHED_PAYLOAD_IGNORES,
       ...UNLOADED_BUNDLE_IGNORES,
+      // Linux resolves this package from the target resources beside the executable.
+      'node_modules/@deepseek-ai/node-addon-system-linux-*/**/*',
       `${sourceModules}/**`, `${sourceModules}/.pnpm/**`,
       ...['packages', 'apps', 'vendor', 'native', 'scripts'].map(directory => `${join(root, directory).replaceAll('\\', '/')}/**`),
       `${root.replaceAll('\\', '/')}/tsconfig*.json`,
@@ -455,6 +472,10 @@ class SingleExeBuild {
     } else {
       await rm(resources, { recursive: true, force: true })
       await mkdir(resources, { recursive: true })
+      if (platform === 'linux') {
+        const source = join(this.staging, 'node_modules/@deepseek-ai', `node-addon-system-linux-${target.arch}`)
+        await stageNativeSystem(source, resources, platform)
+      }
       const { version, packageManager } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { version: string; packageManager: string }
       const office = await officeSidecarArchives(this.staging, { platform, arch: target.arch })
       const pnpm = await runtimeNpmArchive('pnpm', packageManager.replace('pnpm@', ''))

@@ -282,12 +282,11 @@ describe('discovery guards', () => {
     expect(() => listTypesModules(root)).toThrow(`${DEMO}/package.json exports["./types"] does not resolve to a source file`)
   })
 
-  it('discovers conventional and differently named entries of this repository', () => {
+  it('discovers types entries of this repository', () => {
     const modules = listTypesModules(resolve(import.meta.dirname, '..'))
     expect([...modules.keys()]).toEqual(expect.arrayContaining([
       'packages/core/session/src/types.ts',
       'packages/typert/protocol/src/types.ts',
-      'packages/client/product-analytics/src/events.ts',
     ]))
   })
 })

@@ -14,7 +14,10 @@ export interface Config {
   shellDialect?: ShellDialect
   /** Interactive shell executable (default per dialect: `/bin/bash`, or the resolved pwsh). */
   shellPath?: string
-  /** Shell arguments (default per dialect: bash `--noprofile --norc -i`, pwsh `-NoLogo -NoProfile`). */
+  /**
+   * Shell arguments (default per dialect: bash `--noprofile --norc -i`, pwsh `-NoLogo -NoProfile`).
+   * pwsh always gets `-NoExit -EncodedCommand <setup>` appended, so do not end them with `-Command` or `-File`.
+   */
   shellArgs?: string[]
   /** Terminal rows. */
   rows?: number

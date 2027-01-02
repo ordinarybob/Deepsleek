@@ -12,7 +12,7 @@ let browser: Browser
 
 beforeAll(async () => {
   scaffold = await launchWebScaffold()
-  // Long zone labels use the same font on every host.
+  // Use the host's monospace font for long zone labels.
   await scaffold.ctx.settings.update('ui-theme', { textFontFamily: 'monospace' })
   await scaffold.ctx.schedule.create({
     title: TITLE, prompt: 'Inspect the deployment log',
@@ -112,7 +112,9 @@ describe.each([
 
   it.each(['clock', 'zone'] as const)('keeps %s layout size, clipping and vertical choices reachable at 500% zoom', async (kind) => {
     const context = await browser.newContext({
-      viewport: { width: 390, height: 844 }, locale: copy.locale, timezoneId: 'Asia/Shanghai',
+      viewport: { width: 390, height: 844 }, locale: copy.locale,
+      // The system suffix makes the longest English zone name overflow even in narrow monospace fonts.
+      timezoneId: kind === 'zone' ? 'Australia/Eucla' : 'Asia/Shanghai',
       isMobile: true, hasTouch: true,
     })
     const page: Page = await context.newPage()

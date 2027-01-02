@@ -248,12 +248,12 @@ export function testProfileResolution(mode: ExampleMode): void {
         mode, sourceImport: 'tsx/esm', tsconfigPath: join(repoRoot, 'tsconfig.json'),
         configArgs: ['--profile', 'headless'],
         env: {
-          DSH_HOME: home, DSH_AGENTS_HOME: join(root, 'agents'), DSH_TELEMETRY_DISABLED: '1',
+          DSH_HOME: home, DSH_AGENTS_HOME: join(root, 'agents'),
           NODE_OPTIONS: undefined, TSX_TSCONFIG_PATH: undefined,
         },
       })
       const result = await execa(launch.command, launch.args, {
-        cwd: repoRoot, env: launch.env, input: '', timeout: processTimeoutMs,
+        cwd: root, env: launch.env, input: '', timeout: processTimeoutMs,
         killSignal: 'SIGKILL', reject: false,
       })
       const diagnostic = `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`

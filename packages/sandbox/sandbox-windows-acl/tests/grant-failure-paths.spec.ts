@@ -12,6 +12,7 @@ import koffi from 'koffi'
 
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import { AclWriteGrant } from '../src/index.ts'
+import * as abi from '../src/win32-abi.ts'
 
 const PVOID = koffi.pointer('void')
 
@@ -20,18 +21,20 @@ function stubBindings(overrides: Partial<Win32Bindings>): Win32Bindings {
   return overrides as Win32Bindings
 }
 
-/** The stub the grant-then-fail-revoke sequence needs: every call succeeds until the DACL read is flipped off. */
-function grantThenFailApi(): { api: Win32Bindings; failReads: () => void } {
+/** Distinct addresses for the parsed capability (42), Low and world SIDs (43, 44), and ACL storage (11). */
+function grantApi() {
   const state = { failReads: false }
-  const api = stubBindings({
+  const calls = {
     convertStringSidToSidW: vi.fn((_sid: string, slot: NativePtr) => {
       koffi.encode(slot, PVOID, 42n)
       return 1
     }),
-    createWellKnownSid: vi.fn(() => 1),
+    createWellKnownSid: vi.fn<Win32Bindings['createWellKnownSid']>(() => 1),
     isValidSid: vi.fn(() => 1),
     getLengthSid: vi.fn(() => 12),
-    localAlloc: vi.fn(() => 11n as NativePtr),
+    localAlloc: vi.fn(() => 11n as NativePtr)
+      .mockReturnValueOnce(43n as NativePtr)
+      .mockReturnValueOnce(44n as NativePtr),
     initializeAcl: vi.fn(() => 1),
     addMandatoryAce: vi.fn(() => 1),
     getTempPathW: vi.fn((_length: number, buffer: Buffer) => {
@@ -61,8 +64,8 @@ function grantThenFailApi(): { api: Win32Bindings; failReads: () => void } {
     localFree: vi.fn(() => 0n as NativePtr),
     getLastError: vi.fn(() => 2),
     formatMessageW: vi.fn(() => 0),
-  })
-  return { api, failReads: () => { state.failReads = true } }
+  }
+  return { api: stubBindings(calls), calls, failReads: () => { state.failReads = true } }
 }
 
 describe('AclWriteGrant failure paths', () => {
@@ -88,7 +91,7 @@ describe('AclWriteGrant failure paths', () => {
   })
 
   it('dispose aggregates a failing revocation into an AggregateError (best-effort cleanup)', () => {
-    const { api, failReads } = grantThenFailApi()
+    const { api, failReads } = grantApi()
     const grant = AclWriteGrant.create('S-1-4-42-42', api)
     grant.add('C:\\granted')
     expect(grant.paths).toEqual(['C:\\granted'])
@@ -97,53 +100,35 @@ describe('AclWriteGrant failure paths', () => {
   })
 
   it('dispose aggregates a failing SID free into an AggregateError', () => {
-    const api = stubBindings({
-      convertStringSidToSidW: vi.fn((_sid: string, slot: NativePtr) => {
-        koffi.encode(slot, PVOID, 42n)
-        return 1
-      }),
-      createWellKnownSid: vi.fn(() => 1),
-      isValidSid: vi.fn(() => 1),
-      localFree: vi.fn(() => 1n as NativePtr), // non-NULL: LocalFree "failed"
-      getLastError: vi.fn(() => 87),
-      formatMessageW: vi.fn(() => 0),
-    })
+    const { api, calls } = grantApi()
+    calls.localFree.mockReturnValueOnce(42n as NativePtr)
     const grant = AclWriteGrant.create('S-1-4-42-42', api)
-    expect(() =>{  grant.dispose() }).toThrow(AggregateError)
+    expect(calls.localFree).not.toHaveBeenCalled()
+    expect(() => { grant.dispose() }).toThrow(AggregateError)
+    expect(calls.localFree.mock.calls).toEqual([[42n], [43n], [44n]])
   })
 
-  it('create fails closed when the Low label SID cannot be created', () => {
-    const localFree = vi.fn(() => 0n as NativePtr)
-    const api = stubBindings({
-      convertStringSidToSidW: vi.fn((_sid: string, slot: NativePtr) => {
-        koffi.encode(slot, PVOID, 42n)
-        return 1
-      }),
-      createWellKnownSid: vi.fn(() => 0),
-      localFree,
-      getLastError: vi.fn(() => 87),
-      formatMessageW: vi.fn(() => 0),
-    })
-    expect(() => AclWriteGrant.create('S-1-4-42-42', api)).toThrow(/CreateWellKnownSid/)
-    expect(localFree).toHaveBeenCalledWith(42n) // the parsed capability SID is not stranded
+  it.each([
+    { sid: 'Low label', prior: [42n] },
+    { sid: 'world', prior: [43n, 42n] },
+  ])('frees only prior SIDs when the $sid allocation fails', ({ sid, prior }) => {
+    const { api, calls } = grantApi()
+    const alloc = calls.localAlloc.mockReset().mockReturnValue(0n as NativePtr)
+    if (sid === 'world') alloc.mockReturnValueOnce(43n as NativePtr)
+    calls.getLastError.mockReturnValue(8) // ERROR_NOT_ENOUGH_MEMORY
+    expect(() => AclWriteGrant.create('S-1-4-42-42', api)).toThrow(expect.objectContaining({ api: 'LocalAlloc', win32Code: 8 }))
+    expect(calls.createWellKnownSid).toHaveBeenCalledTimes(sid === 'world' ? 1 : 0)
+    expect(calls.localFree.mock.calls).toEqual(prior.map(pointer => [pointer]))
   })
 
-  it('create frees both earlier SIDs when the world SID cannot be created', () => {
-    const localFree = vi.fn(() => 0n as NativePtr)
-    let calls = 0
-    const api = stubBindings({
-      convertStringSidToSidW: vi.fn((_sid: string, slot: NativePtr) => {
-        koffi.encode(slot, PVOID, 42n)
-        return 1
-      }),
-      createWellKnownSid: vi.fn(() => (++calls === 1 ? 1 : 0)), // the Low label SID succeeds, the world SID fails
-      isValidSid: vi.fn(() => 1),
-      localFree,
-      getLastError: vi.fn(() => 87),
-      formatMessageW: vi.fn(() => 0),
-    })
-    expect(() => AclWriteGrant.create('S-1-4-42-42', api)).toThrow(/CreateWellKnownSid/)
-    expect(localFree).toHaveBeenCalledTimes(2)
-    expect(localFree).toHaveBeenCalledWith(42n)
+  it.each([
+    { sid: 'Low label', type: abi.WinLowLabelSid, released: [43n, 42n] },
+    { sid: 'world', type: abi.WinWorldSid, released: [44n, 43n, 42n] },
+  ])('frees the failed $sid buffer and each prior SID exactly once', ({ type, released }) => {
+    const { api, calls } = grantApi()
+    calls.createWellKnownSid.mockImplementation(requested => requested === type ? 0 : 1)
+    calls.getLastError.mockReturnValue(87)
+    expect(() => AclWriteGrant.create('S-1-4-42-42', api)).toThrow(expect.objectContaining({ api: 'CreateWellKnownSid', win32Code: 87 }))
+    expect(calls.localFree.mock.calls).toEqual(released.map(pointer => [pointer]))
   })
 })

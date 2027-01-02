@@ -54,7 +54,7 @@ function selected(snapshot: SynthesisSnapshot): SynthesisProviderView | undefine
 
 function stateOf(provider: SynthesisProviderView): ReadAloudStatus['state'] {
   if (provider.availability.phase === 'ready') return 'ready'
-  return provider.availability.phase === 'unavailable' ? 'sign-in-required' : 'unavailable'
+  return provider.availability.phase === 'unavailable' ? provider.availability.reason : 'unavailable'
 }
 
 function statusOf(snapshot: SynthesisSnapshot): ReadAloudStatus {
@@ -178,7 +178,8 @@ export default class ReadAloudController extends TypertRemoteService {
   private provider(): SynthesisProviderView {
     const snapshot = this.ctx.textToSpeech.snapshot(), provider = selected(snapshot)
     if (provider === undefined) {
-      const unavailable = `Speech synthesis provider is unavailable: ${snapshot.selected}`
+      const unavailable = snapshot.selected === undefined ? 'No speech synthesis provider is configured'
+        : `Speech synthesis provider is unavailable: ${snapshot.selected}`
       throw synthesisFailure(new SpeechSynthesisError('service-unavailable', unavailable))
     }
     return provider

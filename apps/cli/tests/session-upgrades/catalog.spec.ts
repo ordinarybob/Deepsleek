@@ -132,7 +132,7 @@ describe('historical DSH writers', () => {
       try {
         const env = environment(first, { url: 'http://127.0.0.1:8000' })
         expect(Object.keys(env).sort()).toEqual([
-          'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL', 'DSH_HOME', 'DSH_TELEMETRY_DISABLED', 'HOME', 'LANG', 'PATH', 'TMPDIR', 'TZ',
+          'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL', 'DSH_HOME', 'HOME', 'LANG', 'PATH', 'TMPDIR', 'TZ',
         ])
         expect(first.root).not.toBe(second.root)
         if (process.platform !== 'win32') expect(dirname(second.root)).toBe(await realpath('/tmp'))

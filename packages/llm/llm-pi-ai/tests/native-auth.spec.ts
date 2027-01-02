@@ -11,6 +11,10 @@ import { PROVIDER_DATA } from '../src/provider-data.generated.ts'
 import { providerDefaultsOf } from '../src/provider-data.ts'
 
 describe('provider metadata', () => {
+  it('keeps the DeepSeek key reference without advertising a built-in endpoint', () => {
+    expect(PROVIDER_DATA.deepseek).toEqual({ env: ['DEEPSEEK_API_KEY'] })
+  })
+
   it('matches every installed public resolver and catalog, including non-chat providers', async () => {
     expect(await generateProviderData()).toEqual(PROVIDER_DATA)
     expect(Object.keys(PROVIDER_DATA)).toEqual(recordedProviders().map(provider => provider.id))

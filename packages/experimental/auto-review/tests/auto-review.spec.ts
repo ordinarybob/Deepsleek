@@ -16,7 +16,7 @@ import {
 import { SessionId, type Session, type SessionEvent, type SessionSeq } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
-import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
+import { AUTO_PRESET, CUSTOM_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
@@ -1161,43 +1161,36 @@ describe('Auto mode gate', () => {
     expect(result).toMatchObject({ isError: true, error: { info: { code: 'AUTO_REVIEW_FAILED', reason: 'the call is not in the conversation' } } })
     expect(h.runs.size).toBe(0)
   })
+
+  it('ends a native call to a tool the agent does not have as unknown, without a review', async () => {
+    const h = await mount()
+    const agent = await h.agent('unknown-tool')
+    const result = await executeToolFixture(h.ctx, {
+      callId: ToolCallId('gone-call'), name: 'gone', arguments: {}, agent, signal: new AbortController().signal,
+    })
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'Error: unknown tool "gone"' }],
+      error: { message: 'unknown tool "gone"', info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } },
+    })
+    expect(h.adapter.reviewRequests).toHaveLength(0)
+  })
 })
 
 describe('lifecycle', () => {
-  it.each(['workspace-write', 'danger-full-access'] as const)('fails to load without the %s preset', async (preset) => {
-    await expect(mountHarness({}, { omitPreset: preset })).rejects.toThrow(`auto-review: the permission preset "${preset}" must be configured`)
+  it('loads without requiring workspace-write or danger-full-access presets', async () => {
+    const h1 = await mount({}, { omitPreset: 'workspace-write' })
+    expect(h1.ctx.permissionPresets.names).toContain(AUTO_PRESET)
+    const h2 = await mount({}, { omitPreset: 'danger-full-access' })
+    expect(h2.ctx.permissionPresets.names).toContain(AUTO_PRESET)
   })
 
-  it('moves an Auto Session that can\'t narrow its sandbox to Full access, and logs a Session that can\'t move at all', async () => {
-    const h = await mount()
-    const warnings: string[] = []
-    h.ctx.logger.exporter({ export: (message) => { if (message.name === 'auto-review') warnings.push(String(message.args[0])) } })
-    const narrowed = await h.agent('narrowed')
-    const fallback = await h.agent('fallback')
-    const stuck = await h.agent('stuck')
-    const blocked = new Map<Session, readonly string[]>([
-      [fallback.session, ['workspace-write']],
-      [stuck.session, ['workspace-write', 'danger-full-access']],
-    ])
-    h.ctx.on('session/before-append', (session, event) => {
-      if (event.type === 'permission/preset' && blocked.get(session)?.includes(event.data.preset) === true) {
-        return new Error(`blocked ${event.data.preset}`)
-      }
-    }, { global: true })
-    await h.auto.dispose()
-    expect(h.ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
-    const lastPreset = (agent: Agent) => agent.session.snapshotEvents().flatMap(event => event.type === 'permission/preset' ? [event.data.preset] : []).at(-1)
-    expect([lastPreset(narrowed), lastPreset(fallback), lastPreset(stuck)]).toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
-    expect(warnings).toEqual([
-      'auto-review: could not move Session fallback to workspace-write; moving it to danger-full-access: Error: blocked workspace-write',
-      'auto-review: could not move Session stuck to workspace-write; moving it to danger-full-access: Error: blocked workspace-write',
-      'auto-review: could not move Session stuck to danger-full-access: Error: blocked danger-full-access',
-    ])
-  })
-
-  it('aborts and drains an in-flight review on unload and moves Auto Sessions to workspace-write', async () => {
+  it('aborts and drains an in-flight review on unload while preserving Auto identity', async () => {
     const h = await mount()
     const agent = await h.agent('unload')
+    const other = await h.agent('other-auto')
+    const presetCount = (session: Session) => session.snapshotEvents().filter(event => event.type === 'permission/preset').length
+    const before = [presetCount(agent.session), presetCount(other.session)]
     let started!: () => void
     const reviewing = new Promise<void>((resolve) => { started = resolve })
     let aborted = false
@@ -1207,23 +1200,18 @@ describe('lifecycle', () => {
       started()
       await new Promise<void>((resolve) => { options.signal?.addEventListener('abort', () => { resolve() }, { once: true }) })
       aborted = true
-      // Hold the drain open so the closing state is observable.
       await released
       yield* failureChunks('ABORTED', 'aborted')
     })
     respond(h, { id: 'c1', name: 'probe', args: {} })
     const turn = h.turn(agent, 'Probe.')
     await reviewing
-    const other = await h.agent('other-auto')
-    const migrated = new Promise<void>((resolve) => {
-      h.ctx.on('session/event', (session, event) => {
-        if (session === other.session && event.type === 'permission/preset' && event.data.preset === 'workspace-write') resolve()
-      })
-    })
     const unloading = h.auto.dispose()
     try {
-      await migrated
-      expect(() => { h.ctx.permissionPresets.set(other.session, AUTO_PRESET) }).toThrow('auto-review: integration is closing')
+      await vi.waitFor(() => {
+        expect(() => { h.ctx.permissionPresets.set(other.session, AUTO_PRESET) }).toThrow('auto-review: integration is closing')
+      })
+      expect(h.ctx.permissionPresets.current(agent.session)).toBe(AUTO_PRESET)
     } finally {
       release()
     }
@@ -1232,32 +1220,36 @@ describe('lifecycle', () => {
     await turn
     expect(h.runs.size).toBe(0)
     expect(toolResults(events(agent)).map(result => result.code)).toEqual(['ABORTED_BEFORE_DISPATCH'])
-    expect(h.ctx.permissionPresets.current(agent.session)).toBe('workspace-write')
-    expect(h.ctx.permissionPresets.current(other.session)).toBe('workspace-write')
+    expect(h.ctx.permissionPresets.current(agent.session)).toBe(CUSTOM_PRESET)
+    expect(h.ctx.permissionPresets.current(other.session)).toBe(CUSTOM_PRESET)
+    expect([presetCount(agent.session), presetCount(other.session)]).toEqual(before)
     expect(h.ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
     expect(reviewRecords(events(agent))).toEqual([])
   })
 
-  it('removes every registration on disposal and can load again', async () => {
+  it('removes every registration on disposal and restores Auto identity when loaded again', async () => {
     const h = await mount()
-    const agent = await h.agent('hmr')
+    const autoAgent = await h.agent('hmr-auto')
+    const plainAgent = await h.agent('hmr-plain', { auto: false })
     expect(h.ctx.permissionPresets.names).toContain(AUTO_PRESET)
-    expect(h.ctx.sessionProjections.getProjections(agent.session).values).toHaveProperty('autoReview')
+    expect(h.ctx.sessionProjections.getProjections(autoAgent.session).values).toHaveProperty('autoReview')
     await h.auto.dispose()
     expect(h.ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
-    expect(h.ctx.sessionProjections.getProjections(agent.session).values).not.toHaveProperty('autoReview')
-    // A non-Auto Session now runs without review.
+    expect(h.ctx.sessionProjections.getProjections(autoAgent.session).values).not.toHaveProperty('autoReview')
+    expect(h.ctx.permissionPresets.current(autoAgent.session)).toBe(CUSTOM_PRESET)
+    // A non-Auto Session runs without review.
     respond(h, { id: 'c1', name: 'probe', args: {} })
-    await h.turn(agent, 'Probe.')
+    await h.turn(plainAgent, 'Probe.')
     expect(h.runs.get('probe')).toBe(1)
     const AutoReview = await import('@deepseek-ai/dsh-experimental-auto-review')
     const again = h.ctx.use(AutoReview, {})
     await again
     expect(h.ctx.permissionPresets.names).toContain(AUTO_PRESET)
+    expect(h.ctx.permissionPresets.current(autoAgent.session)).toBe(AUTO_PRESET)
     await again.dispose()
   })
 
-  it('keeps Auto selected, admits no new review, and refuses later calls when the application shuts down', async () => {
+  it('keeps Auto selected, admits no new review, and does not run later calls when the application shuts down', async () => {
     const h = await mountHarness()
     const agent = await h.agent('shutdown')
     const idle = await h.agent('shutdown-idle')
@@ -1272,7 +1264,6 @@ describe('lifecycle', () => {
       started()
       await new Promise<void>((resolve) => { options.signal?.addEventListener('abort', () => { resolve() }, { once: true }) })
       abortSeen()
-      // Hold the drain open so a call arriving during shutdown is observable.
       await released
       yield* failureChunks('ABORTED', 'aborted')
     })
@@ -1292,8 +1283,9 @@ describe('lifecycle', () => {
     await turn
     await h.dispose()
     expect(h.runs.size).toBe(0)
-    // The second call reaches the pipeline after the review listener left; the preset owner's guard refuses it.
-    expect(toolResults(events(agent)).map(result => result.code)).toEqual(['ABORTED_BEFORE_DISPATCH', 'AUTO_PRESET_UNAVAILABLE'])
+    const codes = toolResults(events(agent)).map(result => result.code)
+    expect(codes[0]).toBe('ABORTED_BEFORE_DISPATCH')
+    expect(codes).toHaveLength(2)
     for (const session of [agent.session, idle.session]) {
       const presets = session.snapshotEvents().flatMap(event => event.type === 'permission/preset' ? [event.data.preset] : [])
       expect(presets.at(-1)).toBe(AUTO_PRESET)

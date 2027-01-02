@@ -17,9 +17,6 @@ env:
   # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
   DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
-  # CI runs must never report to the production telemetry endpoint baked
-  # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
-  DSH_TELEMETRY_DISABLED: '1'
   # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
   DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
@@ -30,55 +27,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  windows-publisher:
-    if: &validate github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
-    runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
-          || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
-          && github.event.pull_request.user.login != 'dependabot[bot]'
-          && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
-          || 'dsh-windows-2025-16core' }}
-    defaults:
-      run:
-        shell: pwsh
-    timeout-minutes: 15
-    steps:
-      # Keep the isolated checkout short enough for the original Session store paths on Git for Windows.
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-          path: pub
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '^24.22.3'
-      - name: Check preflights before dependency installation
-        working-directory: pub
-        run: node apps/desktop-publisher/tests/preinstall.mjs
-      - uses: pnpm/action-setup@v5.0.0
-        with:
-          package_json_file: pub/package.json
-          dest: ${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-      - name: Install only publisher production dependencies
-        working-directory: pub
-        run: pnpm --filter @deepseek-ai/dsh-desktop-publisher --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - name: Load publisher without Desktop or root development dependencies
-        working-directory: pub/apps/desktop-publisher
-        run: node --import tsx tests/isolated-install.mjs
-
   # Observational checks reuse the successful build and remain non-blocking.
   # Dependabot PRs are excluded from the self-hosted pool and stay queued for
   # the hosted runner.
   # Blacksmith assigns 2 vCPUs to file-serial native tests, 8 to each coverage
   # shard and the report, and 16 to the shared build and diagnostics job.
   windows-build:
-    # Runs beside the publisher smoke; windows checks passed requires both.
-    if: *validate
+    if: &validate github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.repo.fork == false
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
-          || 'dsh-windows-2025-16core' }}
+          || 'windows-2025' }}
     name: >-
       ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1)
           && 'windows node 24 / build & observational' || 'windows node 24 / build' }}
@@ -142,7 +105,7 @@ jobs:
       - name: Save pnpm store
         if: >-
           (vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]')
-          && github.event_name == 'push' && github.ref == 'refs/heads/master'
+          && github.event_name == 'push' && github.ref == 'refs/heads/main'
           && steps.pnpm-store-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         continue-on-error: true
@@ -153,12 +116,6 @@ jobs:
       - name: Run blocking Windows builds
         shell: pwsh
         run: pnpm run check:ci:windows-blocking
-      - name: Verify Desktop updater dependency versions
-        shell: pwsh
-        run: |
-          node scripts/ci-results/node-test.mjs apps/desktop/tests/updates/electron-updater/versions.test.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node apps/desktop/tests/updates/electron-updater/check-versions.mjs
       - name: Parse Windows runner supervision scripts
         shell: pwsh
         run: |
@@ -193,13 +150,13 @@ jobs:
         id: observational
         if: &full >-
           (github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
-          || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+          || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         continue-on-error: true
         timeout-minutes: 15
         shell: pwsh
         env:
           DSH_GATE_FAIL_FAST: ''
-          DSH_PUBLINT_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '8' || '' }}
+          DSH_PUBLINT_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.fork == false && github.event.pull_request.user.login != 'dependabot[bot]' && '8' || '' }}
         run: pnpm run check:ci:windows-observational-ready
       - name: Report Windows observational failures
         continue-on-error: true
@@ -223,9 +180,11 @@ jobs:
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.repo.fork == false
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
-          || 'dsh-windows-2025-16core' }}
+          || 'windows-2025' }}
     # Two instrumented file shards run on separate runners; the first also
     # runs the uninstrumented heavy suites. windows-coverage-report merges the
     # shard blobs and owns the thresholds and the duration history.
@@ -238,9 +197,9 @@ jobs:
     env:
       DSH_COVERAGE_SHARD: ${{ matrix.shard }}/2
       # Shared hosts expose host CPUs, not an isolated allocation.
-      DSH_COVERAGE_MAX_WORKERS: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '6' || '' }}
-      DSH_COVERAGE_PARTITIONS: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}
-      DSH_GATE_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '3' || '' }}
+      DSH_COVERAGE_MAX_WORKERS: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.fork == false && github.event.pull_request.user.login != 'dependabot[bot]' && '6' || '' }}
+      DSH_COVERAGE_PARTITIONS: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.fork == false && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}
+      DSH_GATE_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.repo.fork == false && github.event.pull_request.user.login != 'dependabot[bot]' && '3' || '' }}
       DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'
       # A gate failure aborts the sibling gate instead of waiting out its
       # multi-minute instrumented run.
@@ -341,9 +300,11 @@ jobs:
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.repo.fork == false
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
-          || 'dsh-windows-2025-8core' }}
+          || 'windows-2025' }}
     name: windows node 24 / coverage report
     timeout-minutes: 30
     steps:
@@ -422,9 +383,11 @@ jobs:
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.repo.fork == false
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
-          || 'dsh-windows-2025-16core' }}
+          || 'windows-2025' }}
     name: windows node 24 / native tests
     timeout-minutes: 60
     steps:
@@ -520,11 +483,13 @@ jobs:
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.head.repo.fork == false
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [windows-publisher, windows-build, windows-coverage, windows-coverage-report, windows-native-tests]
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
+    needs: [windows-build, windows-coverage, windows-coverage-report, windows-native-tests]
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     steps:
       # Re-running only failed jobs can leave the draft's deferred jobs skipped.
       - name: Fail if any needed job did not succeed

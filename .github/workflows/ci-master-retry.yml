@@ -2,8 +2,8 @@ name: CI master retry
 
 on:
   workflow_run:
-    workflows: ['CI master']
-    branches: [master]
+    workflows: ['CI main']
+    branches: [main]
     types: [completed]
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
             const { id, run_attempt: attempt } = context.payload.workflow_run
             const run = { ...context.repo, run_id: id }
             const actions = github.rest.actions
-            const report = message => core.summary.addRaw(`CI master run ${id}, attempt ${attempt} — ${message}`).write()
+            const report = message => core.summary.addRaw(`CI main run ${id}, attempt ${attempt} — ${message}`).write()
 
             const jobs = await github.paginate(actions.listJobsForWorkflowRunAttempt, {
               ...run, attempt_number: attempt, per_page: 100,

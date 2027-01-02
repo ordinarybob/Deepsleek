@@ -496,7 +496,7 @@ describe('ui-agent-preset apply', () => {
     { preset: 'chat', blank: true, expected: ['select:ptc'] },
     { preset: 'chat', blank: false, expected: [] },
   ])('only moves a blank Chat task when hiding Chat ($preset, blank: $blank)', async ({ preset, blank, expected }) => {
-    const b = await analyticsBench({ presets: [
+    const b = await seatBench({ presets: [
       { id: 'ptc', isDefault: true }, { id: 'chat', isDefault: false },
     ] }, { preset, blank })
     try {
@@ -508,12 +508,11 @@ describe('ui-agent-preset apply', () => {
       await section.setChat(true)
       await vi.waitFor(() => { expect(b.seat.hooks.agentPresetSeat.getSnapshot().options).toEqual([{ id: 'ptc' }, { id: 'chat' }]) })
       expect(b.calls.filter(call => call.startsWith('select:'))).toEqual(expected)
-      expect(b.track).not.toHaveBeenCalled()
     } finally { await b.ctx.fiber.dispose() }
   })
 
   it('clears staged Chat when the switch is turned off', async () => {
-    const b = await analyticsBench()
+    const b = await seatBench()
     try {
       const section = (b.slots.entries('settings.section')[0]!.inject as
         () => AgentPresetSectionInjected & Record<string, unknown>)()
@@ -567,7 +566,7 @@ describe('ui-agent-preset apply', () => {
 
   it('reads the roster again when the initial settings revision arrives after the section opened', async () => {
     const describeGate = Promise.withResolvers<undefined>()
-    const b = await analyticsBench({ describeGate: describeGate.promise, legacyEnabled: false })
+    const b = await seatBench({ describeGate: describeGate.promise, legacyEnabled: false })
     try {
       const section = (b.slots.entries('settings.section')[0]!.inject as
         () => AgentPresetSectionInjected & Record<string, unknown>)()
@@ -805,7 +804,7 @@ describe('ui-agent-preset apply', () => {
     { preset: 'chat', blank: true, expected: [] },
     { preset: 'standard', blank: false, expected: [] },
   ])('disabling Legacy only switches a blank Legacy task ($preset, blank: $blank)', async ({ preset, blank, expected }) => {
-    const b = await analyticsBench({ legacyEnabled: true }, { preset, blank })
+    const b = await seatBench({ legacyEnabled: true }, { preset, blank })
     try {
       const section = (b.slots.entries('settings.section')[0]!.inject as
         () => AgentPresetSectionInjected & Record<string, unknown>)()
@@ -819,7 +818,6 @@ describe('ui-agent-preset apply', () => {
       expect(section.hooks.agentPresetSection.getSnapshot().legacyEnabled).toBe(true)
       expect(section.hooks.agentPresetSection.getSnapshot().rows.find(row => row.isDefault)?.id).toBe('ptc')
       expect(b.calls.filter(call => call.startsWith('select:'))).toEqual(expected)
-      expect(b.track).not.toHaveBeenCalled()
     } finally { await b.ctx.fiber.dispose() }
   })
 
@@ -828,7 +826,7 @@ describe('ui-agent-preset apply', () => {
     { preset: 'standard', expected: [] },
     { preset: 'cordis', expected: [] },
   ])('respects a custom Legacy id without replacing a normal $preset override', async ({ preset, expected }) => {
-    const b = await analyticsBench({
+    const b = await seatBench({
       legacyEnabled: true, legacyIds: ['classic'], presets: [
         { id: 'classic', name: 'Classic', isDefault: true }, { id: 'standard', name: 'My mode', isDefault: false },
         { id: 'cordis', name: 'Own mode', isDefault: false }, { id: 'ptc', isDefault: false },
@@ -923,8 +921,8 @@ describe('ui-agent-preset apply', () => {
     expect(calls).toContain('select:minimal')
   })
 
-  it('selects for a started Session that records no preset, through the composer chip', async () => {
-    const { ctx, slots, calls } = await bench({ composed: 'standard', presets: [
+  it.each([false, true])('selects through the composer chip for a Session with no recorded preset (refused: %s)', async (selectRefused) => {
+    const { ctx, slots, calls } = await bench({ composed: 'standard', selectRefused, presets: [
       { id: 'standard', isDefault: true }, { id: 'chat', isDefault: false },
     ] })
     declareRoot(slots)
@@ -945,9 +943,12 @@ describe('ui-agent-preset apply', () => {
     expect(calls).toContain('composed:imported')
     expect(chip.hooks.agentPresetSeat.getSnapshot().current).toBe('standard')
 
-    await expect(chip.select('chat')).resolves.toBeUndefined()
+    await expect(chip.select('chat')).resolves.toBe(selectRefused ? 'selection refused' : undefined)
     expect(calls).toContain('select:chat')
-    expect(chip.hooks.agentPresetSeat.getSnapshot().current).toBe('chat')
+    expect(chip.hooks.agentPresetSeat.getSnapshot()).toMatchObject({
+      current: selectRefused ? 'standard' : 'chat',
+      error: selectRefused ? { preset: { id: 'chat' }, reason: 'selection refused' } : null,
+    })
   })
 
   it('shares one notice dismissal between the composer chips of every Session, and keeps stepping aside per Session', async () => {
@@ -1017,7 +1018,7 @@ describe('ui-agent-preset apply', () => {
   })
 
   it.each(['ptc', 'chat', 'mine'])('keeps the staged %s choice when Coding Tools change', async (preset) => {
-    const b = await analyticsBench({ presets: [
+    const b = await seatBench({ presets: [
       { id: 'chat', isDefault: false }, { id: 'ptc', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false },
     ] })
     try {
@@ -1200,23 +1201,23 @@ describe('ui-agent-preset apply', () => {
   })
 })
 
-/** Official presets plus one custom preset whose id and name must not leave the Client. */
-const ANALYTICS_ROSTER: AgentPresetRow[] = [
+/** Presets used by seat- and settings-switching tests. */
+const DEFAULT_ROSTER: AgentPresetRow[] = [
   { id: 'standard', isDefault: true }, { id: 'chat', isDefault: false },
   { id: 'ptc', isDefault: false },
   { id: 'private-id', name: 'Private name', isDefault: false },
 ]
 
 /**
- * Mount the picker with a recording analytics service. Without `bound` the chip
- * is the unbound new-session seat; otherwise it binds Session `blank`, which is
- * the main view's current Session unless `current` is false.
+ * Mount the picker without product analytics. Without `bound` the chip is the
+ * unbound new-session seat; otherwise it binds Session `blank`, which is the
+ * main view's current Session unless `current` is false.
  */
-async function analyticsBench(
+async function seatBench(
   options: Parameters<typeof bench>[0] = {},
   bound?: { preset?: string; blank: boolean; current?: boolean },
 ) {
-  const b = await bench({ presets: ANALYTICS_ROSTER, ...options })
+  const b = await bench({ presets: DEFAULT_ROSTER, ...options })
   declareRoot(b.slots)
   declareConversation(b.slots)
   b.ctx.provide('conversation', {} as never)
@@ -1229,123 +1230,13 @@ async function analyticsBench(
   })
   b.ctx.provide('sessions', sessions as never)
   b.ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
-  const track = vi.fn()
-  b.ctx.provide('productAnalytics', { enabled: true, track } as never)
   await b.ctx.use({ inject: [...inject], apply })
   const seat = (b.slots.entries('conversation.hero.agentPreset')[0]!.inject as
     (sessionId?: SessionId) => AgentPresetSeatInjected & Record<string, unknown>)(
     bound === undefined ? undefined : brandString<SessionId>('blank'))
   await seat.load()
-  return { ...b, seat, sessions, track }
+  return { ...b, seat, sessions }
 }
-
-describe('agent preset switch analytics', () => {
-  it('reports unbound picks staged for the next Session, except equal modes and custom targets', async () => {
-    const b = await analyticsBench()
-    try {
-      await expect(b.seat.select('chat')).resolves.toBeUndefined()
-      expect(b.track).toHaveBeenCalledExactlyOnceWith('agent_preset_switch', {
-        switch_from: 'standard', switch_to: 'chat', code_work_view_enabled: true,
-      })
-      await b.seat.select('chat')
-      expect(b.track).toHaveBeenCalledOnce()
-      await b.seat.select('private-id')
-      expect(b.track).toHaveBeenCalledOnce()
-      await b.seat.select('ptc')
-      expect(b.track).toHaveBeenLastCalledWith('agent_preset_switch', {
-        switch_from: 'other', switch_to: 'ptc', code_work_view_enabled: true,
-      })
-      expect(b.track).toHaveBeenCalledTimes(2)
-      expect(b.calls.filter(call => call.startsWith('select:'))).toEqual([])
-      expect(JSON.stringify(b.track.mock.calls)).not.toContain('private-id')
-      expect(JSON.stringify(b.track.mock.calls)).not.toContain('Private name')
-    } finally { await b.ctx.fiber.dispose() }
-  })
-
-  it('reports a bound pick once the Host applies it, and ignores picks made while it is pending', async () => {
-    const gate = Promise.withResolvers<undefined>()
-    const b = await analyticsBench({ selectGate: gate.promise }, { preset: 'standard', blank: true })
-    try {
-      const selecting = b.seat.select('ptc')
-      await expect(b.seat.select('chat')).resolves.toBeUndefined()
-      expect(b.track).not.toHaveBeenCalled()
-      gate.resolve(undefined)
-      await expect(selecting).resolves.toBeUndefined()
-      expect(b.calls.filter(call => call.startsWith('select:'))).toEqual(['select:ptc'])
-      expect(b.track).toHaveBeenCalledExactlyOnceWith('agent_preset_switch', {
-        switch_from: 'standard', switch_to: 'ptc', code_work_view_enabled: true,
-      })
-    } finally { gate.resolve(undefined); await b.ctx.fiber.dispose() }
-  })
-
-  it('does not report a bound pick that only waits for its Session to become current', async () => {
-    const b = await analyticsBench({}, { preset: 'standard', blank: true, current: false })
-    try {
-      await b.seat.select('chat')
-      expect(b.seat.hooks.agentPresetSeat.getSnapshot().current).toBe('chat')
-      expect(b.calls.filter(call => call.startsWith('select:'))).toEqual([])
-      expect(b.track).not.toHaveBeenCalled()
-    } finally { await b.ctx.fiber.dispose() }
-  })
-
-  it.each([
-    { name: 'a started Session', options: {}, bound: { preset: 'standard', blank: false } },
-    { name: 'a Host result other than the pick', options: { selectResult: 'standard' }, bound: { preset: 'standard', blank: true } },
-    { name: 'an unknown source mode', options: {}, bound: { blank: true } },
-  ])('does not report $name', async ({ options, bound }) => {
-    const b = await analyticsBench(options, bound)
-    try {
-      await expect(b.seat.select('chat')).resolves.toBeUndefined()
-      expect(b.track).not.toHaveBeenCalled()
-    } finally { await b.ctx.fiber.dispose() }
-  })
-
-  it.each(['refused', 'thrown'] as const)('returns the reason of a %s pick without reporting it', async (failure) => {
-    const gate = Promise.withResolvers<undefined>()
-    const b = await analyticsBench(
-      { selectGate: gate.promise, selectRefused: failure === 'refused' },
-      { preset: 'standard', blank: true },
-    )
-    try {
-      const selecting = b.seat.select('chat')
-      if (failure === 'thrown') gate.reject(new Error('connection lost'))
-      else gate.resolve(undefined)
-      await expect(selecting).resolves.toBe(failure === 'thrown' ? 'connection lost' : 'selection refused')
-      expect(b.track).not.toHaveBeenCalled()
-    } finally { gate.resolve(undefined); await b.ctx.fiber.dispose() }
-  })
-
-  it('records the Coding Tools setting known at the pick and reports nothing while it is unknown', async () => {
-    const described = Promise.withResolvers<undefined>()
-    const b = await analyticsBench({ describeGate: described.promise })
-    try {
-      expect(b.ctx.configForms.get('ui-settings').getSnapshot().value).toBeUndefined()
-      await b.seat.select('chat')
-      expect(b.track).not.toHaveBeenCalled()
-      described.resolve(undefined)
-      await vi.waitFor(() => { expect(b.ctx.configForms.get('ui-settings').getSnapshot().status).toBe('ready') })
-      expect(b.track).not.toHaveBeenCalled()
-      await b.setDeveloperTools(false)
-      expect(b.seat.hooks.agentPresetSeat.getSnapshot().current).toBe('chat')
-      await b.seat.select('ptc')
-      expect(b.track).toHaveBeenCalledExactlyOnceWith('agent_preset_switch', {
-        switch_from: 'chat', switch_to: 'ptc', code_work_view_enabled: false,
-      })
-    } finally { described.resolve(undefined); await b.ctx.fiber.dispose() }
-  })
-
-  it('does not report a default change or its blank-Session synchronization', async () => {
-    const b = await analyticsBench({}, { preset: 'standard', blank: true })
-    try {
-      const section = (b.slots.entries('settings.section')[0]!.inject as
-        () => AgentPresetSectionInjected & Record<string, unknown>)()
-      await section.load()
-      await section.makeDefault('ptc')
-      expect(b.calls).toContain('select:ptc')
-      expect(b.track).not.toHaveBeenCalled()
-    } finally { await b.ctx.fiber.dispose() }
-  })
-})
 
 describe('AgentPresetSeatController reconciliation', () => {
   it.each([

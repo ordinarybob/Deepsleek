@@ -3,9 +3,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import { APP_IDENTITY, INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmModelBadge } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import { credentialRefConfigured } from '@deepseek-ai/dsh-credentials'
 import { DeepSeekAuthError } from '@deepseek-ai/dsh-deepseek-auth'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import {
+  BASE_URL_ENV, MISSING_ENDPOINT_MESSAGE,
   catalogModelInfo, createModelListingCache, refuseListedModel, registerDeepSeekProvider, resolveListedCatalog,
 } from '@deepseek-ai/dsh-llm-deepseek'
 import type { CatalogRefusal, DeepSeekCatalogModel, DeepSeekRequestAuth, ListingView, ModelListing } from '@deepseek-ai/dsh-llm-deepseek'
@@ -35,10 +37,11 @@ export function apply(ctx: Context, config: Config): void {
   /** Settings namespace of this mount, which the provider directory lists and credential diagnostics name. */
   const settingsNs = ctx.fiber.entry?.options.id ?? name
   const options = () => resolveAdapterOptions(plainOptions(config), launchEnvironmentOf(ctx))
-  options()
+  const initial = options()
   // Every other DeepSeek consumer billed by the API key sends this route's key to this route's deployment.
   ctx.effect(() => ctx.deepseekAuth.connect('api-key', PROVIDER, () => {
     const connection = options()
+    if (connection.baseURL === undefined) return undefined
     return { baseURL: connection.baseURL, reference: connection.apiKeyEnv, owner: settingsNs }
   }), 'llm-deepseek-api-key: API-key deployment')
   /**
@@ -47,6 +50,7 @@ export function apply(ctx: Context, config: Config): void {
    * as this route's `INVALID_CREDENTIAL`; store failures propagate.
    */
   const resolveAuth = async (connection: ResolvedDeepSeekOptions, endpoint: string): Promise<DeepSeekRequestAuth | undefined> => {
+    if (connection.baseURL === undefined) return undefined
     try {
       return await ctx.deepseekAuth.authorize({
         consumer: settingsNs, accepts: ['api-key'], billing: 'api-key', destination: { url: endpoint },
@@ -66,7 +70,6 @@ export function apply(ctx: Context, config: Config): void {
     'MISSING_CREDENTIAL',
   )
   const listings = createModelListingCache(ctx, name, PROVIDER, {
-    settings: () => options().listing,
     credential: async url => (await resolveAuth(options(), url))?.headers,
   })
   let reportedListing: ModelListing | undefined
@@ -86,9 +89,12 @@ export function apply(ctx: Context, config: Config): void {
     }
     return { ...connection, models: catalog.resolution, offered: catalog.offered, refusals: catalog.refusals, badges: catalog.badges }
   }
-  ctx.llm.registerConfigurableProviders([
-    { provider: PROVIDER, displayName: 'DeepSeek API', settingsNs, settingsPath: [] },
-  ])
+  let hasEndpoint = initial.baseURL !== undefined
+  const directoryEntry = () => ({
+    provider: PROVIDER, displayName: 'DeepSeek API', settingsNs, settingsPath: [], baseURLEnv: [BASE_URL_ENV],
+    ...hasEndpoint ? {} : { error: MISSING_ENDPOINT_MESSAGE },
+  })
+  const directory = ctx.llm.registerConfigurableProviders([directoryEntry()])
   registerDeepSeekProvider<OfficialConnection>(ctx, PROVIDER, {
     providerName: 'DeepSeek API',
     options: () => {
@@ -114,7 +120,10 @@ export function apply(ctx: Context, config: Config): void {
     discoverModels: async (provider) => {
       const connection = options()
       if (connection.listing === undefined) {
-        if (await resolveAuth(connection, connection.baseURL) === undefined) return []
+        const configured = connection.baseURL === undefined
+          ? await credentialRefConfigured(ctx, connection.apiKeyEnv)
+          : await resolveAuth(connection, connection.baseURL) !== undefined
+        if (!configured) return []
         return connection.models.map(model => catalogModelInfo(provider, model))
       }
       const view = await listings.view(connection.listing)
@@ -125,13 +134,17 @@ export function apply(ctx: Context, config: Config): void {
   })
   // Starting or stopping to follow the listing discards it, so restoring the built-in
   // catalog after a customization reloads the listing on the next access.
-  let following = options().listing !== undefined
+  let following = initial.listing !== undefined
   ctx.on('loader/volatile-update', () => {
-    let next: boolean
+    let next: ResolvedDeepSeekOptions
     // The transport's own listener reports a configuration the adapter rejects.
-    try { next = options().listing !== undefined }
+    try { next = options() }
     catch (_rejectedConfiguration) { return }
-    if (next !== following) listings.invalidate()
-    following = next
+    if (following !== (next.listing !== undefined)) listings.invalidate()
+    following = next.listing !== undefined
+    if (hasEndpoint !== (next.baseURL !== undefined)) {
+      hasEndpoint = next.baseURL !== undefined
+      directory.replace([directoryEntry()])
+    }
   })
 }

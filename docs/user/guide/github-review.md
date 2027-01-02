@@ -6,7 +6,8 @@ This opt-in overlay adds a signed GitHub endpoint to `dsh web`. When a pull requ
 
 ## Prerequisites
 
-- A local checkout that DSH may register as a Web Workspace.
+- A [source build of Deepsleek](../../../README.md#run-from-source) and a [configured model](./providers.md) for the review.
+- A local checkout of the repository to review that DSH may register as a Web Workspace.
 - A high-entropy GitHub webhook secret available through the `DSH_GITHUB_WEBHOOK_SECRET` credential reference.
 - A TLS reverse proxy or tunnel that can forward one public URL to the loopback listener.
 - GitHub webhook subscription to the Pull requests event with content type `application/json`.
@@ -22,17 +23,17 @@ export DSH_GITHUB_WEBHOOK_SECRET="$(openssl rand -hex 32)"
 printf '%s\n' "$DSH_GITHUB_WEBHOOK_SECRET"
 ```
 
-Install both experimental packages into the Web profile first. Profiles do not install peers automatically; the GitHub adapter needs the webhook runtime explicitly:
+Run these commands from the root of the built Deepsleek checkout. Link both experimental packages into the Web profile because the GitHub adapter needs the webhook runtime. Replace the workspace path with your local checkout of the repository under review.
 
 ```sh
-dsh plugin --profile web add @deepseek-ai/dsh-webhook @deepseek-ai/dsh-webhook-github
+pnpm dsh plugin --profile web add ./packages/experimental/webhook ./packages/experimental/webhook-github
 export DSH_GITHUB_REVIEW_WORKSPACE=/path/to/deepseek-harness
-dsh web --patch "${DSH_HOME:-$HOME/.dsh}/profiles/web/node_modules/@deepseek-ai/dsh-webhook-github/examples/github-review/cordis.yml"
+pnpm dsh web --patch "${DSH_HOME:-$HOME/.dsh}/profiles/web/node_modules/@deepseek-ai/dsh-webhook-github/examples/github-review/cordis.yml"
 ```
 
-The adapter distributes the example, which loads from the profile's installation directory so its rule module can resolve profile-installed peers. Do not run the rule from an arbitrary directory outside the profile. To customize it, copy both example files to `$DSH_HOME/profiles/web/github-review/`, edit the configuration, and point `--patch` at that copy of `cordis.yml`; use `~/.dsh` when `DSH_HOME` is unset.
+The CLI reports that both packages are plain dependencies. The `--patch` argument activates them for this launch. Keep the checkout in place while the profile links to it.
 
-The repository example lives under `packages/experimental/webhook-github/examples/github-review/`. The CLI does not install webhook packages or list them as Official plugins; installing the packages and supplying the overlay are separate steps.
+To review a different repository, copy both files from `packages/experimental/webhook-github/examples/github-review/` to `$DSH_HOME/profiles/web/github-review/` (`~/.dsh/profiles/web/github-review/` by default). Set `repository` in your copy of `cordis.yml` to the GitHub `owner/name`, update `DSH_GITHUB_REVIEW_WORKSPACE`, and point `--patch` at that copy. Keep the rule beside the overlay so the profile can resolve its dependencies.
 
 ## Expose the dedicated endpoint
 

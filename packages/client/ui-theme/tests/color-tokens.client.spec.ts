@@ -1,7 +1,11 @@
 /** Feature client styles color through ui-theme aliases, never static palette steps or literal colors. */
 import { readFileSync } from 'node:fs'
+import { relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { packageFiles, parseRules } from './stylesheet-scan.ts'
+
+const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 
 /**
  * Files whose colors are owned artwork or run before ui-theme loads, keyed by
@@ -65,10 +69,11 @@ const roots = scanned.filter(file => file.endsWith('/package.json')).flatMap((fi
 
 /** Whether a file is feature source covered by the checks: Client package `src/`, not ui-theme sheets or exemptions. */
 function featureSource(file: string): boolean {
-  return (file.includes('/packages/client/') || roots.some(root => file.startsWith(root)))
-    && file.includes('/src/')
-    && !file.includes('/packages/client/ui-theme/src/styles/')
-    && !exempt(file)
+  const path = relative(REPO_ROOT, file).replaceAll('\\', '/')
+  return (path.startsWith('packages/client/') || roots.some(root => file.startsWith(root)))
+    && path.includes('/src/')
+    && !path.startsWith('packages/client/ui-theme/src/styles/')
+    && !exempt(path)
 }
 
 it('rejects static palette steps and literal colors outside box shadows, masks and alpha-0 literals', () => {

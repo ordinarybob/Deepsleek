@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 
 const streamSimple = vi.hoisted(() => vi.fn())
 
@@ -12,6 +14,7 @@ vi.mock('@earendil-works/pi-ai/api/openai-completions.lazy', () => ({
 }))
 
 import { PiAiAdapter } from '../src/adapter.ts'
+import * as Catalog from '../src/catalog.ts'
 import { resolveProfiles } from '../src/config.ts'
 import { memoryAuth } from './auth-double.ts'
 
@@ -32,17 +35,129 @@ function gatewayAdapter(): PiAiAdapter {
   })
 }
 
-async function drain(adapter: PiAiAdapter): Promise<StreamChunk[]> {
+async function drain(adapter: PiAiAdapter, provider = 'local-gateway', model = 'local-model'): Promise<StreamChunk[]> {
   const chunks: StreamChunk[] = []
   for await (const chunk of adapter.stream({
-    provider: 'local-gateway',
-    model: 'local-model',
+    provider, model, sessionId: brandString<SessionId>('one-session'),
     messages: [],
   })) chunks.push(chunk)
   return chunks
 }
 
-describe('pi-ai SDK retry boundary', () => {
+describe('pi-ai SDK request options', () => {
+  it.each([
+    [undefined, 'sse', 'short'],
+    ['auto', 'sse', 'short'],
+    ['sse', 'sse', 'short'],
+    ['websocket', 'websocket', 'none'],
+    ['websocket-cached', 'websocket-cached', 'none'],
+  ] as const)('isolates Codex connections across endpoint changes with transport=%s', async (transport, customTransport, retention) => {
+    const route = 'openai-codex'
+    const catalog = Catalog.catalogProvider(route)!.baseUrl!
+    let profiles = resolveProfiles({})
+    const adapter = new PiAiAdapter({
+      profiles: () => profiles,
+      resolveApiKey: () => Promise.resolve('test-key'),
+      auth: memoryAuth(),
+    })
+    const dispatch = async (baseURL?: string) => {
+      profiles = resolveProfiles({ [route]: {
+        apiKeyEnv: 'CODEX_TEST_KEY', cacheRetention: 'short',
+        ...transport === undefined ? {} : { transport },
+        ...baseURL === undefined ? {} : { baseURL },
+      } })
+      const provider = profiles.get(route)!.piProvider!
+      const model = provider.getModels().find(entry => entry.api === 'openai-codex-responses')!
+      const send = vi.spyOn(provider, 'streamSimple').mockImplementation(() => { throw new Error('mock SDK boundary') })
+      await drain(adapter, route, model.id)
+      expect(send).toHaveBeenCalledOnce()
+      expect(send.mock.calls[0]?.[0].baseUrl).toBe(baseURL ?? catalog)
+      const options = send.mock.calls[0]?.[2]
+      expect(options?.sessionId).toBe('one-session')
+      return { transport: options?.transport, retention: options?.cacheRetention }
+    }
+    const ordinary = { transport, retention: 'short' }
+    const custom = { transport: customTransport, retention }
+    expect(await dispatch()).toEqual(ordinary)
+    expect(await dispatch('https://gateway.invalid/first')).toEqual(custom)
+    expect(await dispatch('https://gateway.invalid/second')).toEqual(custom)
+    expect(await dispatch(`${catalog}/`)).toEqual(ordinary)
+    expect(await dispatch()).toEqual(ordinary)
+  })
+
+  it('does not reuse Codex sockets when the catalog only specifies per-model URLs', async () => {
+    const route = 'openai-codex'
+    const { baseUrl: _baseUrl, ...perModel } = Catalog.catalogProvider(route)!
+    const lookup = vi.spyOn(Catalog, 'catalogProvider').mockReturnValue(perModel)
+    try {
+      const baseURL = 'https://gateway.invalid/codex'
+      const profiles = resolveProfiles({ [route]: { apiKeyEnv: 'CODEX_TEST_KEY', baseURL } })
+      const provider = profiles.get(route)!.piProvider!
+      const model = provider.getModels().find(entry => entry.api === 'openai-codex-responses')!
+      const send = vi.spyOn(provider, 'streamSimple').mockImplementation(() => { throw new Error('mock SDK boundary') })
+      const adapter = new PiAiAdapter({
+        profiles: () => profiles,
+        resolveApiKey: () => Promise.resolve('test-key'),
+        auth: memoryAuth(),
+      })
+      await drain(adapter, route, model.id)
+      expect(send).toHaveBeenCalledOnce()
+      expect(send.mock.calls[0]?.[0].baseUrl).toBe(baseURL)
+      expect(send.mock.calls[0]?.[2]).toMatchObject({ transport: 'sse', sessionId: 'one-session' })
+    } finally {
+      lookup.mockRestore()
+    }
+  })
+
+  it.each([
+    [undefined, undefined, 'https://api.account.invalid'],
+    ['https://api.account.invalid/', undefined, 'https://api.account.invalid'],
+    ['https://api.account.invalid/other', undefined, undefined],
+    ['https://gateway.invalid', undefined, undefined],
+    ['https://gateway.invalid', 'explicit-key', 'https://gateway.invalid'],
+  ] as const)('binds Copilot OAuth to its account endpoint for baseURL=%s key=%s', async (baseURL, key, expected) => {
+    const route = 'github-copilot'
+    const access = 'proxy-ep=proxy.account.invalid;'
+    const profiles = resolveProfiles({ [route]: {
+      ...baseURL === undefined ? {} : { baseURL },
+      ...key === undefined ? {} : { apiKeyEnv: 'COPILOT_TEST_KEY' },
+      headers: { 'X-Deployment': 'fixture' },
+    } })
+    const provider = profiles.get(route)!.piProvider!
+    const model = provider.getModels().find(entry => entry.api === 'openai-responses')!
+    const send = vi.spyOn(provider, 'streamSimple').mockImplementation(() => { throw new Error('mock SDK boundary') })
+    const adapter = new PiAiAdapter({
+      profiles: () => profiles,
+      resolveApiKey: () => Promise.resolve(key),
+      auth: memoryAuth({ [route]: { type: 'oauth', access, refresh: 'unused', expires: Date.now() + 3_600_000 } }),
+    })
+    const chunks = await drain(adapter, route, model.id)
+    if (expected === undefined) {
+      expect(send).not.toHaveBeenCalled()
+      expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'error' } })
+      expect(JSON.stringify(chunks)).not.toContain(access)
+      return
+    }
+    expect(send).toHaveBeenCalledOnce()
+    expect(send.mock.calls[0]?.[0].baseUrl).toBe(expected)
+    expect(send.mock.calls[0]?.[2]).toMatchObject({ apiKey: key ?? access, headers: { 'x-deployment': 'fixture' } })
+  })
+
+  it('leaves HTTP transport to the AWS SDK for Bedrock', async () => {
+    const profiles = resolveProfiles({ 'amazon-bedrock': { apiKeyEnv: 'BEDROCK_TEST_KEY' } })
+    const provider = profiles.get('amazon-bedrock')!.piProvider!
+    const model = provider.getModels().find(entry => entry.api === 'bedrock-converse-stream')!
+    const dispatch = vi.spyOn(provider, 'streamSimple').mockImplementation(() => { throw new Error('mock SDK boundary') })
+    const adapter = new PiAiAdapter({
+      profiles: () => profiles,
+      resolveApiKey: () => Promise.resolve('test-key'),
+      auth: memoryAuth(),
+    })
+    await drain(adapter, provider.id, model.id)
+    expect(dispatch).toHaveBeenCalledOnce()
+    expect(dispatch.mock.calls[0]?.[2]).not.toHaveProperty('fetch')
+  })
+
   it('pins one SDK attempt even when the installed provider currently defaults to zero retries', async () => {
     streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
 

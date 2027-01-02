@@ -2,21 +2,21 @@
 
 English | [中文](read-aloud.zh.md)
 
-Experimental read-aloud speaks a finalized assistant reply. It has three roles: the [Service Definition](../../packages/experimental/text-to-speech/README.md) routes text to a named synthesis provider, the [DeepSeek provider](../../packages/experimental/text-to-speech-deepseek/README.md) calls the cloud API, and the [Remote consumer](../../packages/experimental/read-aloud/README.md) plans and synthesizes replies for the browser. The [optional bundle](../../packages/experimental/read-aloud-bundle/README.md) composes them with the [message control](../../packages/experimental/client-ui-read-aloud/README.md).
+The [read-aloud bundle](../../packages/experimental/read-aloud-bundle/README.md) lets a user listen to a completed assistant reply. A plugin registers a synthesis provider with the [text-to-speech service](../../packages/experimental/text-to-speech/README.md). Set `defaultProvider` to that provider's id to enable the [Host controller](../../packages/experimental/read-aloud/README.md) and [message control](../../packages/experimental/client-ui-read-aloud/README.md) to use it. Until a provider is selected and ready, the control stays hidden and no text is sent for synthesis.
 
 ## Synthesis providers
 
 `SynthesisProviderId` brands a registration identity. `SynthesisProviderInfo` carries the display name, the `host-local` or `cloud` location, the sample rate of the provider's 16-bit mono PCM, `maxCharacters`, the longest text one call accepts, and `voices`, the ids of the voices it speaks with. `SynthesisRequest` holds the text and optionally a voice; `resolve()` applies the configured provider and the saved voice and returns a `SynthesisSpec` that captures that provider instance and the voice. A missing provider and a text over the limit fail explicitly, and no fallback sends text elsewhere.
 
-`SynthesisProvider.synthesize()` receives the complete `SynthesisInput` and an `AbortSignal` and returns audio as an async iterable whose chunks split the byte stream anywhere. A provider reports a classified failure as `SpeechSynthesisError` with a `SynthesisFailureCode`. `SynthesisAvailability` is `ready`, `unavailable` with a reason, or `failed` with a Host diagnostic; `SynthesisSnapshot` pairs every provider's availability with the configured id. Withdrawing a registration aborts its streams and joins only the provider calls in flight.
+`SynthesisProvider.synthesize()` receives a complete `SynthesisInput` and an `AbortSignal`. It returns an async iterable of audio chunks that can split the byte stream anywhere. A `SpeechSynthesisError` carries a `SynthesisFailureCode`. `SynthesisAvailability` reports `ready`, `unavailable` with a reason, or `failed` with a Host diagnostic. `SynthesisSnapshot` lists these states and includes `selected` only when a default provider is configured. Withdrawing a registration aborts its streams and waits for calls in flight.
 
 ## Pacing
 
-The synthesis API bills every submitted character and synthesizes much faster than a voice reads, so read-aloud never submits text the listener has not reached. `ReadingPlan` lists a reply's segments as `ReadingSegment` ranges of its read-aloud text, each estimated at `segmentSeconds` of speech and closed at a sentence end. One `SegmentRequest` synthesizes one segment. The Client requests the next segment once the audio it holds has at most `dispatchBelowMs` left to play, and stopping cancels the request in flight. An early stop is therefore billed for the segments already requested and for nothing after them.
+`ReadingPlan` divides the reply into `ReadingSegment` ranges, each targeting `segmentSeconds` of speech and ending at a sentence boundary. Each `SegmentRequest` asks for one segment. When at most `dispatchBelowMs` of audio remains, the Client requests the next segment. Stopping cancels the request in flight and prevents any later segments from being sent.
 
 ## Voices
 
-A provider lists its voices, and the first is its default. `SynthesisSelectionPatch` saves one voice into the registry's profile entry, and `SynthesisProviderView` reports the voice that applies: the saved one while the provider offers it, else the default. The synthesis API detects the language from the text and has no speech rate, so neither is a choice.
+The first voice a provider lists is its default. `SynthesisSelectionPatch` saves a voice in the registry's profile entry. `SynthesisProviderView` reports the saved voice while the provider offers it, then falls back to the default. The selection controls only the voice.
 
 While the configured provider is registered, `ReadAloudStatus` carries `SynthesisFacts`: the voices, the saved voice, and the sample rate. The bundle's details offer the voices from it and save a `VoiceSelection`. A `ReadingPlan` fixes the voice when it is made and every `SegmentRequest` repeats it, so one reading keeps one voice and a later choice applies to the next reading. A `SampleRequest` speaks a fixed sentence that the Host owns in one voice, so a listener can compare voices without reading a reply.
 

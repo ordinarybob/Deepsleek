@@ -11,7 +11,7 @@ kind: "package-reference"
 
 在**设置 → 模型**中指定共用的默认模型和推理等级。在**插件**中打开对应页面，为各项任务单独设置。标题、翻译和时间线报告默认使用共用的辅助模型。自动审查默认使用主模型。任务之间不能互相引用。
 
-辅助请求可能将用户内容发给其他提供方并产生费用。选择**使用主模型**可以让任务使用当前对话的提供方。必应和谷歌使用各自的翻译服务。这些设置不会改变主模型。详见[辅助模型与会话日志上传](../../../docs/user/guide/providers.zh.md#auxiliary-models)。
+辅助请求可能将用户内容发给其他提供方并产生费用。选择**使用主模型**可以让任务使用当前对话的提供方。必应和谷歌使用各自的翻译服务。这些设置不会改变主模型。详见[辅助模型](../../../docs/user/guide/providers.zh.md#auxiliary-models)。
 
 ## 目录
 
@@ -36,7 +36,6 @@ kind: "package-reference"
   config:
     model: automatic
     candidates:
-      - { provider: deepseek-account, model: deepseek-flash }
       - { provider: deepseek-official, model: deepseek-flash }
 - id: auxiliary-model-session-title
   config: { model: auxiliary, reasoningEffort: 'off' }

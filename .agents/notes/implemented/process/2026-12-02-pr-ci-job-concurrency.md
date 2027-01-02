@@ -36,6 +36,6 @@ The peak covers full validation. [Draft pull requests](../../../../docs/developm
 
 ## Consequences
 
-The [Session upgrade report](../../../../.github/workflows/session-upgrades.yml) can add one Linux worker on pull requests that touch the catalog or its reader. Including that job, the planned peak is 24 with Blacksmith Linux and 23 on the other Linux pools. One runner builds the submitted head and runs four independent cases at a time so the report can publish failed upgrades without making the release checks depend on it.
+The Session upgrade report (`.github/workflows/session-upgrades.yml`, omitted in Deepsleek) can add one Linux worker on pull requests that touch the catalog or its reader. Including that job, the planned peak is 24 with Blacksmith Linux and 23 on the other Linux pools. One runner builds the submitted head and runs four independent cases at a time so the report can publish failed upgrades without making the release checks depend on it.
 
 Independent publish, compatibility, build, and Windows jobs start together, so the check list no longer waits on concurrency-only dependencies. Further additions must update the test calculation and shared-resource rationale. Necessary queues remain for artifact consumers, Python plan and wheel stages, coverage reports, and required verdicts. Queueing caused by actual runner availability is not changed by repository workflow edits.

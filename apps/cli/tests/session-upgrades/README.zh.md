@@ -52,7 +52,7 @@ pnpm --silent run session:upgrades replay --html upgrades.html --json > upgrades
 <a id="report"></a>
 ## 查看覆盖报告
 
-用 `verify` 或 `replay` 的 `--html` 选项指定新文件名。[PR 工作流](../../../../.github/workflows/session-upgrades.yml)在样本集和所列读取端路径发生变化时发布 `session-upgrade-coverage`。下载产物，离线打开 `index.html`。选择版本或单元格即可查看用例和重试命令。**Removed** 列出最新入选标签中已不存在的工具。
+用 `verify` 或 `replay` 的 `--html` 选项指定新文件名，离线打开 `index.html`。选择版本或单元格即可查看用例和重试命令。**Removed** 列出最新入选标签中已不存在的工具。
 
 覆盖范围按入选版本的并集统计。只有在声明该工具的版本中取得成功结果才计入工具覆盖。工具名末尾的 `!` 表示历史调用失败，`?` 表示写入进程在收到结果前停止。两种情况都可能通过回放。[标签清单](releases.json)来自工具目录、已知事件类型、应用包和预设文件。[覆盖测试](report.spec.ts)要求每个声明的名称都有样例。工具模式包括`native`、`code`、`both` 和 `ptc`。其他机制包括 Ralph 交接、并行工作流、目标自动续轮、子智能体树、团队通信、会话分支、回退、钩子、审批、定时任务和后台任务。报告从日志读取工具模式和并行调用，从启动方案读取写入端 profile 和委派提供方名称。灰色单元格表示该版本没有相应样本。
 

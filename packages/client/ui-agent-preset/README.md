@@ -45,9 +45,9 @@ The cards for Agent Mode, Chat mode, and Legacy mode include a read-only guide w
 
 **Let the agent create a session mode** in Settings and **Let the agent create a plugin** under **Plugins → Add plugin** open a task in Agent Mode. Each action appends an editable prompt to the draft in the current or most recent workspace without submitting it. If neither workspace exists, the app asks the user to choose one. Neither action changes the default. The plugin menu explains when Agent Mode is unavailable. The settings action appears only when Agent Mode is available and the conversation flow is mounted.
 
-On Desktop, the optional [product analytics](../product-analytics/README.md) service receives `agent_preset_switch` when a direct mode-picker choice moves to a different built-in preset: an unbound choice counts once it is staged for the next Session, and a choice for the bound Session counts once the Host applies it. The event carries the source and target categories mapped from the preset id (`cordis` is `creator`; `chat`, `ptc`, `minimal`, and `standard` keep their ids; any other id is `other`) and the Coding Tools setting known at the choice. Custom targets, refused choices, choices the Host settles on another preset, default changes and their blank-Session synchronization report nothing, and neither does a choice made while the source mode or Coding Tools setting is unknown. Custom preset ids and names are not collected.
-
 Built-in cards fill one column in the order Agent, Chat, Legacy. Toggling a mode keeps the other cards at full width. Custom cards use a separate grid below.
+
+Parallel preset descriptions start at the same distance below their headings. Shorter descriptions leave spare space below, keeping the card footers aligned without vertically centering the descriptions.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -63,7 +63,7 @@ The plugin registers the Host-only Boolean projection `hasDeepSeekChatHistory`. 
 
 `CreatePluginMenuItem` contributes to `plugins.add.actions` and closes the menu before opening the draft. Both creation actions pass `agentPreset: 'ptc'` to `uiWorkspace.startSession`. When the main blank task lists a different preset, navigation opens another blank task. A staged choice is consumed once applied. The shared `Toast` displays the reason for a refused selection.
 
-`AgentPresetSeatController.select()` and `apply()` return the attempt's outcome: `applied` when the Host commits the staged preset, `staged` while no Session is current, `unchanged` when busy, without a stage, for a Session whose preset is fixed or already matches, or when the Host settles on another preset, and `refused` with the bare Host reason. A started Session never takes the stage, which names the next new Session's preset; a pick made on one whose preset can still change goes to the Host directly. The chip's injected `select` reports `agent_preset_switch` from that outcome and returns only the refusal reason.
+`AgentPresetSeatController.select()` and `apply()` return the attempt's outcome: `applied` when the Host commits the staged preset, `staged` while no Session is current, `unchanged` when busy, without a stage, for a Session whose preset is fixed or already matches, or when the Host settles on another preset, and `refused` with the bare Host reason. A started Session never takes the stage, which names the next new Session's preset; a pick made on one whose preset can still change goes to the Host directly. The chip’s injected `select` returns the reason only when the Host refuses the change.
 
 </details>
 

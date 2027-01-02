@@ -69,7 +69,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetStandardDescription: 'The agent calls tools directly to search, edit files, and run commands. Use this mode for workflows that depend on direct tool calls.',
   presetChatName: 'Chat mode',
   presetChatDescription:
-    'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
+    'A general web-chat conversation. It searches the web and reads links as needed, and does not read or change files or run commands.',
   presetAgentName: 'Agent Mode',
   presetAgentDescription: 'Write code, draft documents, and analyze data. With Computer Use enabled, the agent can work in apps you authorize.',
   presetMinimalName: 'Minimal mode',
@@ -125,7 +125,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetStandardDescription: 'Agent 直接调用工具来检索资料、编辑文件和运行命令，适用于依赖直接调用工具的工作流。',
   presetChatName: '聊天模式',
   presetChatDescription:
-    '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
+    '通用的网页对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
   presetAgentName: '智能体模式',
   presetAgentDescription: '编写代码、撰写文档、分析数据。开启「自动电脑操作」后，智能体还可以操作你授权的应用。',
   presetMinimalName: '极简模式',
@@ -184,7 +184,7 @@ export const ja = {
   presetStandardDescription: 'ツールを直接呼び出して検索、ファイル編集、コマンド実行を行います。直接のツール呼び出しが必要な作業に適しています。',
   'presetChatName': 'チャットモード',
   'presetChatDescription':
-    'DeepSeek ウェブ版に近い会話体験です。必要に応じてウェブ検索やリンクの読み取りを行って回答します。ファイルの読み書きやコマンドの実行は行いません。',
+    '一般的なウェブチャットに近い会話体験です。必要に応じてウェブ検索やリンクの読み込みを行い、ファイルの読み書きやコマンドの実行は行いません。',
   presetAgentName: 'エージェントモード',
   presetAgentDescription: 'コードの作成、文書の作成、データの分析ができます。Computer Use を有効にすると、許可したアプリも操作できます。',
   'presetMinimalName': '最小モード',
@@ -234,7 +234,7 @@ export const es = {
   presetStandardDescription: 'El agente llama directamente a las herramientas para buscar, editar archivos y ejecutar comandos. Úselo si necesita llamadas directas.',
   presetChatName: 'Modo chat',
   presetChatDescription:
-    'Una conversación parecida a la de DeepSeek en la web. El agente busca en la web y lee enlaces cuando hace falta; no lee ni modifica archivos ni ejecuta comandos.',
+    'Una conversación de chat web general. Busca en la web y lee enlaces cuando es necesario, y no lee ni modifica archivos ni ejecuta comandos.',
   presetAgentName: 'Modo agente',
   presetAgentDescription: 'Escriba código, redacte documentos y analice datos. Si activa el uso de la computadora, el agente podrá utilizar las aplicaciones que autorice.',
   presetMinimalName: 'modo mínimo',
@@ -290,7 +290,7 @@ export const fr = {
   presetStandardDescription: 'L’agent appelle directement les outils pour chercher, modifier des fichiers et exécuter des commandes. Ce mode convient aux tâches qui nécessitent des appels directs.',
   presetChatName: 'Mode discussion',
   presetChatDescription:
-    "Une conversation proche de celle de DeepSeek sur le web. L'agent recherche sur le web et lit des liens au besoin ; il ne lit ni ne modifie de fichiers et n'exécute aucune commande.",
+    'Une conversation de chat web générale. Elle effectue des recherches sur le web et lit des liens au besoin, sans lire ni modifier de fichiers ni exécuter de commandes.',
   presetAgentName: 'Mode agent',
   presetAgentDescription: 'Écrivez du code, rédigez des documents et analysez des données. Si vous activez l’utilisation de l’ordinateur, l’agent peut utiliser les applications que vous autorisez.',
   presetMinimalName: 'Mode minimal',
@@ -346,7 +346,7 @@ export const de = {
   presetStandardDescription: 'Der Agent ruft Werkzeuge direkt auf, um zu suchen, Dateien zu bearbeiten und Befehle auszuführen. Für Abläufe, die direkte Aufrufe benötigen.',
   presetChatName: 'Chatmodus',
   presetChatDescription:
-    'Eine Unterhaltung ähnlich wie mit DeepSeek im Web. Der Agent sucht bei Bedarf im Web und liest Links; er liest und ändert keine Dateien und führt keine Befehle aus.',
+    'Eine allgemeine Web-Chat-Unterhaltung. Sie durchsucht bei Bedarf das Web und liest Links, liest oder ändert aber keine Dateien und führt keine Befehle aus.',
   presetAgentName: 'Agentenmodus',
   presetAgentDescription: 'Schreiben Sie Code, erstellen Sie Dokumente und analysieren Sie Daten. Bei aktivierter Computernutzung kann der Agent freigegebene Apps bedienen.',
   presetMinimalName: 'Minimalmodus',
@@ -402,7 +402,7 @@ export const ru = {
   presetStandardDescription: 'Агент напрямую вызывает инструменты для поиска, изменения файлов и выполнения команд. Подходит для задач, требующих прямых вызовов.',
   presetChatName: 'Режим чата',
   presetChatDescription:
-    'Диалог, близкий к веб-версии DeepSeek. Агент при необходимости ищет в интернете и читает ссылки; он не читает и не изменяет файлы и не выполняет команды.',
+    'Обычный веб-чат. При необходимости выполняет поиск в интернете и открывает ссылки, но не читает и не изменяет файлы и не запускает команды.',
   presetAgentName: 'Режим агента',
   presetAgentDescription: 'Пишите код, создавайте документы и анализируйте данные. Если включить Computer Use, агент сможет работать в приложениях, к которым вы разрешите доступ.',
   presetMinimalName: 'Минимальный режим',
@@ -458,7 +458,7 @@ export const pt = {
   presetStandardDescription: 'O agente chama ferramentas diretamente para pesquisar, editar arquivos e executar comandos. Use quando seu fluxo de trabalho exigir chamadas diretas.',
   presetChatName: 'Modo de conversa',
   presetChatDescription:
-    'Uma conversa parecida com a do DeepSeek na web. O agente pesquisa na web e lê links quando necessário; ele não lê nem altera arquivos e não executa comandos.',
+    'Uma conversa geral de chat na web. Pesquisa na web e lê links quando necessário, sem ler nem alterar arquivos nem executar comandos.',
   presetAgentName: 'Modo agente',
   presetAgentDescription: 'Escreva código, crie documentos e analise dados. Se você ativar o uso do computador, o agente poderá usar os aplicativos que você autorizar.',
   presetMinimalName: 'Modo mínimo',

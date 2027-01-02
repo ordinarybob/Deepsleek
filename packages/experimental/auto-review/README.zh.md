@@ -27,13 +27,13 @@ Web 和 headless profile 默认关闭实验性的 Auto 模式。启用后，审�
 
 ### 安装到 profile
 
-在本源码仓库中，通过现有 CLI 把本包安装到 Web profile：
+在 Web 的**插件**中启用**自动授权审查**。如需从本源码仓库显式链接已构建的包，请运行：
 
 ```sh
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。profile 的 `permission` 行必须配置 `workspace-write` 和 `danger-full-access` 预设，否则加载失败。
+CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。加载本插件不要求配置 `workspace-write` 或 `danger-full-access` 预设。
 
 在输入框菜单或 `/permission` 选择器中选择带 `EXP` 标记的“自动”（`Auto`），即可切换当前会话的权限。也可以在常规设置中将 Auto 设为新会话的默认模式。这些入口都需要本包的浏览器插件提供风险提示。若保存的默认模式是 Auto，但该层未加载，新会话会使用组合默认值。显式的 `/permission auto` 命令会直接切换当前会话。
 
@@ -103,13 +103,13 @@ Auto 模式回复的每个工具行末尾都有一个盾牌。由审查器决定
 为 headless profile 显式启用这一实验层：
 
 ```sh
-dsh plugin --profile headless add @deepseek-ai/dsh-experimental-auto-review
-dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
+pnpm dsh plugin --profile headless add ./packages/experimental/auto-review
+pnpm dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
 ```
 
 在本仓库中单次运行时，可以传入 `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml`，而不安装 profile 层。Auto 集成不可用时，预设选择会在读取 stdin 或开始模型工作之前失败。在选择 Auto 之后选择 `--approval-policy never`，这样审查失败会让调用失败，而不是等待答复。JSON 输出包含每个 `tool_result.error` 的代码和原因。即使 `final.reason` 为 completed 也要检查任务报告：模型可能在调用被拒后结束。
 
-恢复时使用相同工作目录与 `--session-id`。省略两个策略选项会保留已保存的策略，也可同时传入两者以显式选择无人值守 Auto。监督者可在拒绝后发送明确且限定范围的指令；新调用会重新接受审查。Headless 没有审批待执行调用的通道。`ask` 使用已组合的审批应答者，没有可用应答者时按拒绝处理；它不会把 stdin 变成审批通道。应用关闭保留 Auto。恢复其 Session 时必须加载同一 integration，即使要选择其他预设也是如此。从运行中的应用移除插件会将其存活 Auto Session 迁移到 Workspace write，无法收窄沙箱时改为 Full access。
+恢复时使用相同工作目录与 `--session-id`。省略两个策略选项会保留已保存的策略，也可同时传入两者以显式选择无人值守 Auto。监督者可在拒绝后发送明确且限定范围的指令；新调用会重新接受审查。Headless 没有审批待执行调用的通道。`ask` 使用已组合的审批应答者，没有可用应答者时按拒绝处理；它不会把 stdin 变成审批通道。应用关闭或插件移除后，Session 仍保留 Auto 选择。未加载插件就恢复会话时，权限选择器显示 `custom`。可以改选其他预设，也可以重新加载插件以恢复自动审查。
 
 -----
 
@@ -127,7 +127,7 @@ dsh headless --permission-mode auto --approval-policy never --json - < task.txt 
 
 [`src/client/`](src/client/index.ts) 中的 Web 客户端通过通用的 `tool.call.annotation` 插槽注册工具行图标，[工具 UI](../../client/ui-tool/README.zh.md) 把该插槽的条目提供给每个工具调用的行。插件页面复用共享任务模型选择器。Auto 插件的设置控件只向 `auto-review` 行写入 `safeCalls`。
 
-卸载会关闭准入。如果应用根仍处于活动状态，卸载会通过现有的预设写入器把活跃的 Auto Session 迁移到 Workspace write，同时设置 `ask` 审批策略；沙箱无法收紧的 Session（例如打开了持久终端）改为迁移到 Full access，迁移失败会被记录但不会中止卸载。应用关闭时保留所选预设；此后 Agent 回合仍派发的调用会被[权限归属方的 guard](../../interaction/permission-presets/README.zh.md) 以 `AUTO_PRESET_UNAVAILABLE` 拒绝。两条路径都会先中止并等待进行中的审查，再撤下监听器和预设。缺少完整集成时，已持久化的 Auto Session 无法发布。理由见[决策记录](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)。
+卸载时停止接收新请求，取消进行中的审查并等待其结束，并清空缓存的事件与回复决定。[权限服务](../../interaction/permission-presets/README.zh.md)保留原有选择、沙箱和审批策略；在审查器恢复前，Session 显示为 `custom`，原属 Auto 范围的调用必须获得明确批准（`never` 策略或缺失审批应答者时被拒绝，后续的拒绝或取消决定仍优先）。再次加载插件后，保留原选择的 Session 会恢复 Auto。对 Agent 不存在的原生工具调用会在请求审查模型前以 `ToolNotFoundError` 直接拒绝。响应级审查设计见[决策记录](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)。
 
 </details>
 
@@ -172,7 +172,7 @@ Remove the build output.
 
 #### KV Cache 影响
 
-请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，压缩请求也在压缩前的前缀末尾仅追加一条 `compaction instruction` 元素，按前缀缓存的路由可以复用此前的审查。压缩、重置工具声明、系统提示词重写、更换审查模型，以及策略、裁决工具或渲染的任何其他变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。启用 [DeepSeek Session 日志上传](../../session/session-log-deepseek/README.zh.md#request-field)后，符合条件且未被排除的请求还会携带 Session 日志。Auto 模式不会向主 Agent 的请求添加任何内容。
+请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，压缩请求也在压缩前的前缀末尾仅追加一条 `compaction instruction` 元素，按前缀缓存的路由可以复用此前的审查。压缩、重置工具声明、系统提示词重写、更换审查模型，以及策略、裁决工具或渲染的任何其他变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。Auto 模式不会向主 Agent 的请求添加任何内容。
 
 ### 工具结果
 
@@ -192,7 +192,7 @@ Remove the build output.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 必须显式启用这一层才能使用 Auto。若已保存的 Session 使用 Auto，恢复时也必须加载这一层。
+- 必须显式启用这一层才能使用 Auto；未加载这一层就恢复的 Session 会保留原有选择并显示为 `custom`，在该层恢复前，原属 Auto 范围的调用需要审批。
 - 一个被拒调用会让同一回复中的所有调用停止，包括审查器放行的调用。
 - 严格判断规则按模型 id 是否含有 `deepseek` 选用。路由所用 id 不含该名称的 DeepSeek 模型使用标准规则，id 中含有它的其他模型则使用严格规则。这些规则只用 单个 DeepSeek 模型 测量过。它们并非在所有情况下都比标准规则严格：普通的网络获取无论多可能出错，都评为低风险。
 - 审查器不包含工具结果和宿主送达的工具或任务输出，因此看不到此前的调用返回了什么、是否失败，也看不到审查器或用户拒绝过哪个调用；它只依据用户消息、Agent 的文本和调用本身判断。

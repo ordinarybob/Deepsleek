@@ -46,7 +46,7 @@ function rowId(providerId: string, modelId: string): string {
 /** Flatten the directory into popup rows; failure rows are listed for visibility but never selectable. */
 function optionsOf(directory: ModelDirectoryState, t: TranslateNS<'model'>): SelectOption[] {
   const rows: SelectOption[] = []
-  for (const group of pickerGroups(directory.groups, t('provider.account'))) {
+  for (const group of pickerGroups(directory.groups)) {
     for (const model of group.models) {
       rows.push({
         id: rowId(group.id, model.id),
@@ -62,7 +62,7 @@ function optionsOf(directory: ModelDirectoryState, t: TranslateNS<'model'>): Sel
   for (const failure of directory.failures) {
     rows.push({
       id: `failure/${failure.id}`,
-      label: failure.id === 'deepseek-account' ? t('provider.account') : failure.name,
+      label: failure.name,
       detail: t('option.loadError', { message: failure.message }),
     })
   }

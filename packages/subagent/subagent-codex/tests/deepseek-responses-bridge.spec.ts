@@ -6,7 +6,7 @@ const nonce = 'DSH_CODEX_DEEPSEEK_fixture'
 
 async function fixture() {
   const upstream = vi.fn<typeof fetch>()
-  const bridge = await startDeepSeekResponsesBridge(nonce, upstream)
+  const bridge = await startDeepSeekResponsesBridge(nonce, 'https://deepseek.example.test', upstream)
   onTestFinished(() => bridge.close())
   const request = () => fetch(`${bridge.baseUrl}/responses`, {
     method: 'POST',

@@ -621,7 +621,7 @@ describe('EditProjectDialog', () => {
         expect(folderPaths()).toEqual(['/projects/app'])
         expect(button('添加文件夹').disabled).toBe(true)
         await act(async () => { answer(true) })
-        expect(prompt().getByText('所选文件夹位于 DSH 安装目录内。更新 DSH 时会替换整个安装目录，保存在其中的文件可能会丢失。')).toBeTruthy()
+        expect(prompt().getByText('所选文件夹位于 Deepsleek 安装目录内。更新 Deepsleek 时会替换整个安装目录，保存在其中的文件可能会丢失。')).toBeTruthy()
         expect(folderPaths()).toEqual(['/projects/app'])
 
         fireEvent.click(prompt().getByRole('button', { name: '仍要添加' }))

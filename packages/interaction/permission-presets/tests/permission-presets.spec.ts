@@ -51,7 +51,11 @@ async function mounted(options: {
     run() { throw new Error('permission tests do not execute bash') },
     start() { throw new Error('permission tests do not execute bash') },
   })
-  ctx.provide('approval', { config: { policy: 'approvalDefault' in options ? options.approvalDefault : 'ask' } })
+  ctx.provide('approval', {
+    config: { policy: 'approvalDefault' in options ? options.approvalDefault : 'ask' },
+    overrideOf: () => undefined,
+    request: () => Promise.resolve('unavailable'),
+  })
   const presets = ctx.use(PermissionPresetService, options.config ?? {})
   // Without the projection registry the service waits for it, which one case asserts.
   await (options.projection === false ? presets.settle() : presets)
@@ -148,7 +152,7 @@ describe('PermissionPresetService', () => {
     expect(() => ctx.permissionPresets.resolve(AUTO_PRESET)).toThrow(/unknown preset "auto"/)
   })
 
-  it('refuses calls of a Session that still selects Auto after its integration left', async () => {
+  it('asks for approval on calls of a Session that still selects Auto after its integration left', async () => {
     const ctx = await mounted()
     const fiber = mountAuto(ctx)
     await fiber
@@ -169,13 +173,8 @@ describe('PermissionPresetService', () => {
 
     expect(await run(auto)).toMatchObject({ isError: false })
     await fiber.dispose()
-    expect(await run(auto)).toMatchObject({
-      isError: true,
-      error: {
-        message: 'Auto mode is not available, so this call was not executed.',
-        info: { name: 'AutoPresetUnavailableError', code: 'AUTO_PRESET_UNAVAILABLE' },
-      },
-    })
+    expect(ctx.permissionPresets.current(auto.session)).toBe(CUSTOM_PRESET)
+    expect(await run(auto)).toMatchObject({ isError: true })
     expect(await run(other)).toMatchObject({ isError: false })
     const standalone = await ctx.tools.execute({
       calls: [{ type: 'tool-call', name: 'probe', id: ToolCallId('call-standalone'), arguments: '{}' }],
@@ -366,7 +365,7 @@ describe('PermissionPresetService', () => {
 })
 
 describe('new-session default', () => {
-  it('rejects persisted Auto before publication when its integration is absent', async () => {
+  it('keeps stored Auto guarded until the reviewer registers', async () => {
     const ctx = await mounted()
     const source = await freshSession(fixtureCtx, 'auto-source')
     source.append('permission/preset', { preset: AUTO_PRESET })
@@ -374,9 +373,13 @@ describe('new-session default', () => {
     source.append('approval/policy', { policy: 'never' })
 
     const id = brandString<SessionId>('auto-without-integration')
-    await expect(seededSession(ctx, id, source.snapshotEvents())).rejects.toThrow(/cannot restore preset "auto"/)
-    expect(ctx.sessions.get(id)).toBeUndefined()
-    expect(source.snapshotEvents().at(-1)).toMatchObject({ type: 'approval/policy' })
+    const resumed = await seededSession(ctx, id, source.snapshotEvents())
+    const seq = resumed.seq
+    expect(ctx.permissionPresets.current(resumed)).toBe(CUSTOM_PRESET)
+    expect(resumed.snapshotEvents().filter(event => event.type === 'permission/preset')).toHaveLength(1)
+    await mountAuto(ctx)
+    expect(ctx.permissionPresets.current(resumed)).toBe(AUTO_PRESET)
+    expect(resumed.seq).toBe(seq)
   })
 
   it('admits persisted Auto through the live integration without rewriting it', async () => {

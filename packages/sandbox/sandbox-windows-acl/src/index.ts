@@ -1,7 +1,8 @@
 /**
- * Restricts writes with a Low integrity token and distinct workspace and private temp SIDs. Reads,
- * networking and the console stay shared. Never spawn unrestricted on failure. Workspace grants persist.
- * Callers managing DACLs must keep grants until all children exit.
+ * Restricts writes with a Low integrity token and distinct workspace and private temp SIDs. Reads
+ * stay shared except `readDeniedPaths` labeled Medium no-read-up; networking and the console stay
+ * shared. Never spawn unrestricted on failure. Workspace grants persist. Callers managing DACLs
+ * must keep grants until all children exit.
  * Based on github.com/huoyaoyuan/windows-acl-restrict-poc at 10e4dfb.
  * @see [Mechanism](../README.md#mechanism)
  * @module @deepseek-ai/dsh-sandbox-windows-acl
@@ -12,15 +13,18 @@ import { resolve } from 'node:path'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 
 import { grantWrite, revokeWrite } from './acl.ts'
-import { allocPtrSlot, decodePtr, isNullPtr, throwLastError, win32 } from './ffi.ts'
+import { decodePtr, isNullPtr, temporarySlots, throwLastError, win32 } from './ffi.ts'
 import type { NativePtr, Win32Bindings } from './ffi.ts'
 import { assertPrivateTempDisjoint } from './path-boundary.ts'
+import { assertReadDeniedPathsDisjoint, denyReadTree } from './read-deny.ts'
 import { drainPipe, spawnSandboxed, spawnSandboxedInherited, waitForExit } from './spawn.ts'
 import { createRestrictedToken, findLogonSid, makeWellKnownSid, openCurrentProcessToken, restrictTokenIntegrity, setTokenDefaultDaclGrant } from './token.ts'
 import * as abi from './win32-abi.ts'
 
 export { AclWriteGrant } from './grant.ts'
 export { assertTempRootOutsideWorkspace, isTempRootInsideWorkspace } from './path-boundary.ts'
+export { assertReadDeniedPathsDisjoint, denyConfinedRead, denyConfinedReadTree, isAccessDenied, volumeKeepsLabels } from './read-deny.ts'
+export type { ReadDenialGaps } from './read-deny.ts'
 export { tempWriteSid, workspaceWriteSid } from './workspace-sid.ts'
 export { ACL_DIAGNOSIS_SKILL, registerAclDiagnosisSkill } from './acl-skill.ts'
 /** Construction options: the workspace/temp allowlists and their distinct SID identities. */
@@ -63,6 +67,25 @@ export interface AclSandboxOptions {
    * the caller holds the grants for its own lifetime and revokes them.
    */
   manageDacls?: boolean
+  /**
+   * Files or directories the confined child must not read (default none):
+   * the harness's own secrets plus any configured extras. Every init()
+   * labels each existing path Medium no-read-up, which the Low-integrity
+   * child cannot pass while the user's own processes read it as before; a
+   * directory's whole tree is covered, entries moved in from elsewhere
+   * included, and missing paths are skipped. Applied in both modes and
+   * regardless of {@link manageDacls}, on every init, so a file replaced by
+   * a writer that does not label its replacement is covered from the next
+   * spawn on. The labels stand after dispose() and after an entry is removed
+   * from the list — they deny nothing to the user's own processes. An entry
+   * equal to or containing a writable or temp directory is rejected. A path
+   * whose label the user may not change (access denied: Modify-only access,
+   * the default on a second NTFS drive) is skipped, not fatal, and listed in
+   * {@link AclSandbox.unlabeledReadDeniedPaths}; the child can read it. A
+   * subfolder the user may not list is skipped and listed the same way; the
+   * rest of the tree is still labeled.
+   */
+  readDeniedPaths?: readonly string[]
 }
 
 /** Per-spawn options: the program, its argv/cwd, and the stdio shape. */
@@ -133,6 +156,14 @@ export class AclSandbox {
   readonly tempWriteSid: string | undefined
   /** The file-effect mode — the restricted token's restricting-SID list selection. */
   readonly mode: 'read-only' | 'workspace-write'
+  /** Absolute paths the confined child must not read (labeled at every init). */
+  readonly readDeniedPaths: string[]
+  /**
+   * The paths the last init() could not label for access denied (the user
+   * lacks `WRITE_OWNER` there) and the subfolders it could not list, so the
+   * child can read them; empty when every read denial stands.
+   */
+  readonly unlabeledReadDeniedPaths: string[] = []
   private readonly tempDirOption: string | null | undefined
   private readonly manageDacls: boolean
   private tempDirResolved: string | null | undefined
@@ -155,6 +186,11 @@ export class AclSandbox {
       return absolute
     })
     this.tempDirOption = options.tempDir
+    this.readDeniedPaths = (options.readDeniedPaths ?? []).map(path => resolve(path))
+    assertReadDeniedPathsDisjoint(this.readDeniedPaths, [
+      ...this.writableDirs.map(path => ({ name: 'writable directory', path })),
+      ...typeof options.tempDir === 'string' ? [{ name: 'temp directory', path: options.tempDir }] : [],
+    ])
     this.writeSid = options.writeSid
     this.tempWriteSid = options.tempWriteSid
     if (this.mode === 'workspace-write' && this.writeSid === undefined) {
@@ -194,7 +230,8 @@ export class AclSandbox {
     let restrictedToken: NativePtr | undefined
     try {
       const parseSid = (sid: string): NativePtr => {
-        const sidSlot = allocPtrSlot()
+        using slots = temporarySlots()
+        const sidSlot = slots.pointer()
         if (api.convertStringSidToSidW(sid, sidSlot) === 0) {
           throwLastError(api, 'ConvertStringSidToSidW', sid)
         }
@@ -221,8 +258,18 @@ export class AclSandbox {
       // Sessions and revoke the private temp grant before removing its directory. Never grant the
       // ambient temp root.
       const lowLabelSid = makeWellKnownSid(api, abi.WinLowLabelSid)
+      this.sidAllocations.push(lowLabelSid)
       const worldSid = makeWellKnownSid(api, abi.WinWorldSid)
-      this.sidAllocations.push(lowLabelSid, worldSid)
+      this.sidAllocations.push(worldSid)
+
+      // Read denials: re-applied on every init in both modes (an atomic
+      // replace drops a file's label) and never revoked; see readDeniedPaths.
+      if (this.readDeniedPaths.length > 0) {
+        const mediumLabelSid = makeWellKnownSid(api, abi.WinMediumLabelSid)
+        this.sidAllocations.push(mediumLabelSid)
+        this.unlabeledReadDeniedPaths.splice(0)
+        for (const path of this.readDeniedPaths) denyReadTree(api, path, mediumLabelSid, this.unlabeledReadDeniedPaths)
+      }
 
       if (this.manageDacls) {
         if (this.writeSidPtr !== undefined) {

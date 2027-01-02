@@ -231,6 +231,24 @@ export function catalogProvider(provider: string): Provider | undefined {
 }
 
 /**
+ * Keep the deployment path that identifies a tenant on a shared gateway.
+ * @param baseURL - configured or provider-supplied service address.
+ * @returns The same address without trailing slashes.
+ */
+export function endpointBase(baseURL: string): string {
+  return baseURL.replace(/\/+$/, '')
+}
+
+/**
+ * Whether a catalog route requires an explicit endpoint even if pi-ai ships one.
+ * @param provider - provider route id.
+ * @returns true for the DeepSeek route, which never uses a vendor default.
+ */
+export function requiresConfiguredEndpoint(provider: string): boolean {
+  return provider === 'deepseek'
+}
+
+/**
  * Every provider route the installed pi-ai catalog ships and this adapter
  * serves: a provider whose catalog lists models but no chat model is left out.
  * @returns the catalog provider ids, in catalog order.
@@ -958,8 +976,7 @@ export interface RouteCatalog {
 /**
  * Materialize one route's catalog by merging the installed catalog defaults
  * under the configured entries. A route with no configured `models` serves the
- * installed catalog unchanged, which is what keeps an existing
- * `providers: { deepseek: { apiKeyEnv: … } }` profile working untouched.
+ * installed models. The `deepseek` route requires its own `baseURL`.
  * @param request - the route-level catalog facts.
  * @param validation - strict writes reject every error; deferred reads retain model diagnostics.
  * @returns the materialized models and the explicitly configured request caps.
@@ -969,6 +986,9 @@ export function resolveRouteModels(
   validation: 'strict' | 'deferred' = 'strict',
 ): RouteCatalog {
   const { provider } = request
+  if (requiresConfiguredEndpoint(provider) && request.baseURL === undefined) {
+    invalid(provider, "has no built-in endpoint; set baseURL in this provider's settings")
+  }
   const defaults = catalogModels(provider)
   const providerBaseUrl = catalogProvider(provider)?.baseUrl
   // An absent `models` key and an empty one are the same request: the config

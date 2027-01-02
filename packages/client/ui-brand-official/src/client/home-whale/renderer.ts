@@ -5,7 +5,7 @@ import { createCodeFill } from './code-fill.ts'
 // Geometry of assets/breach-atlas.webp: 137 frames at 192 × 108 cells, in twelve columns.
 const ATLAS = { width: 192, height: 108, columns: 12, frames: 137 } as const
 
-/** Control of one attached whale decoration. */
+/** Control of one attached shark decoration. */
 export interface PixelWhaleHandle {
   /** Request one playback; ignored while playing, failed, hidden, or under reduced motion. */
   play: () => void
@@ -70,7 +70,7 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     if (disposed) return
     failed = true
     stop()
-    console.warn('Home whale animation is unavailable; home remains usable. Reload the page to retry.', error)
+    console.warn('Home shark animation is unavailable; home remains usable. Reload the page to retry.', error)
   }
 
   function paint(now: number): void {
@@ -156,7 +156,7 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     if (!moving() || !drawable()) return
     if (fill === 'pixels') {
       code ??= createCodeFill(options, ATLAS)
-      if (code === undefined) { fail(new Error('Home whale code Canvas context is unavailable')); return }
+      if (code === undefined) { fail('Home shark code Canvas context is unavailable'); return }
       code.resize(canvas, sceneWidth)
     }
     fill = fill === 'pixels' ? 'code' : 'pixels'
@@ -172,10 +172,11 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     try {
       if (source.width !== ATLAS.width * ATLAS.columns
         || source.height !== ATLAS.height * Math.ceil(ATLAS.frames / ATLAS.columns)) {
-        throw new Error('Home whale atlas dimensions do not match its frame geometry')
+        fail('Home shark atlas dimensions do not match its frame geometry')
+        return
       }
       const reader = source.getContext('2d')
-      if (reader === null) { fail(new Error('Home whale atlas Canvas context is unavailable')); return }
+      if (reader === null) { fail('Home shark atlas Canvas context is unavailable'); return }
       reader.drawImage(image, 0, 0)
       pixels = reader.getImageData(0, 0, source.width, source.height).data
     } catch (error) {
@@ -187,7 +188,7 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     }
     begin()
   }
-  image.onerror = () => { fail(new Error('Home whale atlas could not be decoded')) }
+  image.onerror = () => { fail('Home shark atlas could not be decoded') }
 
   function play(): void {
     if (failed || !moving() || !drawable() || started !== undefined) return

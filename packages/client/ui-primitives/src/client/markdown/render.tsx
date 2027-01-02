@@ -182,6 +182,8 @@ export function collectReferenceTargets(
  * absolute; the renderer re-checks their protocol before emitting them.
  */
 export interface MarkdownPathImages {
+  /** Display authored HTTP(S) images as links instead of fetching them. Local images still use the resolver. */
+  readonly remoteAsLinks?: boolean
   /**
    * Resolve one authored image destination.
    * @param value - The destination exactly as the markdown author wrote it.
@@ -842,6 +844,16 @@ function inlineCodeHttpUrl(value: string): string | undefined {
 }
 
 function renderImage(url: string, alt: string, key: Key, context: MarkdownRenderContext): ReactNode {
+  if (context.pathImages?.remoteAsLinks) {
+    const href = remoteImageUrl(sanitizeUrl(normalizeUri(url)))
+    if (href !== undefined) {
+      const label = alt || href
+      // A linked badge already has a destination. Keep that anchor and its accessible label.
+      return context.inLink
+        ? <Fragment key={key}>{label}</Fragment>
+        : renderSafeLink(href, [label], key, true, url, context.textInteractionSource === true)
+    }
+  }
   return <MarkdownImage key={`${key}:${url}`} destination={url} alt={alt}
     pathImages={context.pathImages} streaming={context.streaming} inLink={context.inLink === true}
     line={context.imageLine} />

@@ -413,7 +413,7 @@ describe('WorkspacePicker', () => {
     chooseAdd()
     await act(async () => { b.probe.owner!.onPicked('/installed/project') })
     const dialog = await screen.findByRole('dialog', { name: '建议在其他位置添加工作区' })
-    expect(dialog.textContent).toContain('所选文件夹位于 DSH 安装目录内。更新 DSH 时会替换整个安装目录，保存在其中的文件可能会丢失。')
+    expect(dialog.textContent).toContain('所选文件夹位于 Deepsleek 安装目录内。更新 Deepsleek 时会替换整个安装目录，保存在其中的文件可能会丢失。')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(b.createWorkspace.mock.calls).toEqual([[{ path: '/installed/project' }]])
     expect(b.onPick).not.toHaveBeenCalled()

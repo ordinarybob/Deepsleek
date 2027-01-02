@@ -108,7 +108,7 @@ const homeAndGuide = pairedPages([
   {
     source: 'docs/user/index.md',
     route: 'index.md',
-    label: { root: 'DeepSeek Harness', en: 'DeepSeek Harness' },
+    label: { root: 'Deepsleek', en: 'Deepsleek' },
     sidebar: { root: null, en: null },
     section: { root: '首页', en: 'Home' },
     order: 0,
@@ -129,14 +129,6 @@ const homeAndGuide = pairedPages([
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
     order: 2,
-  },
-  {
-    source: 'docs/user/guide/deepseek-chat-import.md',
-    route: 'guide/deepseek-chat-import.md',
-    label: { root: '导入 DeepSeek 对话', en: 'Import DeepSeek chats' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: '入门', en: 'Guide' },
-    order: 3,
   },
   {
     source: 'docs/user/guide/network-proxy.md',

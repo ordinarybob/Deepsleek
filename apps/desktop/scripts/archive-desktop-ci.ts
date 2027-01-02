@@ -3,9 +3,8 @@ import { constants } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { appendFile, copyFile, mkdtemp } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { desktopPublicationFailure } from '@deepseek-ai/dsh-desktop-publisher/desktop-publication-failure.ts'
 import { desktopReleasesRoot } from './retain-desktop-ci.ts'
-import { retainedDesktopPath, verifyRetainedDesktopRelease } from '@deepseek-ai/dsh-desktop-publisher/desktop-release-store.ts'
+import { retainedDesktopPath, verifyRetainedDesktopRelease } from './desktop-release-store.ts'
 
 /**
  * Verify an original build without interpreting the archive job's attempt as a new build.
@@ -35,7 +34,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
     const files = await verifyDesktopArchive(process.env)
     const installers = split ? files.filter(file => /\.(?:dmg|zip)$/u.test(file)) : []
     if (split && (installers.length !== 2 || !installers.some(file => file.endsWith('.dmg')) || !installers.some(file => file.endsWith('.zip')))) {
-      throw new Error('desktop archival: split macOS artifacts require one DMG and one update ZIP')
+      throw new Error('desktop archival: split macOS artifacts require one DMG and one ZIP')
     }
     // archive: false uses the file basename; keep it equal to the upload step's name used for overwrite deletion.
     const staging = await mkdtemp(join(temp, 'desktop-archive-'))
@@ -44,8 +43,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
     const path = join(staging, split ? `${base}-metadata.zip` : name)
     const outputs = [`${split ? 'metadata-path' : 'path'}=${path}`]
     for (const file of installers) {
-      const kind = file.endsWith('.dmg') ? 'dmg' : 'update'
-      const filename = `${base}${kind === 'dmg' ? '.dmg' : '-update.zip'}`
+      const kind = file.endsWith('.dmg') ? 'dmg' : 'app'
+      const filename = `${base}${kind === 'dmg' ? '.dmg' : '-app.zip'}`
       const destination = join(staging, filename)
       await copyFile(join(directory, file), destination, constants.COPYFILE_FICLONE)
       outputs.push(`${kind}-path=${destination}`, `${kind}-name=${filename}`)
@@ -64,7 +63,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
     }
     await appendFile(output, `${outputs.join('\n')}\n`)
   } catch (error) {
-    process.stderr.write(`${JSON.stringify(desktopPublicationFailure(error, 'artifact archival'))}\n`)
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
     process.exitCode = 1
   }
 }

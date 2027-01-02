@@ -2,8 +2,8 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
-  OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
+  CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES,
+  OFFICIAL_CONNECTOR_CATALOG, OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
 } from '../src/index.ts'
 
 describe('Official catalogs', () => {
@@ -37,6 +37,12 @@ describe('Optional Office bundle', () => {
     for (const template of Object.values(PROFILE_TEMPLATES)) {
       expect(template.bundles).not.toContain(office)
     }
+  })
+  it('keeps the provider-less read-aloud bundle in More instead of the main extensions list', () => {
+    const readAloud = '@deepseek-ai/dsh-read-aloud-bundle'
+    expect(OPTIONAL_BUNDLES).toContain(readAloud)
+    expect(EXTENSION_BUNDLES).not.toContain(readAloud)
+    expect(MORE_BUNDLES).toContain(readAloud)
   })
 })
 

@@ -18,6 +18,7 @@ import { ChatAside } from './ChatAside.tsx'
 import { openTurnHasProgressed } from './ChatFlow.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
 import { useTextInteraction } from './text-interaction.ts'
+import { menuSelection } from './text-selection.ts'
 import { useChatScroll } from './use-chat-scroll.ts'
 import {
   fileMediaUrl, resolveWorkingDirectory, resolveWorkspacePath, sessionFileAddress,
@@ -61,12 +62,12 @@ export function ChatView({
   const hostKnown = projectedHost !== undefined
   const execHost = projectedHost ?? undefined
   const hostId = execHost?.id
-  const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
+  const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps((trigger) => {
     const hostField = hostId === undefined ? {} : { hostId }
     switch (target.kind) {
-      case 'file': return { kind: 'file', value: { sessionId, path: resolveFilePath(target.path), ...hostField,
+      case 'file': return { kind: 'file', value: { sessionId, path: resolveFilePath(target.path), ...hostField, ...menuSelection(trigger),
         ...(target.line === undefined ? {} : { line: target.line }) } }
-      case 'url': return { kind: 'url', value: { sessionId, url: target.url } }
+      case 'url': return { kind: 'url', value: { sessionId, url: target.url, ...menuSelection(trigger) } }
       case 'image': return { kind: 'image', value: { sessionId, url: target.url, ...hostField,
         ...(target.name === undefined ? {} : { name: target.name }),
         ...(target.mediaType === undefined ? {} : { mediaType: target.mediaType }),

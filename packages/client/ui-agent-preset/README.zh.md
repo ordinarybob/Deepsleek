@@ -45,9 +45,9 @@ kind: "package-reference"
 
 设置中的**让 Agent 创建会话模式**和**插件 → 添加插件**下的**让 Agent 创建插件**都打开一个智能体模式任务。两个入口都会在当前或最近使用的工作区中将可编辑的提示词追加到草稿，不发送消息。若两者都不存在，应用会提示用户选择工作区。两个入口均不更改默认值。智能体模式不可用时，插件菜单会说明原因。仅在智能体模式可用且会话流程已挂载时，设置中才提供创建入口。
 
-在桌面端，模式选择器中的直接选择切换到另一个内置 preset 时，可选的[产品埋点](../product-analytics/README.zh.md)服务会收到 `agent_preset_switch`：未绑定 Session 的选择在暂存给下一个 Session 时计入，已绑定 Session 的选择在 Host 应用后计入。事件携带按 preset id 映射的来源与目标类别（`cordis` 记为 `creator`；`chat`、`ptc`、`minimal`、`standard` 保持原 id；其他 id 记为 `other`），以及选择时已知的代码工作工具设置。选择自定义目标、被拒绝的选择、Host 最终落在其他 preset 的选择、默认值修改及其空白 Session 同步均不报告；来源模式或代码工作工具设置未知时做出的选择同样不报告。不采集自定义 preset 的 id 和名称。
-
 内置卡片按智能体、聊天、传统的顺序单列排列。打开或关闭某种模式时，其他卡片的宽度保持不变。自定义卡片在下方单独按网格排列。
+
+并列预设的说明从标题下方相同距离开始。较短说明将剩余空间留在下方，卡片页尾保持对齐，不将说明单独垂直居中。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -63,7 +63,7 @@ kind: "package-reference"
 
 `CreatePluginMenuItem` 向 `plugins.add.actions` 贡献菜单项，先关闭菜单再打开草稿。两个创建入口都向 `uiWorkspace.startSession` 传入 `agentPreset: 'ptc'`。若主区的空白任务已列出其他预设，导航会打开另一个空白任务。暂存选择在应用后即清除。切换被拒绝时，共享的 `Toast` 会显示原因。
 
-`AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 的 preset 已固定或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。已开始的 Session 不接收暂存选择，因为它指的是下一个新 Session 的 preset；在 preset 仍可更换的已开始 Session 上做的选择直接交给 Host。选择器注入的 `select` 根据该结果报告 `agent_preset_switch`，并且只返回拒绝原因。
+`AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 的 preset 已固定或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。已开始的 Session 不接收暂存选择，因为它指的是下一个新 Session 的 preset；在 preset 仍可更换的已开始 Session 上做的选择直接交给 Host。选择器注入的 `select` 仅在 Host 拒绝更改时返回拒绝原因。
 
 </details>
 

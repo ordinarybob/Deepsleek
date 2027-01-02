@@ -10,6 +10,8 @@ it.each([
 ] as const)('selects available providers on %s/%s', (platform, arch, local) => {
   const rows = patch.flatMap(change => change.insert ?? [])
   const active = rows.filter(row => !interpolate({ process: { platform, arch } }, row.disabled)).map(row => row.id)
-  expect(active).toContain('speech-to-text-deepseek')
+  expect(active).toContain('speech-to-text')
+  expect(active).toContain('api-speech-to-text')
+  expect(active).toContain('ui-voice-input')
   expect(active.includes('speech-to-text-sensevoice')).toBe(local)
 })

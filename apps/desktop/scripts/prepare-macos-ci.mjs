@@ -14,15 +14,21 @@ const version = desktopCiVersion(process.env, product.version)
 if (!process.env.DSH_PACKAGING_PRESET) throw new Error('Select a machine preset')
 const skipNotarization = process.env.PACKAGE_SKIP_NOTARIZATION === 'true'
 if (!['true', 'false', undefined].includes(process.env.PACKAGE_SKIP_NOTARIZATION)) throw new Error('Invalid skip notarization selection')
-const environment = loadDesktopPackageEnvironment('darwin', process.env, appRoot)
+const unsigned = process.env.PACKAGE_SIGNING === 'unsigned'
+if (unsigned && skipNotarization) throw new Error('Skipping notarization applies only to signed packages')
+const environment = loadDesktopPackageEnvironment('darwin', process.env, appRoot, { unsigned })
 for (const [name, value] of Object.entries(environment)) {
   if (/KEY|TOKEN|PASSWORD|SECRET|APPLE_ID/iu.test(name) && value) {
     const escaped = value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
     process.stdout.write(`::add-mask::${escaped}\n`)
   }
 }
-validateDesktopPackageEnvironment(environment, target, { skipNotarization })
+validateDesktopPackageEnvironment(environment, target, { unsigned, skipNotarization })
 if (!process.env.GITHUB_OUTPUT || !process.env.GITHUB_STEP_SUMMARY) throw new Error('Run this adapter from GitHub Actions')
-appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nartifacts=${skipNotarization ? 'unnotarized-artifacts' : 'artifacts'}\nmode=${skipNotarization ? 'unnotarized-debug' : 'signed'}\n`)
-appendFileSync(process.env.GITHUB_STEP_SUMMARY, `macOS ${target.arch} signed installer\n\nVersion: ${version}\n\nCommit: ${execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()}\n\nChannel: ${process.env.DSH_DESKTOP_UPDATE_CHANNEL}\n\nSource: ${process.env.PACKAGE_SOURCE_REF}\n\nPreset: ${process.env.DSH_PACKAGING_PRESET}\n`)
-if (skipNotarization) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\nWARNING: signed but NOT notarized or stapled. Internal debugging only; Gatekeeper may block downloaded copies. Not qualified for distribution or update publishing.\n')
+const signedMode = skipNotarization ? 'unnotarized-debug' : 'signed'
+const mode = unsigned ? 'unsigned' : signedMode
+const signedArtifacts = skipNotarization ? 'unnotarized-artifacts' : 'artifacts'
+const artifacts = unsigned ? 'unsigned-artifacts' : signedArtifacts
+appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nartifacts=${artifacts}\nmode=${mode}\n`)
+appendFileSync(process.env.GITHUB_STEP_SUMMARY, `macOS ${target.arch} ${unsigned ? 'unsigned' : 'signed'} installer\n\nVersion: ${version}\n\nCommit: ${execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()}\n\nSource: ${process.env.PACKAGE_SOURCE_REF}\n\nPreset: ${process.env.DSH_PACKAGING_PRESET}\n`)
+if (skipNotarization) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\nWARNING: signed but NOT notarized or stapled. Internal debugging only; Gatekeeper may block downloaded copies. Not qualified for distribution.\n')

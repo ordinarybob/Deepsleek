@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DeepSeek リクエスト認証",
-    "description": "DeepSeek へのリクエストごとに API キーまたはアカウントログインを選び、リクエストヘッダーを提供します。"
+    "description": "設定した DeepSeek 互換エンドポイントにのみ API キーを使用します。"
   }
 }

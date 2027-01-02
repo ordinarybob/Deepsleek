@@ -8,11 +8,15 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 选择模型提供方，并按要求填写 API 地址和凭据。
   - list:
     - listitem:
       - text: DeepSeek API 未配置 API 密钥
       - button "编辑 DeepSeek API (deepseek-official)": 编辑
+      - alert: "llm-deepseek: no endpoint configured. Set baseURL in this provider's settings or DEEPSEEK_BASE_URL in the launch environment."
+      - paragraph:
+        - link "模型配置指南":
+          - /url: https://github.com/ordinarybob/Deepsleek/blob/main/docs/user/guide/providers.zh.md
   - tablist "添加方式":
     - tab "第三方模型提供商" [selected]
     - tab "自定义模型 API"

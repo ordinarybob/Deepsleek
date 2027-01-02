@@ -18,8 +18,8 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/install-into-a-profile:
-  en: 452fb93d481e2e15
-  zh: 0dad09fb80bb8b7b
+  en: f77e663ef1a187d7
+  zh: 2d5d04aa43ed6eb7
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/configure-the-review:
   en: 95d920e4a5e9ea45
   zh: b46ab2d72cb172a6
@@ -33,11 +33,11 @@
   en: 93407483d53dd14f
   zh: 1e9e1701526bcd2f
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/headless-supervision:
-  en: fd5fa714c28b2c44
-  zh: c23520e5ce30dd93
+  en: de3215e5eb7f880b
+  zh: 4ef185e6a55cd999
 /deepseek-ai-dsh-experimental-auto-review/understand-the-implementation:
-  en: cd6ec9f2080d63f8
-  zh: 5eb5ea992af096da
+  en: b3531ce1c922c03f
+  zh: 977386beb2a6c43e
 /deepseek-ai-dsh-experimental-auto-review/further-exploration:
   en: 7949d43f25e0340e
   zh: 433600d9e5843e5a
@@ -57,8 +57,8 @@
   en: 0dc8ccd23be9ccc4
   zh: da05485a41d2ccc6
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/kv-cache-effect:
-  en: 2b889d0a43f38e20
-  zh: 954a486e8fdc49aa
+  en: b2a9d45cf28ec783
+  zh: 72efc224a9864046
 /deepseek-ai-dsh-experimental-auto-review/model-experience/tool-results:
   en: beaabb79f229692a
   zh: 8573891441963be4
@@ -72,8 +72,8 @@
   en: ebba6736f5657a50
   zh: 3f200a74998a15a0
 /deepseek-ai-dsh-experimental-auto-review/known-limitations-and-deferred-work:
-  en: b23861691fa815cc
-  zh: 03998a060a3c58ff
+  en: 5aee90b0d99947a4
+  zh: f51d5f9e56c7fcbf
 /deepseek-ai-dsh-experimental-auto-review/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e158493cbe7c759c

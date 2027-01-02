@@ -22,8 +22,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** Composition choice and the live voice preference, both read when a synthesis is resolved. */
 export interface Config {
-  /** Id of the registered provider that speaks every request. */
-  defaultProvider: string
+  /** Id of the provider that speaks every request. Synthesis stays unavailable until explicitly configured. */
+  defaultProvider?: string
   /** Saved voice id, written by `configure()`; absent, or a voice the provider does not offer, selects the provider's default. */
   voice: Volatile<string | undefined>
 }
@@ -39,7 +39,7 @@ interface Registration {
 /** Registry shared by all synthesis consumers in one Host composition. */
 export default class TextToSpeech extends Service {
   static Config = z.object({
-    defaultProvider: z.string().min(1).required(),
+    defaultProvider: z.string().min(1),
     voice: z.string().min(1).volatile(),
   })
 
@@ -96,7 +96,7 @@ export default class TextToSpeech extends Service {
       providers: [...this.providers.values()].map(({ provider }) => ({
         ...provider.info, availability: provider.availability?.snapshot() ?? { phase: 'ready' }, voice: this.voiceOf(provider),
       })),
-      selected: this.config.defaultProvider as SynthesisProviderId,
+      ...this.config.defaultProvider === undefined ? {} : { selected: this.config.defaultProvider as SynthesisProviderId },
     }
   }
 
@@ -109,6 +109,9 @@ export default class TextToSpeech extends Service {
 
   /** The configured provider, or a classified failure while none is registered under that id. */
   private selectedProvider(): SynthesisProvider {
+    if (this.config.defaultProvider === undefined) {
+      throw new SpeechSynthesisError('service-unavailable', 'No speech synthesis provider is configured')
+    }
     const registration = this.providers.get(this.config.defaultProvider as SynthesisProviderId)
     if (registration === undefined) {
       throw new SpeechSynthesisError('service-unavailable', `Speech synthesis provider is unavailable: ${this.config.defaultProvider}`)

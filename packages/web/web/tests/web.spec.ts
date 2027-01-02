@@ -79,6 +79,24 @@ describe('WebRuntime registration', () => {
 })
 
 describe('WebRuntime provider listing', () => {
+  it('lists only ids and current local availability in id order for the provider status view', async () => {
+    const { web } = await mountWeb()
+    expect(web.providers()).toEqual({ search: [], fetch: [] })
+    let usable = false
+    web.registerSearchProvider({ ...makeSearchProvider('b', available, () => Promise.resolve(searchResult('b'))), title: 'B' })
+    const dispose = web.registerSearchProvider({ id: 'a', available: () => usable, search: async () => searchResult('a') })
+    web.registerSearchProvider(makeSearchProvider('c', available, () => Promise.resolve(searchResult('c'))))
+    web.registerFetchProvider({ ...makeFetchProvider('http', available, fetchResult('http')), title: 'Direct fetch' })
+    expect(web.providers()).toEqual({
+      search: [{ id: 'a', available: false }, { id: 'b', available: true }, { id: 'c', available: true }],
+      fetch: [{ id: 'http', available: true }],
+    })
+    usable = true
+    expect(web.providers().search[0]?.available).toBe(true)
+    dispose()
+    expect(web.providers().search.map(provider => provider.id)).toEqual(['b', 'c'])
+  })
+
   it('lists registered providers per capability in registration order, including unavailable ones', async () => {
     const { web } = await mountWeb()
     expect(web.listProviders()).toEqual({ search: [], fetch: [] })
@@ -202,39 +220,12 @@ describe('WebRuntime execution resolution', () => {
     await expect(b.web.search({ query: 'q' })).resolves.toMatchObject({ content: 'perplexity' })
   })
 
-  describe('with both DeepSeek search providers and none configured', () => {
-    /** Mount the seam with Messages search and the Search API registered. */
-    async function mountDeepSeek(
-      usable: { messages?: boolean; api?: boolean } = {}, config: Parameters<typeof mountWeb>[0] = {},
-    ): Promise<WebRuntime> {
-      const { web } = await mountWeb(config)
-      web.registerSearchProvider(makeSearchProvider('deepseek-search-api', usable.api ?? available, () => Promise.resolve(searchResult('api'))))
-      web.registerSearchProvider(makeSearchProvider('deepseek-official', usable.messages ?? available, () => Promise.resolve(searchResult('messages'))))
-      return web
+  it.each(['deepseek-official', 'other'])('does not prefer a search provider for the %s model route', async (llmProvider) => {
+    const { web } = await mountWeb()
+    for (const id of ['deepseek-official', 'exa']) {
+      web.registerSearchProvider(makeSearchProvider(id, available, () => Promise.resolve(searchResult(id))))
     }
-
-    it('runs the Search API', async () => {
-      const web = await mountDeepSeek()
-      await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'api' })
-    })
-
-    it('runs Messages search when the Search API is unavailable', async () => {
-      await expect((await mountDeepSeek({ api: unavailable })).search({ query: 'q' })).resolves.toMatchObject({ content: 'messages' })
-    })
-
-    it('runs the configured Messages search', async () => {
-      const web = await mountDeepSeek({}, { searchProvider: 'deepseek-official' })
-      await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'messages' })
-    })
-
-    it('runs the Search API beside another usable provider, and fails as ambiguous without it', async () => {
-      const { web } = await mountWeb()
-      web.registerSearchProvider(makeSearchProvider('deepseek-official', available, () => Promise.resolve(searchResult('messages'))))
-      web.registerSearchProvider(makeSearchProvider('exa', available, () => Promise.resolve(searchResult('exa'))))
-      await expect(web.search({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_AMBIGUOUS' }))
-      web.registerSearchProvider(makeSearchProvider('deepseek-search-api', available, () => Promise.resolve(searchResult('api'))))
-      await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'api' })
-    })
+    await expect(web.search({ query: 'q', llmProvider })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_AMBIGUOUS' }))
   })
 
   it('runs the selected provider and returns its result', async () => {
@@ -297,17 +288,13 @@ describe('WebRuntime search readiness', () => {
     await expect(web.searchReady(undefined)).resolves.toBe(false)
   })
 
-  it('asks the Search API on every route when none is configured', async () => {
+  it('asks neither provider when several are usable, even if a provider id matches the route', async () => {
     const { web } = await mountWeb()
-    const legacyAsked: (string | undefined)[] = []
-    const apiAsked: (string | undefined)[] = []
-    web.registerSearchProvider(readyProvider('deepseek-official', available, false, legacyAsked))
-    web.registerSearchProvider(readyProvider('deepseek-search-api', available, true, apiAsked))
+    const asked: (string | undefined)[] = []
+    web.registerSearchProvider(readyProvider('deepseek-official', available, false, asked))
+    web.registerSearchProvider(readyProvider('exa', available, true, asked))
     await expect(web.searchReady('deepseek-official')).resolves.toBe(true)
-    await expect(web.searchReady('other')).resolves.toBe(true)
-    await expect(web.searchReady(undefined)).resolves.toBe(true)
-    expect(legacyAsked).toEqual([])
-    expect(apiAsked).toEqual(['deepseek-official', 'other', undefined])
+    expect(asked).toEqual([])
   })
 
   it('treats a selected provider without ready() as ready', async () => {
@@ -376,10 +363,10 @@ describe('WebRuntime image search', () => {
   }
 
   it('runs the image search of the provider search() selects and passes the request through', async () => {
-    const { web } = await mountWeb()
+    const { web } = await mountWeb({ searchProvider: 'img' })
     const seen: WebImageSearchRequest[] = []
-    web.registerSearchProvider(imageProvider('deepseek-search-api', [{ url: 'https://page.test', image }], seen))
-    web.registerSearchProvider(makeSearchProvider('deepseek-official', available, () => Promise.resolve(searchResult('messages'))))
+    web.registerSearchProvider(imageProvider('img', [{ url: 'https://page.test', image }], seen))
+    web.registerSearchProvider(makeSearchProvider('other', available, () => Promise.resolve(searchResult('pages'))))
     const request: WebImageSearchRequest = { query: 'q', image: { kind: 'url', url: 'https://query.test/q.png' }, maxResults: 5 }
     await expect(web.searchImages(request)).resolves.toEqual({ sources: [{ url: 'https://page.test', image }], truncated: false })
     expect(seen).toEqual([request])

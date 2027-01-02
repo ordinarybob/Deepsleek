@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/deepseek-credential-sources/guide.md
 /:
-  en: 2d6700129848d247
-  zh: 0ea5fe05bb317f8f
-/the-deepseek-account-service-stops-sending-harness-api-requests-for-other-plugins:
-  en: 45ff4fcf7f3228b1
-  zh: 80098f976fe5bd90
-/the-deepseek-account-service-stops-sending-harness-api-requests-for-other-plugins/change:
-  en: c795228ae8cdb391
-  zh: 532d3d7b9aff75fc
-/the-deepseek-account-service-stops-sending-harness-api-requests-for-other-plugins/migration:
-  en: a66b1c3f4d8a153f
-  zh: 6d08ad31fd1f2eea
+  en: a414b8f141f1c717
+  zh: 39886200006675fb
+/deepseek-authentication-remains-api-key-only-in-deepsleek:
+  en: 123d7e6c3b7775bf
+  zh: 9102a2d49039d4cf
+/deepseek-authentication-remains-api-key-only-in-deepsleek/change:
+  en: 1b6f2d0bd4e774ed
+  zh: 65935728fa08a3e4
+/deepseek-authentication-remains-api-key-only-in-deepsleek/migration:
+  en: 29ff1e456f65f599
+  zh: ad12186a422d00cb

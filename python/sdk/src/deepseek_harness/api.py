@@ -14,9 +14,10 @@ from .models import CommandExecution, JsonObject, Notification, ResumeSessionOpt
 class DeepSeekHarnessConfig:
     """Configuration for launching the local DeepSeek Harness SDK runtime.
 
-    The runtime inherits the caller's environment by default, so existing
-    DEEPSEEK_API_KEY and DEEPSEEK_BASE_URL settings keep working. Use ``env`` to
-    intentionally override or inject variables for a subprocess.
+    The runtime inherits the caller's environment by default. The direct
+    DeepSeek route needs both a Messages-compatible endpoint and a key.
+    Set DEEPSEEK_BASE_URL and DEEPSEEK_API_KEY or supply base_url and api_key.
+    Use env to pass other overrides to the subprocess.
     These values are startup input, not a live Session state mirror; Session
     commands do not rewrite this object.
     """

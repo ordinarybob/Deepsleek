@@ -20,8 +20,8 @@ for (const [platform, workflow, file] of [
 }
 
 test('accepts signed and unsigned Windows x64 installers', () => {
-  assert.equal(isWindowsInstaller('deepseek-harness-v1-win-x64.exe'), true)
-  assert.equal(isWindowsInstaller('deepseek-harness-v1-win-x64-unsigned.exe'), true)
-  assert.equal(isWindowsInstaller('deepseek-harness-v1-win-arm64-unsigned.exe'), false)
+  assert.equal(isWindowsInstaller('deepsleek-v1-win-x64.exe'), true)
+  assert.equal(isWindowsInstaller('deepsleek-v1-win-x64-unsigned.exe'), true)
+  assert.equal(isWindowsInstaller('deepsleek-v1-win-arm64-unsigned.exe'), false)
   assert.equal(isWindowsInstaller('uninstall.exe'), false)
 })

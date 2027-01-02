@@ -44,11 +44,20 @@ function documentOf(...parts: readonly (string | ReferenceContent)[]): DraftSnap
   return { text, references }
 }
 
+/** Saved-draft writer behind every makeShell shell; a case points it at its own spy. */
+let savedDraft: ((draft: DraftSnapshot) => void) | undefined
+
+function saveDraftsTo(write: (draft: DraftSnapshot) => void): void {
+  savedDraft = write
+  onTestFinished(() => { if (savedDraft === write) savedDraft = undefined })
+}
+
 function makeShell(overrides: Partial<SessionInputDeps> = {}): SessionInputShell {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const shell = new SessionInputShell({
     actx: ctx,
+    persistDraft: (draft) => { savedDraft?.(draft) },
     defaultSink: () => Promise.resolve<SubmitOutcome>({ kind: 'success' }),
     commandAttachments: {
       serialize: () => Promise.resolve([]),
@@ -125,7 +134,8 @@ function expectInitializationBlocked(shell: SessionInputShell): void {
   const attachmentIds = shell.snapshot.attachmentIds
   const references = chips(shell)
   const write = vi.fn<(value: DraftSnapshot) => void>()
-  const unbind = shell.bindDraftPersistence(write)
+  const previous = savedDraft
+  savedDraft = write
   try {
     expect(shell.requestDraftInitialization({ clearPreviousDraft: true })).toBe('blocked')
     expect(shell.requestDraftInitialization({ prompt: 'replacement @src/', clearPreviousDraft: true })).toBe('blocked')
@@ -133,7 +143,7 @@ function expectInitializationBlocked(shell: SessionInputShell): void {
     expect(shell.snapshot.attachmentIds).toBe(attachmentIds)
     expect(chips(shell)).toEqual(references)
     expect(write).not.toHaveBeenCalled()
-  } finally { unbind() }
+  } finally { savedDraft = previous }
 }
 
 describe('draft document values', () => {
@@ -419,7 +429,7 @@ describe('draft documents in the input shell', () => {
   it('publishes reference-only changes even when the text stays equal', () => {
     const shell = makeShell()
     const write = vi.fn<(draft: DraftSnapshot) => void>()
-    shell.bindDraftPersistence(write)
+    saveDraftsTo(write)
     const first = documentOf(file)
     shell.setDraft(first)
     const previous = shell.draftSnapshot
@@ -436,44 +446,19 @@ describe('draft documents in the input shell', () => {
     expect(write).toHaveBeenLastCalledWith({ text: first.text, references: [] })
   })
 
-  it('binds persistence without saving and explicitly saves the current document', () => {
+  it('saves each change without a view and explicitly saves the current document', () => {
     const shell = makeShell()
-    shell.setDraft(documentOf('read ', session))
     const write = vi.fn<(draft: DraftSnapshot) => void>()
-    const unbind = shell.bindDraftPersistence(write)
-    expect(write).not.toHaveBeenCalled()
-    shell.persistCurrentDraft()
+    saveDraftsTo(write)
+    shell.setDraft(documentOf('read ', session))
     expect(write).toHaveBeenLastCalledWith(shell.draftSnapshot)
+    const writes = write.mock.calls.length
+    shell.persistCurrentDraft()
     shell.actions.persistDraft()
-    expect(write).toHaveBeenCalledTimes(2)
-    unbind()
+    expect(write).toHaveBeenCalledTimes(writes + 2)
+    expect(write).toHaveBeenLastCalledWith(shell.draftSnapshot)
     shell.setDraft('edited without a view')
-    expect(write).toHaveBeenCalledTimes(2)
-    const nextWrite = vi.fn<(draft: DraftSnapshot) => void>()
-    shell.bindDraftPersistence(nextWrite)
-    expect(nextWrite).not.toHaveBeenCalled()
-    shell.actions.persistDraft()
-    expect(nextWrite).toHaveBeenLastCalledWith({ text: 'edited without a view', references: [] })
-  })
-
-  it('keeps the replacement persistence writer when an earlier binding is disposed', () => {
-    const shell = makeShell()
-    const first = vi.fn<(draft: DraftSnapshot) => void>()
-    const second = vi.fn<(draft: DraftSnapshot) => void>()
-    shell.actions.persistDraft()
-    const unbindFirst = shell.bindDraftPersistence(first)
-    const unbindSecond = shell.bindDraftPersistence(second)
-    unbindFirst()
-
-    const draft = documentOf('retained ', file)
-    shell.setDraft(draft)
-    shell.actions.persistDraft()
-    expect(first).not.toHaveBeenCalled()
-    expect(second.mock.calls).toEqual([[draft], [draft]])
-
-    unbindSecond()
-    shell.actions.persistDraft()
-    expect(second).toHaveBeenCalledTimes(2)
+    expect(write).toHaveBeenLastCalledWith({ text: 'edited without a view', references: [] })
   })
 
   it('applies initial text without waiting for a view or inferring reference chips', () => {
@@ -528,16 +513,14 @@ describe('draft documents in the input shell', () => {
     expect(shell.snapshot.attachmentIds).toEqual([attachment])
   })
 
-  it('persists clearing so a persistence rebind and a new shell do not restore references', () => {
+  it('persists clearing so a later save and a new shell do not restore references', () => {
     const shell = makeShell()
     shell.setDraft(documentOf(file, ' ', session))
     const write = vi.fn<(draft: DraftSnapshot) => void>()
-    const unbind = shell.bindDraftPersistence(write)
+    saveDraftsTo(write)
     shell.persistCurrentDraft()
     expect(shell.requestDraftInitialization({ clearPreviousDraft: true })).toBe('applied')
     expect(write).toHaveBeenLastCalledWith({ text: '', references: [] })
-    unbind()
-    shell.bindDraftPersistence(write)
     shell.persistCurrentDraft()
     const saved = write.mock.calls.at(-1)?.[0]
     const parsed = parseStoredDraft(JSON.parse(JSON.stringify(saved)))
@@ -732,7 +715,7 @@ describe('draft documents in the input shell', () => {
       .mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const shell = makeShell({ inputTriggers: () => provider, defaultSink: sink })
     const write = vi.fn<(draft: DraftSnapshot) => void>()
-    shell.bindDraftPersistence(write)
+    saveDraftsTo(write)
     const draft = documentOf('first 🙂 ', file, ' and ', session)
     try {
       shell.setDraft(draft)
@@ -775,7 +758,7 @@ describe('draft documents in the input shell', () => {
       const sink = vi.fn<SessionInputDeps['defaultSink']>(() => Promise.resolve({ kind: 'success' }))
       const shell = makeShell({ inputTriggers: () => provider, defaultSink: sink })
       const write = vi.fn<(draft: DraftSnapshot) => void>()
-      shell.bindDraftPersistence(write)
+      saveDraftsTo(write)
       const draft = documentOf('pending ', file)
       const attachment = 'pending-serialization-image' as DraftAttachmentId
       try {
@@ -786,7 +769,6 @@ describe('draft documents in the input shell', () => {
         expect(signal.aborted).toBe(false)
         expect(shell.snapshot.phase).toBe('sending')
         expectInitializationBlocked(shell)
-        shell.bindDraftPersistence(write)
 
         if (settlement === 'reject') {
           serialization.reject('reference unavailable')

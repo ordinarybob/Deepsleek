@@ -16,7 +16,7 @@ With `DSH_CI_FAILOVER_LINUX=blacksmith`, [Linux coverage](../../../../.github/wo
 
 With `DSH_CI_FAILOVER_WINDOWS=blacksmith`, the two [Windows coverage shards](../../../../.github/workflows/ci-windows.yml) use eight vCPUs each. The default hosted Windows shards use 16 cores.
 
-[CI standby](../../../../.github/workflows/ci-standby.yml) runs on master at 07:00 and 19:00 UTC, independently of [CI master](../../../../.github/workflows/ci-master.yml). It runs two unsharded aggregates, `check:ci:linux-primary` and `check:ci:windows-complete`, not the full set of pull-request checks. Each pool runs one job with serial gates and four parallel coverage partitions. A new drill does not interrupt an active one. Check the commit, age and result of the last completed drill before switching.
+Upstream's scheduled `CI standby` workflow runs on master at 07:00 and 19:00 UTC, independently of [CI master](../../../../.github/workflows/ci-master.yml) (omitted in Deepsleek, which uses standard GitHub-hosted runners). It runs two unsharded aggregates, `check:ci:linux-primary` and `check:ci:windows-complete`, not the full set of pull-request checks. Each pool runs one job with serial gates and four parallel coverage partitions. A new drill does not interrupt an active one. Check the commit, age and result of the last completed drill before switching.
 
 ### Release rehearsals share the Linux switch
 
@@ -44,7 +44,7 @@ The two switches are independent: flip only the one whose platform is degraded.
 
 ## Capacity during failover
 
-Reserve one additional Linux runner for the [Session upgrade report](../../../../.github/workflows/session-upgrades.yml) on matching pull requests. Its build uses the same Linux pool selector as the required jobs. The four concurrent replays share that runner.
+Reserve one additional Linux runner for the Session upgrade report (`.github/workflows/session-upgrades.yml`, omitted in Deepsleek) on matching pull requests. Its build uses the same Linux pool selector as the required jobs. The four concurrent replays share that runner.
 
 With `DSH_CI_FAILOVER_LINUX=selfhosted`, allow for scheduled drills plus main CI and three release-rehearsal jobs per eligible PR or master push. Include both Node compatibility jobs in the estimate. Each runs one gate at a time and downloads its runtime into a temporary directory; the Node 24.22.3 job also builds the workspace.
 

@@ -25,10 +25,12 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-直接启动该 profile，或从 Python SDK 选择它。提供显式 `DSH_HOME`、使用一次性 workspace，并通过 `DEEPSEEK_API_KEY` 提供模型凭据。
+直接启动该 profile，或从 Python SDK 选择它。请使用一次性工作区并显式设置 `DSH_HOME`。发送模型请求前，将 `DEEPSEEK_BASE_URL` 设为可信的 Messages 兼容 API 根地址，并在 `DEEPSEEK_API_KEY` 中提供相应凭据。只提供密钥不会选定端点。
 
 ```sh
 export DSH_HOME=/absolute/path/to/example-dsh-home
+export DEEPSEEK_BASE_URL=https://gateway.example/anthropic
+export DEEPSEEK_API_KEY=sk-your-key-here
 dsh --profile sdk-minimal
 ```
 
@@ -94,7 +96,7 @@ dsh --profile sdk-minimal
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **该组合刻意省略共享产品服务** — 需要 settings、托管凭据、策略预设、遥测、Web 工具或完整默认工具清单时，请选择 `dsh --profile sdk`。
+- **额外服务** — 如需设置、托管凭据、策略预设、Web 工具或完整默认工具集，请选择 `dsh --profile sdk`。
 - **图片读取需要支持图片输入的模型** — 选择适配器声明支持图片输入的路由；纯文本路由会返回工具错误。图片存储在 `$DSH_HOME/attachments/v1` 下。
 - **压缩由系统自动执行** — 通过 profile patch 配置 [compaction-basic](../../compaction/compaction-basic/README.zh.md)。SDK 提示词文本不会执行 `/compact` 或其他斜杠命令。
 - **用户 patch 可以扩展配置树并破坏 stdout** — profile 自定义属于受信任的应用组合；向 stdout 写入普通文本的插件会破坏 JSON-RPC 分帧。

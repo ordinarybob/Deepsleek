@@ -1,6 +1,7 @@
 /**
  * Registers one route without replacing the adapter's providers dictionary. The last declaration in
- * composition order wins, counting the dictionary at the adapter row.
+ * composition order wins, counting the dictionary at the adapter row. The `deepseek` route requires
+ * an explicit `baseURL`.
  * @see [Add a route from another composition layer](../README.md#add-a-route-from-another-composition-layer)
  * @module @deepseek-ai/dsh-llm-pi-ai/provider
  */

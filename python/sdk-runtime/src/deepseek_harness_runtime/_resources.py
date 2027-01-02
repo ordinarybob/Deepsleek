@@ -13,6 +13,13 @@ import zipfile
 from pathlib import Path
 
 
+def _require_executable(binary: Path | zipfile.Path) -> None:
+    mode = (binary.root.getinfo(binary.at).external_attr >> 16
+            if isinstance(binary, zipfile.Path) else binary.stat().st_mode)
+    if mode & stat.S_IXUSR == 0:
+        raise ValueError(f"runtime executable lost its executable bit: {binary}")
+
+
 def validate_resources(root: Path | zipfile.Path, target: str) -> None:
     """Reject a missing or wrong-target Python/Node environment."""
     manifest_path = root / "primary-runtime/runtime.json"
@@ -39,14 +46,11 @@ def validate_resources(root: Path | zipfile.Path, target: str) -> None:
         raise FileNotFoundError(f"runtime Python site-packages is missing: {packages}")
     if platform != "win32":
         for binary in (executable, node):
-            mode = (binary.root.getinfo(binary.at).external_attr >> 16
-                    if isinstance(binary, zipfile.Path) else binary.stat().st_mode)
-            if mode & stat.S_IXUSR == 0:
-                raise ValueError(f"runtime interpreter lost its executable bit: {binary}")
+            _require_executable(binary)
 
 
 def validate_downloads(root: Path | zipfile.Path, target: str) -> dict:
-    """Validate the lightweight download manifest carried by one platform wheel."""
+    """Validate the wheel's download manifest and mandatory Linux system binaries."""
     path = root / "downloads.json"
     value = json.loads(path.read_text(encoding="utf-8"))
     if (not isinstance(value, dict) or value.get("target") != target.replace("macos-", "mac-")
@@ -55,6 +59,16 @@ def validate_downloads(root: Path | zipfile.Path, target: str) -> dict:
             or not isinstance(value.get("office"), list) or not value["office"]
             or not isinstance(value.get("pnpm"), dict)):
         raise ValueError(f"invalid runtime download manifest: {path}")
+    if target.startswith("linux-"):
+        system = root / "native/system"
+        manifest = json.loads((system / "package.json").read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict) or manifest.get("name") != f"@deepseek-ai/node-addon-system-{target}":
+            raise ValueError(f"native system package does not match target {target}")
+        launcher = system / "bin/landlock-run"
+        for binary in (launcher, system / "bin/glibc/system.node"):
+            if not binary.is_file():
+                raise FileNotFoundError(f"runtime system binary is missing: {binary}")
+        _require_executable(launcher)
     return value
 
 

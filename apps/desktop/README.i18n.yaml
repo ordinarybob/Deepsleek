@@ -3,77 +3,62 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/README.md
 /:
-  en: 0d36989eb614345d
-  zh: a0a1a18c07621393
-/deepseek-harness-desktop:
-  en: 69a6e0c6712e463b
-  zh: 84e1d0b09c803704
-/deepseek-harness-desktop/summary:
-  en: 7bc8bf30de693222
-  zh: e85993d8852b6cab
-/deepseek-harness-desktop/table-of-contents:
+  en: 0aee1c51dd965036
+  zh: 104d3e5a4c1a5149
+/deepsleek-desktop:
+  en: d6cc2492ff0fa909
+  zh: 9e3dacdfde1c4960
+/deepsleek-desktop/summary:
+  en: 1f9c6684f5dd53d4
+  zh: dc0a1571e1965fa0
+/deepsleek-desktop/table-of-contents:
   en: 127ea90553cb6af7
   zh: 7b1c5aec8558c684
-/deepseek-harness-desktop/application-overview:
-  en: d774f6b174cf003e
-  zh: 36eb3e5916d1a75c
-/deepseek-harness-desktop/terminal-command:
-  en: 943c67fe4d2d842f
-  zh: 2617294e74e74b31
-/deepseek-harness-desktop/closing-the-window-and-quitting:
-  en: c079a3fdd5328c6b
-  zh: 2552371863b8e2b4
-/deepseek-harness-desktop/key-technical-decisions:
-  en: c4352414bfb711ae
-  zh: 7ecdc0cf2a308505
-/deepseek-harness-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: 8d3bd80438842e9b
-  zh: f3449ac8742aec5a
-/deepseek-harness-desktop/bundled-command-runtime:
+/deepsleek-desktop/application-overview:
+  en: b3fc3880e479c0a7
+  zh: 4805751467121abe
+/deepsleek-desktop/terminal-command:
+  en: 601e41110beca24e
+  zh: 614eec8e3193f0d8
+/deepsleek-desktop/closing-the-window-and-quitting:
+  en: f528fc14b5fe3ee6
+  zh: f382260904901925
+/deepsleek-desktop/key-technical-decisions:
+  en: 1518179d655dcefa
+  zh: cd32c6f89bfad418
+/deepsleek-desktop/key-technical-decisions/bundled-workspace-dependencies:
+  en: 10bf5951c211b05d
+  zh: 457ba54a53e79d34
+/deepsleek-desktop/bundled-command-runtime:
   en: 372297005b57a08b
   zh: 074a635ac17e4362
-/deepseek-harness-desktop/installation-ownership:
-  en: bbff6db8cc32c55f
-  zh: 5820c83b9b700997
-/deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
+/deepsleek-desktop/installation-ownership:
+  en: 9cd0f83ab68f7f02
+  zh: 2702bd6976eec2f0
+/deepsleek-desktop/installation-ownership/runtime-and-plugin-activation:
   en: 2ae11fbbe9c7eaf9
   zh: 318764bd9a392dde
-/deepseek-harness-desktop/installation-ownership/host-environment:
+/deepsleek-desktop/installation-ownership/host-environment:
   en: 98cf848762482d48
   zh: 74f9100a39ec8c2f
-/deepseek-harness-desktop/develop:
-  en: 3918667164e0f93e
-  zh: 2e5c2f8de9e715ee
-/deepseek-harness-desktop/develop/startup-onboarding:
-  en: 67dc7ef3e293236a
-  zh: 1b224db684a2d1d7
-/deepseek-harness-desktop/develop/welcome-window-appearance:
-  en: 33f9a804c5b58f5b
-  zh: e07ad738d58b53d3
-/deepseek-harness-desktop/package:
-  en: 7200a35dbed997c3
-  zh: 511d6961530757f1
-/deepseek-harness-desktop/windows-installer-interface:
-  en: 459dd88a14ac4775
-  zh: 43d3827a0ce37cb4
-/deepseek-harness-desktop/updates:
-  en: e462321e4925da51
-  zh: 18e49b7724b17856
-/deepseek-harness-desktop/updates/local-desktop-settings:
-  en: e1124456ea3b7df4
-  zh: 91e5d43e0a6664f0
-/deepseek-harness-desktop/updates/mandatory-update-policy:
-  en: 27992faa0c2fc30b
-  zh: d0fcf60a3c776553
-/deepseek-harness-desktop/updates/local-updater-qualification:
-  en: 25e4e6ad1bcb0b70
-  zh: dbf7901f6f927183
-/deepseek-harness-desktop/low-level-development-overrides:
-  en: 473fdc591fd3d9ae
-  zh: a831b084e903232a
-/deepseek-harness-desktop/known-limitations:
-  en: 37892d81111a7c68
-  zh: 0e0355e250fbd3be
-/deepseek-harness-desktop/dev-note:
-  en: 8e26b460ba31f21b
-  zh: fbcd0307b3867125
+/deepsleek-desktop/develop:
+  en: 720ad010893dfefd
+  zh: 6fe75b879d35d4d1
+/deepsleek-desktop/package:
+  en: f30887efb9d7b72b
+  zh: 6ca742cb2cbb08c2
+/deepsleek-desktop/windows-installer-interface:
+  en: 5d1a6309e0147d69
+  zh: 2b025b6964405e4b
+/deepsleek-desktop/updates:
+  en: e51646d1cbe753cd
+  zh: 53909201559328f6
+/deepsleek-desktop/low-level-development-overrides:
+  en: 0c3802e1ee29300f
+  zh: 466285568bba4838
+/deepsleek-desktop/known-limitations:
+  en: 099a2b02692dc0aa
+  zh: efb1ef8577631160
+/deepsleek-desktop/dev-note:
+  en: 5f969b206fc8780d
+  zh: ed515bde607d192c

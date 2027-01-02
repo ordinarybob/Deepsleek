@@ -105,12 +105,11 @@ describe('Python SDK dsh profile keyless smoke', () => {
       ...(editorEnabled ? ['--patch', editorPatch] : []),
       ...(ptc ? ['--patch', join(repoRoot, 'apps/cli/config/examples/ptc.yml')] : []),
     ], {
-      cwd: repoRoot,
+      cwd: root,
       env: {
         ...launch.env,
         DSH_HOME: join(root, '.dsh'),
         DSH_PERMISSION_MODE: 'danger-full-access',
-        DSH_TELEMETRY_DISABLED: '1',
         DSH_TOOLS_MODE: ptc ? 'native' : 'ptc',
         DEEPSEEK_API_KEY: 'keyless-smoke-no-call',
         DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}`,
@@ -325,7 +324,7 @@ describe('Python SDK dsh profile keyless smoke', () => {
       'sdk-minimal',
       ...(editorEnabled || optOut || offloadEnabled ? ['--patch', editorPatch] : []),
     ], {
-      cwd: repoRoot,
+      cwd: root,
       env: {
         ...launch.env,
         DSH_HOME: join(root, '.dsh'),
@@ -448,8 +447,8 @@ describe('Python SDK dsh profile keyless smoke', () => {
     const child = execa(launch.command, [
       ...launch.args, '--profile', 'sdk', '--patch', patch,
     ], {
-      cwd: repoRoot,
-      env: { ...launch.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', DEEPSEEK_API_KEY: 'keyless-no-call' },
+      cwd: root,
+      env: { ...launch.env, DSH_HOME: home, DEEPSEEK_API_KEY: 'keyless-no-call' },
       stdin: 'pipe',
       stripFinalNewline: false,
       timeout: 25_000,
@@ -502,11 +501,10 @@ describe('Python SDK dsh profile keyless smoke', () => {
     const address = modelServer.address()
     if (address === null || typeof address === 'string') throw new Error('model server did not bind a TCP port')
     const child = execa(launch.command, [...launch.args, '--profile', 'sdk'], {
-      cwd: repoRoot,
+      cwd: root,
       env: {
         ...launch.env,
         DSH_HOME: join(root, '.dsh'),
-        DSH_TELEMETRY_DISABLED: '1',
         DEEPSEEK_API_KEY: 'keyless-smoke-no-call',
         DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}`,
         TZ: tz,
@@ -568,7 +566,7 @@ describe('Python SDK dsh profile keyless smoke', () => {
         '--profile',
         'sdk',
       ], {
-        cwd: repoRoot,
+        cwd: root,
         env: {
           ...launch.env,
           DSH_HOME: join(root, '.dsh'),
@@ -653,10 +651,10 @@ it.each(['unset', 'empty', 'full', 'python-only', 'python-only-patched', 'wrong-
     srcBin: fileURLToPath(new URL('../../../src/bin.ts', import.meta.url)), mode: 'lib',
     configArgs: ['--profile', 'sdk', '--patch', cliPatch],
     env: { DSH_HOME: home, DSH_PRIMARY_RUNTIME: mode === 'unset' ? undefined : mode === 'empty' ? '' : source + '/',
-      DSH_PERMISSION_MODE: 'danger-full-access', DSH_TELEMETRY_DISABLED: '1',
+      DSH_PERMISSION_MODE: 'danger-full-access',
       DEEPSEEK_API_KEY: 'local-fixture', DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}` },
   })
-  const child = execa(officeLaunch.command, officeLaunch.args, { cwd: repoRoot, env: officeLaunch.env, timeout: 60_000, reject: false })
+  const child = execa(officeLaunch.command, officeLaunch.args, { cwd: root, env: officeLaunch.env, timeout: 60_000, reject: false })
   onTestFinished(async () => { child.kill('SIGKILL'); await child })
   let buffer = '', stderr = ''
   const lines: string[] = []
@@ -752,10 +750,10 @@ it.each(['standard', 'ptc'] as const)('lists and loads the packaged dsh-doc skil
   const launch = resolveExampleLaunch({
     srcBin: fileURLToPath(new URL('../../../src/bin.ts', import.meta.url)), mode: 'lib',
     configArgs: ['--profile', 'sdk', ...mode === 'ptc' ? ['--patch', join(repoRoot, 'apps/cli/config/examples/ptc.yml')] : []],
-    env: { DSH_HOME: join(root, 'home'), DSH_PRIMARY_RUNTIME: '', DSH_PERMISSION_MODE: 'danger-full-access', DSH_TELEMETRY_DISABLED: '1',
+    env: { DSH_HOME: join(root, 'home'), DSH_PRIMARY_RUNTIME: '', DSH_PERMISSION_MODE: 'danger-full-access',
       DEEPSEEK_API_KEY: 'local-fixture', DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}` },
   })
-  const child = execa(launch.command, launch.args, { cwd: repoRoot, env: launch.env, timeout: 60_000, reject: false })
+  const child = execa(launch.command, launch.args, { cwd: root, env: launch.env, timeout: 60_000, reject: false })
   onTestFinished(async () => { child.kill('SIGKILL'); await child })
   let buffer = '', stderr = ''
   const lines: string[] = []
@@ -816,10 +814,10 @@ it('inspects the Host runtime through cordis_inspect in the SDK profile', async 
   const launch = resolveExampleLaunch({
     srcBin: fileURLToPath(new URL('../../../src/bin.ts', import.meta.url)), mode: 'lib',
     configArgs: ['--profile', 'sdk'],
-    env: { DSH_HOME: join(root, 'home'), DSH_PRIMARY_RUNTIME: '', DSH_PERMISSION_MODE: 'danger-full-access', DSH_TELEMETRY_DISABLED: '1',
+    env: { DSH_HOME: join(root, 'home'), DSH_PRIMARY_RUNTIME: '', DSH_PERMISSION_MODE: 'danger-full-access',
       DEEPSEEK_API_KEY: 'local-fixture', DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}` },
   })
-  const child = execa(launch.command, launch.args, { cwd: repoRoot, env: launch.env, timeout: 60_000, reject: false })
+  const child = execa(launch.command, launch.args, { cwd: root, env: launch.env, timeout: 60_000, reject: false })
   onTestFinished(async () => { child.kill('SIGKILL'); await child })
   let buffer = '', stderr = ''
   const lines: string[] = []

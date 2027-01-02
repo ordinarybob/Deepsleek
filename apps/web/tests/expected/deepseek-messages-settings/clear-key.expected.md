@@ -8,7 +8,7 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 选择模型提供方，并按要求填写 API 地址和凭据。
   - list:
     - listitem:
       - text: DeepSeek API deepseek-official

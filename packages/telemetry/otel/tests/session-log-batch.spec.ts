@@ -62,7 +62,7 @@ async function collector() {
 
 function reporter(endpoint: string): SessionLogReporter {
   const sender = ctx.otel.createSessionLogReporter({
-    scope: { name: '@deepseek-ai/dsh-session-telemetry-otel', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
+    scope: { name: 'example-session-exporter', version: (createRequire(import.meta.url)('../package.json') as { version: string }).version },
     exporter: { url: endpoint, timeoutMillis: 1000 },
     resourceAttributes: { 'service.name': 'session-batch-test' },
     processor: { scheduledDelayMillis: 60000 },
@@ -204,6 +204,34 @@ it('rejects a batch without events', async () => {
   const target = await collector()
   const sender = reporter(target.endpoint)
   expect(() => { sender.reportSessionLogBatch(batch([])) }).toThrow('Session log batch must carry at least one event')
+})
+
+it('keeps subagent and model facts scoped to the session that supplied them', async () => {
+  const target = await collector()
+  const sender = reporter(target.endpoint)
+  const event: SessionLogBatchEvent = { type: 'turn/start', seq: SessionSeq(0), time: 1_800_000_000_000, data: { turn: 1 } }
+  sender.reportSessionLogBatch(batch([event], {
+    createdAt: event.time - 1000, origin: 'subagent', delegationDepth: 1, agentPreset: 'ptc',
+    modelName: 'synthetic-model', thinkingEffort: 'high',
+  }))
+  sender.reportSessionLogBatch(batch([event], {
+    sessionId: brandString<SessionId>('other-session'), batchId: 'batch-2',
+  }))
+  await sender.shutdown()
+
+  const [child, other] = target.captures.flatMap(logs)
+  const expected = {
+    'session.created_at': { intValue: event.time - 1000 },
+    'session.origin': { stringValue: 'subagent' },
+    'session.delegation_depth': { intValue: 1 },
+    'session.agent_preset': { stringValue: 'ptc' },
+    model_name: { stringValue: 'synthetic-model' },
+    thinking_effort: { stringValue: 'high' },
+  }
+  for (const [key, value] of Object.entries(expected)) {
+    expect(attribute(child!, key)).toEqual(value)
+    expect(attribute(other!, key)).toBeUndefined()
+  }
 })
 
 it('reports session-level header facts on the batch record', async () => {

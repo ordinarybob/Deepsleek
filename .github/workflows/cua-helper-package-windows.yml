@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       cua_windows_run_id:
-        description: '指定原始 Windows 签名产物所属的 Release publish 运行编号，留空自动查找'
+        description: '指定原始 Windows 签名产物所属的 Package signed helpers 运行编号，留空自动查找'
         type: string
         default: ''
       sign:
@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       skip-signing-ref-check:
-        description: '允许从 master 和匹配的 dsh-v* tag 以外的 ref 签名'
+        description: '允许从 main 和匹配的 dsh-v* tag 以外的 ref 签名'
         type: boolean
         default: false
     outputs:
@@ -37,9 +37,9 @@ env:
 
 jobs:
   package:
-    runs-on: ${{ inputs.sign && 'dsh-win-package-trial' || 'windows-latest' }}
+    runs-on: ${{ inputs.sign && vars.DESKTOP_WINDOWS_SIGNING_RUNNER || 'windows-latest' }}
     concurrency:
-      group: ${{ inputs.sign && 'ci4web-package' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}
+      group: ${{ inputs.sign && 'desktop-windows-x64' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}
       queue: max
       cancel-in-progress: false
     timeout-minutes: 30
@@ -75,8 +75,8 @@ jobs:
         run: |
           node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF, SKIP_SIGNING_REF_CHECK } = process.env;
           const version = JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version;
-          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (SKIP_SIGNING_REF_CHECK !== "true" && GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
-            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag, or the skip-windows-signing-ref-check input");'
+          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (SKIP_SIGNING_REF_CHECK !== "true" && GITHUB_REF !== "refs/heads/main" && GITHUB_REF !== "refs/tags/dsh-v" + version))
+            throw Error("Windows npm signing requires a manual release from main or a matching dsh-v* tag, or the skip-windows-signing-ref-check input");'
       - name: Configure the signing runner's writable .NET directory
         if: inputs.sign
         run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TOOL_CACHE/dotnet" >> $env:GITHUB_ENV'

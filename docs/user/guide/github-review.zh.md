@@ -6,7 +6,8 @@
 
 ## 前置条件
 
-- 一个可由 DSH 注册为 Web Workspace 的本地 checkout。
+- [从源码构建的 Deepsleek](../../../README.zh.md#run-from-source) 和供评审使用的[已配置模型](./providers.zh.md)。
+- 允许 DSH 注册为 Web Workspace 的待评审仓库本地 checkout。
 - 一个可通过 `DSH_GITHUB_WEBHOOK_SECRET` 凭据引用访问的高熵 GitHub webhook 密钥。
 - 一个可以把单个公共 URL 转发到 loopback 监听器的 TLS 反向代理或 tunnel。
 - GitHub webhook 订阅 Pull requests 事件，且 content type 为 `application/json`。
@@ -22,17 +23,17 @@ export DSH_GITHUB_WEBHOOK_SECRET="$(openssl rand -hex 32)"
 printf '%s\n' "$DSH_GITHUB_WEBHOOK_SECRET"
 ```
 
-先把两个实验包安装到 Web profile。Profile 不会自动安装 peer；GitHub 适配器需要显式安装 webhook 运行时：
+在已完成构建的 Deepsleek 仓库根目录运行以下命令。GitHub 适配器依赖 webhook 运行时，因此要将两个实验包都链接到 Web profile。请将工作区路径替换为待评审仓库的本地路径。
 
 ```sh
-dsh plugin --profile web add @deepseek-ai/dsh-webhook @deepseek-ai/dsh-webhook-github
+pnpm dsh plugin --profile web add ./packages/experimental/webhook ./packages/experimental/webhook-github
 export DSH_GITHUB_REVIEW_WORKSPACE=/path/to/deepseek-harness
-dsh web --patch "${DSH_HOME:-$HOME/.dsh}/profiles/web/node_modules/@deepseek-ai/dsh-webhook-github/examples/github-review/cordis.yml"
+pnpm dsh web --patch "${DSH_HOME:-$HOME/.dsh}/profiles/web/node_modules/@deepseek-ai/dsh-webhook-github/examples/github-review/cordis.yml"
 ```
 
-示例随 GitHub 适配器发布，并从 profile 的安装目录加载，因此规则模块能解析该 profile 安装的 peer。不要把规则单独放到 profile 之外的任意目录运行。需要定制时，将示例的两个文件复制到 `$DSH_HOME/profiles/web/github-review/`，修改其配置并把 `--patch` 指向复制后的 `cordis.yml`；未设置 `DSH_HOME` 时使用 `~/.dsh`。
+CLI 会提示两个包都作为普通依赖安装。`--patch` 参数会在本次启动时启用它们。只要 profile 仍链接到此源码目录，请将其保留在原位置。
 
-仓库中的示例位于 `packages/experimental/webhook-github/examples/github-review/`。Webhook 包不随 CLI 安装，也不出现在官方插件列表中；安装包与提供 overlay 是两个独立步骤。
+若要评审其他仓库，请将 `packages/experimental/webhook-github/examples/github-review/` 中的两个文件复制到 `$DSH_HOME/profiles/web/github-review/`（默认为 `~/.dsh/profiles/web/github-review/`）。将复制后的 `cordis.yml` 中的 `repository` 改为 GitHub 上的 `owner/name`，更新 `DSH_GITHUB_REVIEW_WORKSPACE`，并将 `--patch` 指向这份副本。请将规则文件和 overlay 放在同一目录，以便 profile 解析其依赖。
 
 ## 暴露专用端点
 

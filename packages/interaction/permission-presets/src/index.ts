@@ -26,7 +26,7 @@ import { APPROVAL_POLICIES, setApprovalPolicy } from '@deepseek-ai/dsh-user-appr
 // Type-only: resolves the required projection service and optional settings/command children.
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-commands'
-import type {} from '@deepseek-ai/dsh-tools'
+import { RUN_CODE_NAME, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {
   PermissionCatalog,
   PermissionPresetSetRequest,
@@ -74,9 +74,6 @@ export const CUSTOM_PRESET = 'custom'
 
 /** Canonical identity of the experimental per-response review preset. */
 export const AUTO_PRESET = 'auto'
-
-/** Structured error code of a call refused because its Session selects Auto while no Auto integration is registered. */
-const AUTO_PRESET_UNAVAILABLE = 'AUTO_PRESET_UNAVAILABLE'
 
 /**
  * Fixed execution bundle for the live Auto integration. Reviewer denials are
@@ -144,6 +141,18 @@ function applyPermissionEvent(
       return { ...state, seeded: true }
     default:
       return state
+  }
+}
+
+/** The ask a recorded Auto selection gets for each action while Auto review is not registered. */
+function unreviewedAsk(exec: ToolExecution): PreToolDecision {
+  return {
+    kind: 'ask',
+    reason: `Auto review is not running for this Auto session; tool "${exec.name}" needs approval`,
+    displayReason: {
+      en: 'Auto review is not running for this Auto session.',
+      zh: '此 Auto 会话的 Auto review 未在运行。',
+    },
   }
 }
 
@@ -276,20 +285,18 @@ export class PermissionPresetService extends TypertRemoteService {
       this.pinInitialPermission(agent.session)
     }
 
-    // A Session that still selects Auto after its integration left, as during
-    // application shutdown, would otherwise run calls with Full access and no
-    // review. Guards only deny, so no listener order can reopen this.
-    ctx.inject(['tools'], (toolsCtx) => {
-      toolsCtx.effect(() => toolsCtx.tools.guard((execution) => {
-        const agent = execution.agent
-        if (agent === undefined || this.autoAdmit !== undefined) return undefined
-        if (this.permissionState(agent.session).preset !== AUTO_PRESET) return undefined
-        return {
-          reason: 'Auto mode is not available, so this call was not executed.',
-          info: { name: 'AutoPresetUnavailableError', code: AUTO_PRESET_UNAVAILABLE },
-        }
-      }), 'permissionPresets Auto guard')
-    })
+    // A session whose recorded selection is Auto keeps Auto's Full access
+    // bundle while Auto is not registered, and nothing else reviews its calls:
+    // each action asks once (a `never` child is refused), after the listeners
+    // behind this one allow it. The exclusions match the Auto review gate.
+    ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
+      const agent = exec.agent
+      if (this.autoAdmit !== undefined || agent === undefined) return next()
+      if (this.permissionState(agent.session).preset !== AUTO_PRESET) return next()
+      if (exec.parent === undefined && exec.name === RUN_CODE_NAME) return next()
+      const downstream = await next()
+      return downstream.kind === 'allow' ? unreviewedAsk(exec) : downstream
+    }, { prepend: true })
 
     // The /permission command: the one write path a web client uses (the
     // popup contribution submits the picked preset as this line). The child
@@ -418,13 +425,31 @@ export class PermissionPresetService extends TypertRemoteService {
   registerAuto(admit: () => void): () => Promise<void> {
     return this.ctx.effect(() => {
       if (this.autoAdmit !== undefined) throw new Error('permission: preset "auto" is already registered')
-      this.autoAdmit = admit
-      this.emitCatalogChanged()
+      this.changeCatalog(() => { this.autoAdmit = admit })
       return () => {
-        this.autoAdmit = undefined
-        this.emitCatalogChanged()
+        this.changeCatalog(() => { this.autoAdmit = undefined })
       }
     }, 'permissionPresets.registerAuto()')
+  }
+
+  /**
+   * Change the live catalog, publish the `permissions` view again for every
+   * live Session whose current value the change altered, then emit the
+   * catalog notice. No Session event is written: a stored Auto selection
+   * keeps its identity and reads as `custom` until Auto returns.
+   * @param update - the synchronous catalog mutation.
+   */
+  private changeCatalog(update: () => void): void {
+    const projections = this.ctx.sessionProjections
+    const live = this.ctx.sessions.list().map((session) => {
+      const state = this.permissionState(session)
+      return { session, state, before: this.derive(state) }
+    })
+    update()
+    for (const { session, state, before } of live) {
+      if (this.derive(state) !== before) projections.republish(session, 'permissions')
+    }
+    this.emitCatalogChanged()
   }
 
   /**
@@ -462,6 +487,7 @@ export class PermissionPresetService extends TypertRemoteService {
     const approval = state.approval ?? this.ctx.approval.config.policy ?? 'ask'
     const matches = (spec: PresetSpec): boolean => spec.sandbox === sandbox && spec.approval === approval
     if (state.preset !== null) {
+      if (state.preset === AUTO_PRESET && this.autoAdmit === undefined) return CUSTOM_PRESET
       const spec = this.specOf(state.preset)
       if (spec !== undefined && matches(spec)) return state.preset
       if (state.preset === AUTO_PRESET && spec?.sandbox === sandbox && approval === 'never') return AUTO_PRESET
@@ -547,12 +573,7 @@ export class PermissionPresetService extends TypertRemoteService {
   private pinInitialPermission(session: Session): void {
     const state = this.permissionState(session)
     const { preset, sandbox, approval, seeded } = state
-    if (preset === AUTO_PRESET) {
-      if (this.autoAdmit === undefined) {
-        throw new Error('permission: cannot restore preset "auto" without its active integration')
-      }
-      this.autoAdmit()
-    }
+    if (preset === AUTO_PRESET) this.autoAdmit?.()
     if (preset === null && sandbox === null && approval === null && !seeded) {
       const name = this.defaultPreset
       const spec = this.resolve(name)

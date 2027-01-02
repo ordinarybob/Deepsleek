@@ -679,6 +679,69 @@ describe('LocalPtySession readiness and output', () => {
     }
   })
 
+  it('keeps pwsh startup pending while PSReadLine reads a cursor report before the first prompt', async () => {
+    vi.useFakeTimers()
+    const terminal = new FakeTerminal()
+    const session = new LocalPtySession(terminal, config({ shellDialect: 'pwsh' }))
+    const startup = session.startSend({ text: '', submit: false })
+    let ready = false
+    void startup.done.then(() => { ready = true })
+    await vi.advanceTimersByTimeAsync(10)
+    terminal.inspector.waiting = true
+    await vi.advanceTimersByTimeAsync(20)
+    expect(ready).toBe(false)
+    terminal.emitData('\x1b[6n')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(ready).toBe(false)
+    terminal.emitData('\x1b]133;D;0\x07dsh> ')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(await startup.done).toMatchObject({ waitReason: 'stdin_read', viewport: 'dsh> ' })
+    await session.close('startup complete')
+  })
+
+  it('keeps the last pwsh output and prompt with the send that produced them', async () => {
+    vi.useFakeTimers()
+    const terminal = new FakeTerminal()
+    const session = new LocalPtySession(terminal, config({ shellDialect: 'pwsh' }))
+    await initialize(session, terminal)
+    const first = session.startSend({ text: '1..12050', submit: true })
+    let settled = false
+    void first.done.then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(15)
+    terminal.inspector.waiting = true
+    terminal.emitData('12049\r\n')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(settled).toBe(false)
+    terminal.emitData('12050\r\n')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(settled).toBe(false)
+    terminal.emitData('\x1b]133;D;0\x07dsh> ')
+    await vi.advanceTimersByTimeAsync(20)
+    expect(await first.done).toMatchObject({ waitReason: 'stdin_read', viewport: '12049\n12050\ndsh> ' })
+
+    const next = session.startSend({ text: 'Write-Output next', submit: true })
+    await vi.advanceTimersByTimeAsync(10)
+    terminal.emitData('next\r\n\x1b]133;D;0\x07dsh> ')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(await next.done).toMatchObject({ waitReason: 'stdin_read', viewport: 'next\ndsh> ' })
+    await session.close('output complete')
+  })
+
+  it.each(['shell', 'child'])('recognizes a real %s input wait in pwsh without a new prompt', async (reader) => {
+    vi.useFakeTimers()
+    const terminal = new FakeTerminal()
+    const session = new LocalPtySession(terminal, config({ shellDialect: 'pwsh' }))
+    await initialize(session, terminal)
+    const operation = session.startSend({ text: reader === 'shell' ? 'Read-Host' : 'python', submit: true })
+    await vi.advanceTimersByTimeAsync(10)
+    if (reader === 'child') terminal.inspector.pgid = 789
+    terminal.inspector.waiting = true
+    terminal.emitData('input: ')
+    await vi.advanceTimersByTimeAsync(reader === 'shell' ? 20 : 10)
+    expect(await operation.done).toMatchObject({ waitReason: 'stdin_read', viewport: 'input: ' })
+    await session.close('interactive wait complete')
+  })
+
   it('does not reuse a pre-write stdin wait as post-write readiness', async () => {
     vi.useFakeTimers()
     const terminal = new FakeTerminal()

@@ -111,20 +111,19 @@ it('has a sentence for every notice kind and ends the Session reading when it le
   expect(b.leave).toHaveBeenCalledOnce()
 })
 
-function settings(initial: ReadAloudStatus, account = true) {
+function settings(initial: ReadAloudStatus) {
   const status = createSnapshotStore<ReadAloudStatus>(initial, { flush: 'sync' })
   const reader = createSnapshotStore<ReaderState>(IDLE, { flush: 'sync' })
-  const signIn = vi.fn(), toggleSample = vi.fn(), stopSample = vi.fn(), dismissSampleNotice = vi.fn()
+  const toggleSample = vi.fn(), stopSample = vi.fn(), dismissSampleNotice = vi.fn()
   let settle = Promise.withResolvers<undefined>()
   const configure = vi.fn(() => { settle = Promise.withResolvers<undefined>(); return settle.promise.then(() => {}) })
   const props: ReadAloudSettingsProps = {
-    signIn, configure, toggleSample, stopSample, dismissSampleNotice, t: makeTranslate(zh),
+    configure, toggleSample, stopSample, dismissSampleNotice, t: makeTranslate(zh),
     useReadAloudStatus: bindSnapshotSelector(status), useReader: bindSnapshotSelector(reader),
-    useAccountSignIn: bindSnapshotSelector(createSnapshotStore(account, { flush: 'sync' })),
   }
   const view = render(<ReadAloudSettings {...props} />)
   return {
-    signIn, configure, toggleSample, stopSample, dismissSampleNotice, view,
+    configure, toggleSample, stopSample, dismissSampleNotice, view,
     report: (next: ReadAloudStatus) => { act(() => { status.set(next) }) },
     read: (next: ReaderState) => { act(() => { reader.set(next) }) },
     saved: async () => { await act(async () => { settle.resolve(undefined); await settle.promise }) },
@@ -132,27 +131,19 @@ function settings(initial: ReadAloudStatus, account = true) {
   }
 }
 
-it('states the billing and the supported languages and links the speech synthesis guide when reading is available', () => {
+it('describes what the selected speech provider receives', () => {
   settings({ state: 'ready', synthesis: SYNTHESIS })
-  expect(screen.getByText(zh['settings.billing'])).toBeTruthy()
-  expect(screen.getByText(zh['settings.languages'])).toBeTruthy()
-  const link = screen.getByRole('link', { name: '语音合成指南' })
-  expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')])
-    .toEqual(['https://api-docs.deepseek.com/zh-cn/guides/tts', '_blank', 'noopener noreferrer'])
+  expect(screen.getByText(zh['settings.usage'])).toBeTruthy()
+  expect(screen.queryByRole('link')).toBeNull()
   expect(screen.queryByRole('status')).toBeNull()
 })
 
-it('explains a hidden control and offers sign-in only while the account entry exists', () => {
-  const signedOut = settings({ state: 'sign-in-required', synthesis: SYNTHESIS })
-  expect(screen.getByRole('status').textContent).toContain(zh['settings.signInRequired'])
-  fireEvent.click(screen.getByRole('button', { name: '登录 DeepSeek' }))
-  expect(signedOut.signIn).toHaveBeenCalledOnce()
+it('explains missing credentials or a missing provider without a vendor-specific action', () => {
+  settings({ state: 'sign-in-required', synthesis: SYNTHESIS })
+  expect(screen.getByRole('status').textContent).toBe(zh['notice.sign-in-required'])
   // The voice can be chosen before a credential exists; hearing it cannot.
   expect(screen.getByRole<HTMLSelectElement>('combobox', { name: '音色' }).disabled).toBe(false)
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '试听' }).disabled).toBe(true)
-  cleanup()
-  settings({ state: 'sign-in-required', synthesis: SYNTHESIS }, false)
-  expect(screen.queryByRole('button', { name: '登录 DeepSeek' })).toBeNull()
   cleanup()
   settings({ state: 'unavailable' })
   expect(screen.getByRole('status').textContent).toBe(zh['settings.unavailable'])
@@ -164,7 +155,7 @@ it('lists the voices by name, saves a choice, and says when a choice was not sav
   const b = settings({ state: 'ready', synthesis: { ...SYNTHESIS, voices: ['stella', 'tide', 'nova'] } })
   const select = screen.getByRole<HTMLSelectElement>('combobox', { name: '音色' })
   expect([...select.options].map(option => [option.value, option.textContent])).toEqual([
-    ['stella', '海星（女声）'], ['tide', '暗潮（男声）'], ['nova', 'nova'],
+    ['stella', 'stella'], ['tide', 'tide'], ['nova', 'nova'],
   ])
   expect(select.value).toBe('stella')
   fireEvent.change(select, { target: { value: 'tide' } })

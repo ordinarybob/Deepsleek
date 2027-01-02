@@ -33,12 +33,12 @@ kind: "package-reference"
 
 ### 最小配置
 
-加载 web 服务、至少一个后端与本包；两个工具默认都会注册。下面的 DeepSeek 后端要求挂载 [`dsh-deepseek-auth`](../../account/deepseek-auth/README.zh.md) 以取得凭据。
+加载 web 服务、提供方与本包。两个工具默认都会注册。此示例的搜索需要 `$EXA_API_KEY`，HTTP 抓取无需密钥。
 
 ```yaml
 - name: '@deepseek-ai/dsh-web'
-- name: '@deepseek-ai/dsh-deepseek-auth'
-- name: '@deepseek-ai/dsh-web-deepseek-api'
+- name: '@deepseek-ai/dsh-web-search-exa'
+- name: '@deepseek-ai/dsh-web-fetch-http'
 - name: '@deepseek-ai/dsh-tool-web'
 ```
 
@@ -60,7 +60,7 @@ kind: "package-reference"
 用包含 1 至 `searchMaxQueries` 个非空字符串的 `queries` 数组调用 `web_search`。完全相同的查询只执行一次；多个查询并发执行，来源按轮询顺序合并后再应用组合后的 `searchMaxResults` 上限。结果是可选的提供方答案，后接 `Sources:`，每行一个来源——`- [<title-or-url>](<url>)`，可选附来源摘要（没有时为 snippet）与日期——以及一句固定的引用 URL 指引。摘要中的空白会合并为单个空格，并受 `searchSummaryMaxChars` 限制；搜索卡片仍显示 snippet。
 
 ```text
-web_search({ queries: ['deepseek harness documentation'] })
+web_search({ queries: ['Cordis documentation'] })
 ```
 
 设置 `type: "image"` 可为这些查询返回图片；传入 `image` 则用图片搜索：`image.source` 是 http(s) 图片 URL，或会话中的一张图片（用它的 sha256 标识或随图片显示的只读路径指代），可选的 `image.region` 把搜索限制在图片的一部分，`x_min`、`y_min`、`x_max`、`y_max` 是比例值，左边缘和上边缘为 0，右边缘和下边缘为 1；省略的边界保持在对应边缘。`image` 意味着返回图片，使 `queries` 变为可选，并且最多允许一条查询，用于收窄匹配。以文搜图为每条查询发送一次 `ctx.web.searchImages()` 请求，来源按轮询顺序合并、按图片地址去重，再应用 `searchMaxResults` 上限；以图搜图只发送一次请求。每个图片来源在其来源行下增加 `  Image: <url> — "<alt>"`，结果以一句要求用 markdown 图片语法展示图片并引用其来源页的指引结尾。
@@ -89,7 +89,7 @@ web_fetch({ url: 'https://example.com' })
 <a id="search-readiness"></a>
 ### 搜索与抓取就绪
 
-本包就 Agent 下一个步骤的对话路由（`agent.model.current()`）询问 `ctx.web.searchReady()` 与 `ctx.web.fetchReady()`，只在它们回答 true 时才向该 Agent 提供 `web_search` 与 `web_fetch`；每个步骤恰好声明、描述并派发它开始时所提供的工具。服务只询问 `search()` 或 `fetch()` 会选中的那个提供方；未实现就绪判断的提供方视为就绪，选择失败同样回答 true，因此上文稳定注册所述的错误仍会到达模型。操作没有凭据时，[`dsh-web-search-deepseek`](../web-search-deepseek/README.zh.md#authentication) 与 [`dsh-web-deepseek-api`](../web-deepseek-api/README.zh.md#authentication) 报告未就绪。随附的 HTTP 抓取提供方不需要凭据，因此选中它时始终提供 `web_fetch`。检查在以下时机运行：Agent 创建或恢复时，该过程会等待检查完成；其会话记录模型选择、另一路由上的请求或预设变化时；已存储的凭据或账号登录状态变化时；已注册的 Web 提供方变化时。插件加载时也会检查已存在的 Agent。在检查运行期间开始的步骤使用先前的回答。检查抛出错误时，插件会对该 Agent 隐藏该工具，并为每个提供方记录一条警告（指明该 Session，并提示检查该提供方的 Web 凭据与设置），直到针对该提供方的某次检查成功为止。不含某个工具的步骤，PTC 程序也绑定不到它，对它的调用以 `UNKNOWN_TOOL` 失败。在原生根注册表下，`ctx.tools.get('web_search', agent)` 在该 Agent 最新一次检查结算后反映其结果，较晚结算的较旧检查会被丢弃；在首次检查之前，它为 undefined。这些工具不带作用域的视图列出这两个工具，因此限制与 `toolOrder` 可以指名它们。不带 Agent 的调用没有模型路由，会在发出任何提供方请求之前以 `TOOL_CONTEXT_UNAVAILABLE` 失败。
+本包就 Agent 下一个步骤的对话路由（`agent.model.current()`）询问 `ctx.web.searchReady()` 与 `ctx.web.fetchReady()`，只在它们回答 true 时才向该 Agent 提供 `web_search` 与 `web_fetch`；每个步骤恰好声明、描述并派发它开始时所提供的工具。服务只询问 `search()` 或 `fetch()` 会选中的那个提供方；未实现就绪判断的提供方视为就绪，选择失败同样回答 true，因此上文稳定注册所述的错误仍会到达模型。随附的 HTTP 抓取提供方不需要凭据，因此选中它时始终提供 `web_fetch`。检查在以下时机运行：Agent 创建或恢复时，该过程会等待检查完成；其会话记录模型选择、另一路由上的请求或预设变化时；已存储的凭据变化时；已注册的 Web 提供方变化时。插件加载时也会检查已存在的 Agent。在检查运行期间开始的步骤使用先前的回答。检查抛出错误时，插件会对该 Agent 隐藏该工具，并为每个提供方记录一条警告（指明该 Session，并提示检查该提供方的 Web 凭据与设置），直到针对该提供方的某次检查成功为止。不含某个工具的步骤，PTC 程序也绑定不到它，对它的调用以 `UNKNOWN_TOOL` 失败。在原生根注册表下，`ctx.tools.get('web_search', agent)` 在该 Agent 最新一次检查结算后反映其结果，较晚结算的较旧检查会被丢弃；在首次检查之前，它为 undefined。这些工具不带作用域的视图列出这两个工具，因此限制与 `toolOrder` 可以指名它们。不带 Agent 的调用没有模型路由，会在发出任何提供方请求之前以 `TOOL_CONTEXT_UNAVAILABLE` 失败。
 
 ### 失败与恢复
 
@@ -282,13 +282,13 @@ schema 校验会在执行前拒绝非数组的 `queries` 字段、非字符串�
 这些限制说明工具在哪些情况下不完整或需要部署配合。它们是当前包约束。
 
 - **没有覆盖整个批次的原生搜索计数器**：`searchMaxQueries` 限制 `ctx.web.search` 调用数，但提供方可以在每次调用内执行多次原生搜索；例如，配置了 `maxUses` 的以模型为后端的提供方最多可以执行 `searchMaxQueries × maxUses` 次原生搜索，`searchMaxResults` 只限制返回给调用方的组合来源。部署通过这些独立的消费方与提供方设置控制成本，因为服务不知道提供方内部的搜索计量单位。
-- **一个查询失败会使整次调用失败**——一次调用中的查询并发执行，首个提供方失败会中止其余查询并丢弃已成功的结果。因此提供方限流会使调用失败；[`dsh-web-deepseek-api`](../web-deepseek-api/README.zh.md#known-limitations-and-deferred-work) 在单个进程内把自己的 Search 请求限制在账号的 5 QPS 以内。
-- **图片搜索取决于选中的提供方**——schema 始终带有 `type` 与 `image`。选中的提供方没有图片搜索时（例如 DeepSeek 服务端搜索），图片调用以 `WEB_IMAGE_SEARCH_UNSUPPORTED` 失败，并指引用户改选其他提供方。
-- **模型收到的是图片地址，不是图片内容**——它无法查看返回的图片。DeepSeek Search API 的托管地址 7 天后失效，此后旧 Session 的搜索卡片显示文字占位。
+- **一个查询失败会使整次调用失败**——一次调用中的查询并发执行，首个提供方失败会中止其余查询并丢弃已成功的结果。
+- **图片搜索取决于选中的提供方**——schema 始终带有 `type` 与 `image`。选中的提供方没有图片搜索时，图片调用以 `WEB_IMAGE_SEARCH_UNSUPPORTED` 失败，并指引用户改选其他提供方。
+- **模型收到的是图片地址，不是图片内容**——它无法查看返回的图片。
 - **查询图片只能是 URL 或会话图片**——工具不按路径读取文件。要用工作区里的文件搜索，模型先用 `read_image` 读取它（适用该工具的文件访问规则和执行主机），再指代返回的图片。
 - **HTML→markdown 转换会省略无法安全表示的输入**——[turndown](https://github.com/mixmark-io/turndown) 会通过真实 DOM 转换至多 `fetchMaxOutputChars` 个源字符。512 层嵌套守卫与转换异常会产生固定省略标记，而不是返回原始 HTML；表格 `colspan` 仍不受支持，因为 GFM 无法表示跨列单元格。
-- **面向模型的接口有意保持精简，后续扩展暂缓**：`max_results` 保持为配置上限（不是模型参数），DeepSeek Search API 的 `count`、`need_content` 与 `localization` 不是模型参数，`web_fetch` 只接受 `url`（没有 `format`／`prompt`／LLM（大语言模型）摘要模式）。
-- **就绪状态在状态变化时更新，而不是每个步骤都更新**：插件在该 Agent 的路由、某个已存储的凭据、账号登录状态或已注册的 Web 提供方变化时再次检查。在检查运行期间开始的步骤使用先前的回答，因此模型切换后的第一个步骤可能声明一个调用会以 `WEB_PROVIDER_CREDENTIAL_MISSING` 失败的工具，或省略一个本可正常使用的工具。就绪判断读取的部分设置没有对应的变化事件，编辑这些设置（Web 提供方的字面 `apiKey` 或其 `apiKeyEnv` 名称、`searchProvider` 或 `fetchProvider` 选择，或某条模型路由的设置）会在该 Agent 的下一次检查时生效。跟随默认模型的空白 Web 会话会在另一个会话保存新的默认模型时切换路由，且没有对应事件：其第一个步骤使用针对旧路由检查得到的回答，该步骤的 `request/header` 会启动一次检查；如果新路由未就绪，该工具会在模型回答期间被撤下，因此已声明的 `web_search` 调用以 `UNKNOWN_TOOL` 失败；若该调用在检查结算之前开始，则以 `WEB_PROVIDER_CREDENTIAL_MISSING` 失败。
+- **面向模型的接口有意保持精简，后续扩展暂缓**：`max_results` 保持为配置上限（不是模型参数），`web_fetch` 只接受 `url`（没有 `format`／`prompt`／LLM（大语言模型）摘要模式）。
+- **就绪状态在状态变化时更新，而不是每个步骤都更新**：插件在该 Agent 的路由、某个已存储的凭据或已注册的 Web 提供方变化时再次检查。在检查运行期间开始的步骤使用先前的回答，因此模型切换后的第一个步骤可能声明一个调用会以 `WEB_PROVIDER_CREDENTIAL_MISSING` 失败的工具，或省略一个本可正常使用的工具。就绪判断读取的部分设置没有对应的变化事件，编辑这些设置（Web 提供方的字面 `apiKey` 或其 `apiKeyEnv` 名称、`searchProvider` 或 `fetchProvider` 选择，或某条模型路由的设置）会在该 Agent 的下一次检查时生效。跟随默认模型的空白 Web 会话会在另一个会话保存新的默认模型时切换路由，且没有对应事件：其第一个步骤使用针对旧路由检查得到的回答，该步骤的 `request/header` 会启动一次检查；如果新路由未就绪，该工具会在模型回答期间被撤下，因此已声明的 `web_search` 调用以 `UNKNOWN_TOOL` 失败；若该调用在检查结算之前开始，则以 `WEB_PROVIDER_CREDENTIAL_MISSING` 失败。
 - **抓取不请求审批**——随产品交付的 `chat`、`ptc` 与 `standard` preset 在所有 sandbox 和审批模式下公开 `web_fetch`。HTTP 提供方不限制目标地址，因此模型可以访问 loopback 与内网主机，并向任何可访问的 URL 发送数据。需要逐次确认的部署必须添加 `tools/pre-execute` 策略或禁用抓取。
 
 <a id="dev-note"></a>
